@@ -33,8 +33,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/polesen/datacow/internal/core/completions"
-	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/views"

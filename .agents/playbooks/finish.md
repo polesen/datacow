@@ -37,9 +37,9 @@ A step you deliberately skip stays in the list with a `skip: <reason>` line.
     confirm the screens/strings in [`docs/FEATURES.md`](../../docs/FEATURES.md).
     Extend `scripts/verify-tui.exp` and `docs/FEATURES.md` if the change touches
     a flow the smoke test does not cover.
-13. Run the acceptance tests: `gotestsum --format testdox -- -run TestAC ./...`.
-    If the story added or changed user-visible behaviour, add or update the
-    matching `TestAC_*` test. There is no hard count; use judgement.
+13. Run the acceptance tests: `make test-ac`. If the story added or changed
+    user-visible behaviour, add or update the matching `TestAC_*` test. There is
+    no hard count; use judgement.
 14. If the story came from `plan/stories/`, compare it with what was built. Update
     it when it diverged. When the work is merged, move it to
     `docs/history/<slug>.md` and append one line to `docs/HISTORY.md`.

@@ -261,7 +261,7 @@ func TestAC_AC08_ReorderViaJ(t *testing.T) {
 	// Build A ASC + B ASC via sort manager.
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add A
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                       // cursor to Available
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                      // cursor to Available
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add B
 	// Now go back to A (index 0).
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
@@ -303,7 +303,7 @@ func TestAC_AC09_RemoveViaDel(t *testing.T) {
 	// Build A + B in active.
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add A
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                       // cursor to B in Available
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                      // cursor to B in Available
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add B
 	// cursor is now at B (index 1 in active). Go to A (index 0).
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
