@@ -684,8 +684,8 @@ func TestAC_TL04_KindDatasetNotExpandable(t *testing.T) {
 func TestAC_TL05_BoxDrawingPrefixes(t *testing.T) {
 	tables := []schema.Table{
 		{
-			Name: "customers",
-			Kind: db.KindTable,
+			Name:    "customers",
+			Kind:    db.KindTable,
 			Columns: []db.Column{{Name: "id"}},
 			ForeignKeys: []db.ForeignKey{
 				{Column: "something", ReferencedTable: "other", ReferencedColumn: "id"},

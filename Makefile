@@ -12,13 +12,16 @@ TEST_POSTGRES_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5432/datacow?ss
 TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
 export TEST_POSTGRES_DSN TEST_MYSQL_DSN
 
-.PHONY: build test test-race run fmt lint staticcheck doctor pstack-check verify-tui wait-for-db seed clean
+.PHONY: build test test-ac test-race run fmt lint staticcheck doctor pstack-check verify-tui wait-for-db seed clean
 
 build:
 	go build -o $(BINARY) $(CMD)
 
 test:
 	gotestsum --format testdox ./...
+
+test-ac:
+	gotestsum --format testdox -- -run TestAC ./...
 
 test-race:
 	gotestsum --format testdox -- -race ./...

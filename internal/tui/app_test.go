@@ -1452,4 +1452,3 @@ func TestApp_ColumnPicker_SmokeTest(t *testing.T) {
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
 }
-

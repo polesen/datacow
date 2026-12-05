@@ -37,8 +37,10 @@ import (
 	"github.com/polesen/datacow/internal/tui"
 )
 
-const sqlEditorWait = 15 * time.Second
-const sqlEditorCheckInterval = 200 * time.Millisecond
+const (
+	sqlEditorWait          = 15 * time.Second
+	sqlEditorCheckInterval = 200 * time.Millisecond
+)
 
 // connectAndSetupSQLEditorTable creates a temp table with two rows for the
 // SQL editor tests and returns a cleanup function.
