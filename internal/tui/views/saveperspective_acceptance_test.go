@@ -1,7 +1,7 @@
 package views_test
 
 // Acceptance tests for the Save Table View as Perspective feature.
-// Each test maps to one or more acceptance criteria in tasks/ready/save-table-perspective.md.
+// Each test maps to one or more acceptance criteria in docs/history/000030-save-table-perspective.md.
 //
 // Sections:
 //   CF  — Config layer (CF01–CF07)     → internal/core/config/config_test.go + dataset/resolver_test.go

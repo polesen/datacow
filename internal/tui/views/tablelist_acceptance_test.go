@@ -2,7 +2,7 @@ package views_test
 
 // Acceptance tests for the table-list filter feature.
 // Each test is named TestAC_<SECTION><NN>_<description> to map directly to an
-// acceptance criterion in tasks/done/tablelist-filter-search.md.
+// acceptance criterion in docs/history/000025-tablelist-filter-search.md.
 //
 // Sections:
 //   B   — Behaviour (B01–B11)
@@ -470,7 +470,7 @@ func TestAC_KH02_TableListHelpIncludesFilterBinding(t *testing.T) {
 // those keys functioning correctly (TestApp_HelpOverlayView_OpensAndCloses,
 // TestApp_QueryLog_LKeyFromPane1, etc.).
 
-// --- Acceptance coverage for tasks/ready/goto-first-last.md ---
+// --- Acceptance coverage for docs/history/000033-goto-first-last.md ---
 //
 // The 10 criteria in that task are covered by named tests rather than
 // TestAC_* functions; the mapping is documented here.

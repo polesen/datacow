@@ -3,7 +3,7 @@ package tui_test
 // App integration acceptance tests for the SQL Dataset Editor feature.
 // All tests require TEST_POSTGRES_DSN and skip when it is unset.
 //
-// Coverage map (AC section, from tasks/done/000032-sql-dataset-editor.md):
+// Coverage map (AC section, from docs/history/000032-sql-dataset-editor.md):
 //   AC01: schema-explorer 'E' is a no-op (editor is row-browser-only)
 //         → TestAC_AC01_SchemaExplorerEIsNoop
 //   AC02: open from row browser

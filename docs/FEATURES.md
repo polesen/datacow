@@ -1,0 +1,78 @@
+# Features and verification map
+
+This is the user-visible map used by `scripts/verify-tui.sh`, the `verify` skill,
+and reviewers. It is not a user manual. The source of truth for keys is
+`internal/tui/keys/keys.go`; if this file and the code disagree, fix the older one.
+
+Every entry names the keys, what the user should see, and where the automated
+coverage lives. A user-visible change should update the row it touches.
+
+## Startup and connection
+
+| Flow | Keys | Expected screen | Tests |
+|---|---|---|---|
+| Zero-config connect | `datacow --connection-string=...` | Table list populated, footer shows `filter tables` | `internal/tui/app_test.go` |
+| Bad DSN | — | Error screen with a readable message, not a stack trace | `internal/tui/app_test.go` |
+| Config datasource | `datacow --config=...` | Datasource picker or auto-connect when exactly one is configured | `cmd/main.go`, `internal/tui/app_test.go` |
+
+## Table list (pane 1)
+
+| Flow | Keys | Expected screen | Tests |
+|---|---|---|---|
+| Move | `↑/k`, `↓/j` | Selection moves, table name stays visible | `app_test.go` |
+| Jump first/last | `g/home`, `G/end` | Selection jumps, label reflects position | `app_test.go` |
+| Open | `Enter` or `→/l` | Row browser shows columns and rows for the table | `app_test.go` |
+| Filter tables | `/` | Filter bar appears; typing narrows the list; `Esc` clears/closes | `views/tablelist_acceptance_test.go` |
+| Table info | `i` | Table info overlay with columns, indexes, stats | `views` tests |
+| Refresh schema | `ctrl+r` | Schema reloads, query log shows the refresh | `app_test.go` |
+| Goto | `ctrl+p` | Fuzzy goto overlay; typing filters tables | `app_test.go` |
+
+## Row browser (pane 2)
+
+| Flow | Keys | Expected screen | Tests |
+|---|---|---|---|
+| Move | `↑/k`, `↓/j`, `←/h`, `→/l` | Cursor moves within the grid | `views/rowbrowser_test.go` |
+| Page | `]`, `[` | Next/previous page; page label updates | `app_test.go` |
+| First/last row | `g/home`, `G/end` | First/last row selected | `app_test.go` |
+| Page size | `N` | Page-size input opens; new size applies | `app_test.go` |
+| Sort | `s` | Sort cycles on the focused column; pill shows sort | `views/rowbrowser_test.go` |
+| Sort manager | `S` | Multi-column sort overlay; order updates | `views/sortmanager_acceptance_test.go` |
+| Query filter | `q` | Filter input opens; applied filter shows as a pill | `views/rowbrowser_test.go` |
+| Local search | `/` | Search input opens within the current page | `views/rowbrowser_test.go` |
+| Quick filter cell | `=` | Filter seeded from the focused cell | `views` tests |
+| View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
+| Export | `e` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
+| Columns | `C` | Column picker; selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go` |
+| Save perspective | `P` | Name prompt; perspective saved to config | `views/saveperspective_acceptance_test.go` |
+| FK drill forward | `>` | Related table opens; back returns | `app_test.go` |
+| FK drill reverse | `<` | Reverse relationships open; back returns | `app_test.go` |
+
+## SQL and datasets (pane 3)
+
+| Flow | Keys | Expected screen | Tests |
+|---|---|---|---|
+| Edit dataset SQL | `E` | SQL editor opens with completions; save updates config | `views/sqleditor_test.go` |
+| Toggle query log | `L` | Running and history entries; user vs internal filter | `app_test.go` |
+
+## Layout and system
+
+| Flow | Keys | Expected screen | Tests |
+|---|---|---|---|
+| Focus next/previous | `tab`, `shift+tab` | Focus cycles forward/backward across panes | `app_test.go` |
+| Focus pane | `1`, `2`, `3` | Requested pane focused | `app_test.go` |
+| Maximize | `z` | Focused pane fills the screen; `z` restores | `app_test.go` |
+| Help | `?` | Full-screen `Keybindings` overlay; `?`/`Esc` closes | `views` tests |
+| Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `scripts/verify-tui.sh` |
+
+## Smoke flow used by `scripts/verify-tui.sh`
+
+1. Connect to `datacow_sample`.
+2. See the table list and `filter tables`.
+3. Open help and read `Keybindings`.
+4. Move to the `alerts` table (`j`) and open it; see `Row Browser` and the
+   `severity` column.
+5. Open the query log and see `s: show all`.
+6. Quit with `Q`.
+
+For a change that touches another flow, extend `scripts/verify-tui.exp` and add
+the observed screen to the PR's Verification section.

@@ -2,7 +2,7 @@ package views_test
 
 // Acceptance tests for the reverse FK drill-down feature.
 // Each test is named TestAC_<SECTION><NN>_<description> to map directly to an
-// acceptance criterion in tasks/ready/reverse-fk-drilldown.md.
+// acceptance criterion in docs/history/000027-reverse-fk-drilldown.md.
 //
 // Sections:
 //   SL  — Schema Layer (SL01–SL04)

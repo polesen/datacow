@@ -73,6 +73,9 @@ jobs:
       - name: Test
         run: make test
 
+      - name: Test (race detector)
+        run: make test-race
+
   # Verifies the release plumbing without cutting a release: lints all workflows,
   # then renders the Homebrew formula with the shared generator and actually
   # builds + installs + tests it from source via Homebrew on Linux. The formula

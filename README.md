@@ -17,7 +17,7 @@ brew install polesen/tap/datacow
 
 > **Experiment in progress**
 >
-> A deliberate exploration of how far vibe coding can go with current AI tooling. Every line of code, architecture, tests, and documentation were produced by Claude (Anthropic) — no code written by hand. The guidance comes from years of hands-on experience across languages, architecture, and testing.
+> A deliberate exploration of how far vibe coding can go with current AI tooling. Every line of code, architecture, tests, and documentation were produced by AI agents (OpenCode and Claude Code) — no code written by hand. The guidance comes from years of hands-on experience across languages, architecture, and testing.
 >
 > The tool is real and usable. The experiment is ongoing.
 
@@ -75,14 +75,31 @@ datacow --config datacow.yaml
 | Key | Action |
 |-----|--------|
 | `↑` / `↓` / `j` / `k` | Move cursor |
+| `←` / `→` / `h` / `l` | Move / go back / select |
 | `Enter` | Open dataset / drill into FK |
-| `f` | Filter rows |
-| `s` | Sort by column |
+| `q` | Query filter |
+| `/` | Local search / filter tables |
+| `=` | Quick-filter the focused cell |
+| `s` / `S` | Sort / sort manager |
 | `e` | Export (CSV / Excel) |
 | `v` | Open cell viewer |
-| `l` | Toggle query log |
-| `Backspace` | Go back |
-| `q` / `Ctrl+C` | Quit |
+| `L` | Toggle query log |
+| `[` / `]` | Previous / next page |
+| `g` / `G` | First / last row |
+| `N` | Page size |
+| `C` | Column picker |
+| `>` / `<` | Drill forward / reverse FK |
+| `i` | Table info |
+| `z` | Maximize focused pane |
+| `tab` / `shift+tab` | Next / previous pane |
+| `1` / `2` / `3` | Focus tables / browser / SQL |
+| `?` | Help |
+| `Esc` | Back |
+| `ctrl+p` | Fuzzy goto |
+| `ctrl+r` | Refresh schema |
+| `P` | Save perspective |
+| `E` | Edit dataset SQL |
+| `Q` / `Ctrl+C` | Quit |
 
 ---
 
@@ -106,10 +123,34 @@ Upgrade later with `brew upgrade datacow`.
 ```bash
 git clone https://github.com/polesen/datacow
 cd datacow
+make doctor
 go build -o datacow ./cmd
 ```
 
-Go 1.25 or later required.
+Go 1.26 or later required. `make doctor` checks the rest of the host tooling and
+prints install hints for anything missing.
+
+---
+
+## Development
+
+Datacow runs on the host; there is no devcontainer.
+
+```bash
+make doctor                                  # check tools, print install hints
+docker compose -f docker-compose.dev.yml up -d
+make seed                                    # load sample databases
+
+make test                                    # gotestsum
+make test-race                               # with the race detector
+make run ARGS='--connection-string="postgres://datacow:datacow@127.0.0.1:5432/datacow_sample"'
+make build
+```
+
+Agent workflow is pstack plus [`AGENTS.md`](AGENTS.md). OpenCode is the main
+driver; Claude Code is supported through the same pstack setup. Work is scoped as
+stories in [`plan/stories/`](plan/stories/); shipped work is recorded in
+[`docs/HISTORY.md`](docs/HISTORY.md).
 
 ---
 

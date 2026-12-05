@@ -2,7 +2,7 @@ package views_test
 
 // View-level tests for the SQL editor overlay.
 //
-// Coverage map (ED section, from tasks/ready/sql-dataset-editor.md):
+// Coverage map (ED section, from docs/history/000032-sql-dataset-editor.md):
 //   ED01: View() contains dataset name, SQL, "Ctrl+S save", "Esc cancel"
 //         → TestAC_ED01_FreshlyOpenedEditorViewContainsRequiredStrings
 //   ED02: Ctrl+S on empty editor keeps overlay open with "cannot be empty"

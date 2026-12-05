@@ -918,7 +918,7 @@ func TestApp_TableListFilter_BlocksGlobalKeys(t *testing.T) {
 // TestApp_TableListFilter_BlocksGlobalKeys immediately above. See that test for
 // the authoritative acceptance verification.
 
-// === Acceptance coverage for tasks/done/tablelist-filter-bar-visibility.md ===
+// === Acceptance coverage for docs/history/000028-tablelist-filter-bar-visibility.md ===
 //
 // Criteria and covering tests:
 //   1. Enter → amber footer with query+count         → TestTableListFilter_HeldFilterFooterVisible (views)
@@ -1004,7 +1004,7 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
 }
 
-// === Acceptance coverage for tasks/ready/page-size-and-no-count.md ===
+// === Acceptance coverage for docs/history/000026-page-size-and-no-count.md ===
 //
 // The task file uses plain bullet-point criteria without TestAC_ IDs.
 // The mapping below documents which test covers each criterion.
@@ -1433,19 +1433,20 @@ func TestApp_ColumnPicker_SmokeTest(t *testing.T) {
 	// Enter confirms.
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 
-	// Wait for the re-fetch to complete with the projected result.
+	// Wait for the re-fetch to complete with the projected result. Do not scan
+	// for the absence of "hide_me" across the whole screen: the SQL pane keeps
+	// the earlier SELECT * in its history, so that check is racy.
 	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
 		s := string(bts)
-		// keep_me should be visible; hide_me should be absent from column headers.
-		return strings.Contains(s, "keep_me") && !strings.Contains(s, "hide_me")
+		return strings.Contains(s, "keep_me") && strings.Contains(s, "cols 2/3")
 	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
 
 	// Open the SQL pane to verify the projected SELECT was issued.
 	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'L'}})
 	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
 		s := string(bts)
-		// The query log should show a SELECT with id and keep_me, but not hide_me.
-		return strings.Contains(s, "SELECT") && strings.Contains(s, "keep_me") && !strings.Contains(s, "hide_me")
+		// The projected query names keep_me; the earlier SELECT * does not.
+		return strings.Contains(s, "SELECT") && strings.Contains(s, "keep_me")
 	}, teatest.WithDuration(5*time.Second))
 
 	_ = tm.Quit()
