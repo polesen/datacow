@@ -1,0 +1,53 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // pstack 0.9.177. Pin a full commit, not a branch. `make pstack-check`
+  // reports newer commits on the upstream branch; update this SHA deliberately,
+  // in a PR, after reading what changed.
+  "plugins": [
+    "github:michael-denyer/pstack-claude#12c312016126ccb7243fb2e8103580ffbb1e0dde"
+  ],
+
+  // uvx comes from `brew install uv` (or `pipx install uv`); npx from Node.
+  // Remove a server here and in .mcp.json if you do not want it.
+  "mcp": {
+    "servers": {
+      "postgres": {
+        "type": "local",
+        "command": [
+          "uvx",
+          "mcp-server-postgres",
+          "--connection-string",
+          "postgres://datacow:datacow@127.0.0.1:5432/datacow"
+        ]
+      },
+      "context7": {
+        "type": "local",
+        "command": ["npx", "-y", "@upstash/context7-mcp"]
+      }
+    }
+  },
+
+  "permissions": [
+    // Secrets. Overrides live in the environment, not in a committed file.
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "edit", "resource": "*.env", "effect": "deny" },
+    { "action": "edit", "resource": "*.env.*", "effect": "deny" },
+
+    // go.sum is generated. Use `go mod tidy` rather than editing it by hand.
+    { "action": "edit", "resource": "go.sum", "effect": "deny" },
+
+    // Irreversible git actions are human decisions.
+    { "action": "shell", "resource": "*git push* main*", "effect": "deny" },
+    { "action": "shell", "resource": "*git push*:main*", "effect": "deny" },
+    { "action": "shell", "resource": "*push --force*", "effect": "deny" },
+    { "action": "shell", "resource": "*push -f*", "effect": "deny" },
+    { "action": "shell", "resource": "*git reset --hard*origin*", "effect": "deny" },
+    { "action": "shell", "resource": "*--no-verify*", "effect": "deny" },
+
+    // Landing is the owner's call. Pstack's Shipping playbook stops at
+    // merge-ready without explicit landing authority.
+    { "action": "shell", "resource": "*gh pr merge*", "effect": "deny" }
+  ]
+}

@@ -20,7 +20,7 @@ their GitHub profile.
 Datacow is a **read-only** database explorer. The most security-sensitive area
 is SQL handling — the project's hard rule is that all queries are parameterized
 and dynamic identifiers are validated against the known schema (see the "SQL
-Security" section of `CLAUDE.md`). Reports of SQL injection vectors, credential
+Security" section of `AGENTS.md`). Reports of SQL injection vectors, credential
 handling issues, or supply-chain concerns are especially valued.
 
 ## Supply chain

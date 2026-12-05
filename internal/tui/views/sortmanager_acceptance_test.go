@@ -1,7 +1,7 @@
 package views_test
 
 // Acceptance tests for the Multi-Column Sort feature.
-// Each test maps to one or more acceptance criteria in tasks/ready/multi-column-sort.md.
+// Each test maps to one or more acceptance criteria in docs/history/000031-multi-column-sort.md.
 //
 // Coverage map:
 //   CL01: multi-column ORDER BY emitted                    → dataset_test.go: TestAC_CL01_MultiColumnSortOrderBy

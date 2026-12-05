@@ -1,5 +1,6 @@
 datacow
 *.exe
+.tmp/
 
 # Go
 /vendor/
@@ -13,11 +14,14 @@ node_modules/
 .idea/
 .vscode/
 *.swp
+.DS_Store
 
 # Test
 *.test
 coverage.out
 .claude/settings.local.json
+.claude/worktrees/
+.audit/
 
 # Local-only context (competitive positioning, business model)
 CONTEXT.local.md

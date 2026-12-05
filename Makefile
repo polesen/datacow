@@ -1,24 +1,18 @@
 BINARY := datacow
 CMD    := ./cmd
 
-# Inside a devcontainer the DB hostnames are service names; outside they're localhost
-ifneq ($(wildcard /.dockerenv),)
-  POSTGRES_HOST ?= postgres
-  MYSQL_HOST    ?= mysql
-else
-  POSTGRES_HOST ?= 127.0.0.1
-  MYSQL_HOST    ?= 127.0.0.1
-endif
+POSTGRES_HOST ?= 127.0.0.1
+MYSQL_HOST    ?= 127.0.0.1
+PYTHON        ?= python3
 
-# Inside devcontainer use uv's bundled Python (system python3 is minimal there)
-# Outside fall back to whatever python3 is on PATH
-ifneq ($(wildcard /.dockerenv),)
-  PYTHON ?= uv run python3
-else
-  PYTHON ?= python3
-endif
+# `make test` uses the Docker Compose databases by default. Override the DSNs
+# in the environment. Tests skip the
+# DB-backed cases when these are unset.
+TEST_POSTGRES_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5432/datacow?sslmode=disable
+TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
+export TEST_POSTGRES_DSN TEST_MYSQL_DSN
 
-.PHONY: build test run lint clean wait-for-db preflight seed
+.PHONY: build test test-race run fmt lint staticcheck doctor pstack-check verify-tui wait-for-db seed clean
 
 build:
 	go build -o $(BINARY) $(CMD)
@@ -26,21 +20,36 @@ build:
 test:
 	gotestsum --format testdox ./...
 
+test-race:
+	gotestsum --format testdox -- -race ./...
+
 run:
 	go run $(CMD) $(ARGS)
+
+fmt:
+	gofumpt -l -w .
 
 lint:
 	golangci-lint run ./...
 
-preflight:
-	bash .devcontainer/preflight.sh
+staticcheck:
+	staticcheck ./...
+
+doctor:
+	bash scripts/check-tooling.sh
+
+pstack-check:
+	bash scripts/check-pstack.sh
+
+verify-tui:
+	bash scripts/verify-tui.sh
 
 wait-for-db:
 	@echo "Waiting for Postgres..."
 	@until pg_isready -h $(POSTGRES_HOST) -U datacow -q; do sleep 1; done
 	@echo "Postgres ready."
 	@echo "Waiting for MySQL..."
-	@until mysqladmin ping -h $(MYSQL_HOST) -u datacow -pdatacow --silent 2>/dev/null; do sleep 1; done
+	@until MYSQL_PWD=datacow mysqladmin ping -h $(MYSQL_HOST) -u datacow --silent 2>/dev/null; do sleep 1; done
 	@echo "MySQL ready."
 
 seed: wait-for-db

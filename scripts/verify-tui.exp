@@ -1,0 +1,50 @@
+#!/usr/bin/expect -f
+# Real-binary TUI smoke test. Driven by scripts/verify-tui.sh.
+#
+# Bubble Tea asks the terminal for its background colour and cursor position
+# during startup. A real terminal answers; expect does not, so answer here.
+# Without these replies the TUI waits and never paints.
+
+set timeout 20
+set stty_init "rows 40 columns 120"
+log_user 1
+log_file $env(VERIFY_LOG)
+
+proc wait_for {label pattern} {
+    expect {
+        -re "\]11;\\?" { send -- "\033]11;rgb:0000/0000/0000\033\\"; exp_continue }
+        -re "\\\[6n" { send -- "\033\[1;1R"; exp_continue }
+        -re $pattern { puts "\nVERIFY: $label" }
+        eof { puts "\nVERIFY: FAIL $label (process exited)"; exit 1 }
+        timeout { puts "\nVERIFY: FAIL $label (timeout)"; exit 1 }
+    }
+}
+
+spawn $env(VERIFY_BIN) --connection-string=$env(VERIFY_DSN)
+
+wait_for "table list" "filter tables"
+wait_for "table list content" "api_keys"
+
+send -- "?"
+wait_for "help overlay" "Keybindings"
+after 300
+send -- "\033"
+after 300
+
+send -- "j"
+after 300
+send -- "\r"
+wait_for "table data" "severity"
+wait_for "pagination" "page 1/1"
+
+after 500
+send -- "L"
+wait_for "query log" "s: show all"
+send -- "\033"
+after 300
+
+send -- "Q"
+expect {
+    eof { puts "\nVERIFY: PASS" }
+    timeout { puts "\nVERIFY: FAIL quit (timeout)"; exit 1 }
+}

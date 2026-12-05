@@ -1,7 +1,7 @@
 package views_test
 
 // Acceptance tests for the column picker feature.
-// Each test maps to one or more acceptance criteria in tasks/ready/column-picker.md.
+// Each test maps to one or more acceptance criteria in docs/history/000029-column-picker.md.
 //
 // Sections:
 //   CP  — Column Picker (CP01–CP07)

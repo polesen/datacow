@@ -1,7 +1,7 @@
 package completions_test
 
 // Acceptance tests for the SQL completion engine.
-// Each test maps to one criterion in tasks/ready/sql-dataset-editor.md.
+// Each test maps to one criterion in docs/history/000032-sql-dataset-editor.md.
 //
 // Coverage map (CP section):
 //   CP01: SELECT context returns keywords                  → TestAC_CP01_SelectReturnsKeywordSuggestion
