@@ -195,19 +195,27 @@ LLM abstraction layer lives in `/internal/core/ai/`. Not built yet — defer unt
 
 ## MCP Servers (optional)
 
-MCP servers are configured per machine, not per repo. Two are useful when working on
+MCP servers are configured per machine, not per repo. One is useful when working on
 this codebase:
 
-- **postgres** — direct access to the test database. Use it to verify schema state,
-  check query results, and inspect data when a test fails. DSN:
-  `postgres://datacow:datacow@127.0.0.1:5432/datacow`.
 - **context7** — live, version-accurate docs for Bubble Tea, Lip Gloss, pgx, Cobra,
   and other dependencies. Prefer it over training data for third-party APIs.
 
-Postgres is committed for both harnesses (`opencode.jsonc` and `.mcp.json`);
-context7 is committed for OpenCode and is available as a Claude plugin. They need
-`uvx`, `npx`, and the test database. Remove or disable them if those are not
-available. Add extra servers with `opencode mcp add` or `claude mcp add`.
+context7 is committed for OpenCode and is available as a Claude plugin. It needs
+`npx`. Remove or disable it if that is not available. Add extra servers with
+`opencode mcp add` or `claude mcp add`.
+
+Postgres access is `psql`, not an MCP server. Query the sample database directly:
+
+```bash
+PGOPTIONS='-c default_transaction_read_only=on' \
+  psql -X -q -A -F'|' -P pager=off \
+  "postgres://datacow:datacow@127.0.0.1:5432/datacow_sample" -c 'select ...'
+```
+
+`datacow_sample` holds the seeded data. `datacow` is the fixture database that tests
+create and drop their own tables in, so it looks empty outside a test run. Drop the
+`PGOPTIONS` prefix only when a statement needs to write.
 
 ## Go Tooling
 
@@ -231,7 +239,6 @@ available. Add extra servers with `opencode mcp add` or `claude mcp add`.
 | `python3` | `brew install python` | Generate sample SQL (`make seed`) |
 | `opencode` | `curl -fsSL https://opencode.ai/install | bash` | Main driver |
 | `claude` | `curl -fsSL https://claude.ai/install.sh | bash` | Optional second driver |
-| `uvx` | `brew install uv` (or `pipx install uv`) | Optional Postgres MCP |
 | `npx` | Node.js | Optional context7 MCP |
 
 `go.sum` is generated. Run `go mod tidy`; do not edit it by hand. `make fmt` is the

@@ -93,7 +93,6 @@ need gopls "go install golang.org/x/tools/gopls@latest" 0
 need dlv "go install github.com/go-delve/delve/cmd/dlv@latest" 0
 need gomodifytags "go install github.com/fatih/gomodifytags@latest" 0
 need expect "macOS ships it; otherwise brew install expect" 0
-need uvx "brew install uv (or pipx install uv)" 0
 need npx "install Node.js (for the context7 MCP)" 0
 
 echo ""
