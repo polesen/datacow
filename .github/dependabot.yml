@@ -10,10 +10,10 @@ updates:
         patterns:
           - "*"
     ignore:
-      # No tagged release of this subpackage contains exp/teatest at
-      # v0.1.0+ (the charmbracelet/x monorepo restructured), so Dependabot
-      # can't resolve a bump and fails the whole grouped update.
-      - dependency-name: "github.com/charmbracelet/x/exp/teatest"
+      # teatest has no tagged release. The v1 module was ignored for the same
+      # reason: Dependabot's grouped update cannot resolve a bump and fails
+      # whole. The tests run on the v2 module, which is still untagged.
+      - dependency-name: "github.com/charmbracelet/x/exp/teatest/v2"
 
   - package-ecosystem: github-actions
     directory: "/"
