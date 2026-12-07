@@ -10,8 +10,10 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-var _ Client = (*postgresClient)(nil)
-var _ StatsProvider = (*postgresClient)(nil)
+var (
+	_ Client        = (*postgresClient)(nil)
+	_ StatsProvider = (*postgresClient)(nil)
+)
 
 type postgresClient struct {
 	db *sql.DB

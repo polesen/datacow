@@ -21,15 +21,19 @@ func (s *stubClient) Ping(_ context.Context) error { return nil }
 func (s *stubClient) ListTables(_ context.Context) ([]db.TableEntry, error) {
 	return []db.TableEntry{{Name: "users", Kind: db.KindTable}}, s.err
 }
+
 func (s *stubClient) Describe(_ context.Context, _ string) ([]db.Column, error) {
 	return nil, s.err
 }
+
 func (s *stubClient) ForeignKeys(_ context.Context, _ string) ([]db.ForeignKey, error) {
 	return nil, s.err
 }
+
 func (s *stubClient) Indexes(_ context.Context, _ string) ([]db.Index, error) {
 	return nil, s.err
 }
+
 func (s *stubClient) Query(_ context.Context, _ string, _ ...any) ([]map[string]any, error) {
 	if s.err != nil {
 		return nil, s.err

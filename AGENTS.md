@@ -227,7 +227,7 @@ create and drop their own tables in, so it looks empty outside a test run. Drop 
 | `gotestsum` | `go install gotest.tools/gotestsum@latest` | Always use instead of `go test` |
 | `staticcheck` | `go install honnef.co/go/tools/cmd/staticcheck@latest` | After lint: `make staticcheck` |
 | `golangci-lint` | `brew install golangci-lint` | `make lint` |
-| `gofumpt` | `go install mvdan.cc/gofumpt@latest` | `make fmt` |
+| `gofumpt` | `go install mvdan.cc/gofumpt@v0.12.0` | `make fmt` |
 | `gopls` | `go install golang.org/x/tools/gopls@latest` | LSP, go-to-definition |
 | `dlv` | `go install github.com/go-delve/delve/cmd/dlv@latest` | Debug instead of print statements |
 | `gomodifytags` | `go install github.com/fatih/gomodifytags@latest` | Edit struct tags |
@@ -241,7 +241,8 @@ create and drop their own tables in, so it looks empty outside a test run. Drop 
 | `npx` | Node.js | Optional context7 MCP |
 
 `go.sum` is generated. Run `go mod tidy`; do not edit it by hand. `make fmt` is the
-formatting step; there is no auto-format hook.
+formatting step and `make fmt-check` is the CI gate that fails on unformatted files;
+there is no auto-format hook.
 
 ## SQL Security
 

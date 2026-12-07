@@ -4,8 +4,10 @@ import tea "charm.land/bubbletea/v2"
 
 // Test exports for package-private functions.
 
-var FormatBytesExported = formatBytes
-var FormatEstimateExported = formatEstimate
+var (
+	FormatBytesExported    = formatBytes
+	FormatEstimateExported = formatEstimate
+)
 
 // FilterFlashExpiredMsgForTest returns the unexported filterFlashExpiredMsg for use in external test packages.
 func FilterFlashExpiredMsgForTest() tea.Msg {

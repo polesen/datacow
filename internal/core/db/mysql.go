@@ -10,8 +10,10 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 )
 
-var _ Client = (*mysqlClient)(nil)
-var _ StatsProvider = (*mysqlClient)(nil)
+var (
+	_ Client        = (*mysqlClient)(nil)
+	_ StatsProvider = (*mysqlClient)(nil)
+)
 
 type mysqlClient struct {
 	db *sql.DB

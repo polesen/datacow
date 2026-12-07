@@ -47,7 +47,7 @@ if command -v staticcheck >/dev/null 2>&1; then
   esac
 fi
 need golangci-lint "brew install golangci-lint"
-need gofumpt "go install mvdan.cc/gofumpt@latest"
+need gofumpt "go install mvdan.cc/gofumpt@v0.12.0"
 need python3 "brew install python"
 need docker "Docker Desktop or colima"
 if command -v docker >/dev/null 2>&1; then

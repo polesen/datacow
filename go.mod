@@ -24,6 +24,10 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/aymanbagabas/go-udiff v0.4.1 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
+	// Frame replay in tests (charm.land/cvt) requires a newer ultraviolet than
+	// bubbletea v2.2.0 does, so MVS selects this one. The renderer runs against
+	// it in every frame test. Drop this note when bubbletea itself requires this
+	// version or newer.
 	github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4 // indirect
 	github.com/charmbracelet/x/exp/golden v0.1.0 // indirect
 	github.com/charmbracelet/x/exp/ordered v0.1.0 // indirect
