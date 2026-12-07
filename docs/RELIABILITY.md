@@ -48,6 +48,7 @@ git diff --name-only origin/main...HEAD
 ## Related gates
 
 - `make test` runs the architecture and property tests.
-- `scripts/verify-tui.sh` runs the real-binary TUI smoke test.
+- `scripts/verify-tui.sh` runs the real-binary TUI smoke test and writes a
+  rendered frame per step to `.tmp/frames/`.
 - `sql-security-reviewer` is the independent SQL-injection pass.
 - `docs/FEATURES.md` is the user-visible map used by the verify skill.

@@ -5,7 +5,7 @@ import "strings"
 type typeCategory int
 
 const (
-	typeCatText     typeCategory = iota
+	typeCatText typeCategory = iota
 	typeCatInteger
 	typeCatNumeric
 	typeCatDateTime

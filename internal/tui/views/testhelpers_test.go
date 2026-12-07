@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
+
+// testTheme is the dark theme every view test renders with.
+func testTheme() *style.Theme { return style.New(true) }
 
 // stubClient is a minimal db.Client that lets tests control success/error outcomes.
 type stubClient struct{ err error }
@@ -50,7 +54,7 @@ func addErrorQuery(ql *db.QueryLog, sql, msg string) {
 
 // sizedQueryLogView returns a QueryLogView sized to w×h.
 func sizedQueryLogView(ql *db.QueryLog, w, h int) views.QueryLogView {
-	v := views.NewQueryLogView(ql)
+	v := views.NewQueryLogView(testTheme(), ql)
 	v, _ = v.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return v
 }

@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	teatest "github.com/charmbracelet/x/exp/teatest"
+	tea "charm.land/bubbletea/v2"
+	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/db"
@@ -28,7 +28,6 @@ import (
 )
 
 const acWait = 10 * time.Second
-const acCheckInterval = 200 * time.Millisecond
 
 // connectAndSetupACTable connects to the DB, creates a test table with one row,
 // and registers a combined cleanup defer (drop + close) that callers must invoke.
@@ -58,19 +57,18 @@ func connectAndSetupACTable(t *testing.T, dsn, tableName string) (db.Client, fun
 
 // navigateToTable waits for tableName to appear in the list, then opens it in the row browser
 // by pressing Enter and waits for the row browser pane header to show the table.
-func navigateToTable(t *testing.T, tm *teatest.TestModel, tableName string) {
+func navigateToTable(t *testing.T, tm *appTest, tableName string) {
 	t.Helper()
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(acWait), teatest.WithCheckInterval(acCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, acWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 "+tableName) && strings.Contains(s, "page 1/")
-	}, teatest.WithDuration(acWait), teatest.WithCheckInterval(acCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 "+tableName) && strings.Contains(screen, "page 1/")
+	}, acWait)
 }
 
 // AC01: Load a table into the row browser, press P, type a name, press Enter.
@@ -87,29 +85,28 @@ func TestAC_AC01_SavePerspectiveEndToEnd(t *testing.T) {
 
 	configPath := filepath.Join(t.TempDir(), "datacow.yaml")
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test", ConfigPath: configPath}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	navigateToTable(t, tm, tableName)
 
 	// Press P to open the save-perspective overlay.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Save perspective")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Save perspective")
+	}, 5*time.Second)
 
 	// Type the perspective name.
 	for _, r := range "My View" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 
 	// Confirm.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Assert overlay closed and status line shows "Saved to".
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return !strings.Contains(s, "Save perspective") && strings.Contains(s, "Saved to")
-	}, teatest.WithDuration(acWait))
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Save perspective") && strings.Contains(screen, "Saved to")
+	}, acWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -144,20 +141,20 @@ func TestAC_AC02_SchemaExplorerRefresh(t *testing.T) {
 		ConfigPath:       configPath,
 		ConfigDatasets:   cfg.Datasets,
 	}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the table list to show the table.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(acWait), teatest.WithCheckInterval(acCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, acWait)
 
 	// Expand the parent table via Right key.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRight})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	// Perspective name must appear after expansion.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "My View")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "My View")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -203,34 +200,33 @@ func TestAC_AC03_NavigateToPerspective(t *testing.T) {
 		ConfigPath:       configPath,
 		ConfigDatasets:   cfg.Datasets,
 	}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for table to appear.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(acWait), teatest.WithCheckInterval(acCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, acWait)
 
 	// Right — expand the table.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRight})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	// Wait for the perspective sub-line to appear.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Filtered View")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Filtered View")
+	}, 5*time.Second)
 
 	// One Down brings the cursor from the table to the perspective.
 	// (Deduplication means the same table no longer appears twice.)
-	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 
 	// Enter — open the perspective in the row browser.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// The row browser must show the filter pill AND the matching row ("hello")
 	// while the non-matching row ("world") must be absent — proving the filter runs.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "hello") && !strings.Contains(s, "world")
-	}, teatest.WithDuration(acWait))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "hello") && !strings.Contains(screen, "world")
+	}, acWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -265,38 +261,36 @@ func TestAC_AC04_PPrefilledOnPerspective(t *testing.T) {
 		ConfigPath:       configPath,
 		ConfigDatasets:   cfg.Datasets,
 	}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(acWait), teatest.WithCheckInterval(acCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, acWait)
 
 	// Expand, navigate to perspective, open it.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRight})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "My Saved View")
-	}, teatest.WithDuration(5*time.Second))
-	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "My Saved View")
+	}, 5*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Wait for row browser to load the perspective.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "2 My Saved View")
-	}, teatest.WithDuration(acWait))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 My Saved View")
+	}, acWait)
 
 	// Press P — must open the overlay pre-filled with "My Saved View".
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "Save perspective") && strings.Contains(s, "My Saved View")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Save perspective") && strings.Contains(screen, "My Saved View")
+	}, 5*time.Second)
 
 	// Confirm with the same name — this re-saves/updates the perspective.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return !strings.Contains(s, "Save perspective") && strings.Contains(s, "Saved to")
-	}, teatest.WithDuration(acWait))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Save perspective") && strings.Contains(screen, "Saved to")
+	}, acWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -321,25 +315,25 @@ func TestAC_AC05_ZeroConfigFileCreation(t *testing.T) {
 
 	// Start the app with no ConfigPath (zero-config mode).
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	navigateToTable(t, tm, tableName)
 
 	// Press P → type name → Enter.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Save perspective")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Save perspective")
+	}, 5*time.Second)
 
 	for _, r := range "Zero Config View" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Wait for "Saved to" to confirm save succeeded.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Saved to")
-	}, teatest.WithDuration(acWait))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Saved to")
+	}, acWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -382,33 +376,30 @@ func TestAC_AC06_TableListRecoveryAfterSave(t *testing.T) {
 
 	configPath := filepath.Join(t.TempDir(), "datacow.yaml")
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test", ConfigPath: configPath}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Navigate to the table — focus is now on the row browser.
 	navigateToTable(t, tm, tableName)
 
 	// Save a perspective while the row browser has focus.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Save perspective")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Save perspective")
+	}, 5*time.Second)
 	for _, r := range "Recovery View" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	// Wait for save to confirm, then flush a fresh frame so the next WaitFor has bytes to read.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Saved to")
-	}, teatest.WithDuration(acWait))
-	tm.Send(tea.WindowSizeMsg{Width: 161, Height: 40})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Saved to")
+	}, acWait)
 
 	// The table list must NOT be stuck showing "Connecting..." — it must show the table name.
 	// If the fix is absent, the table list would stay in loading state forever.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, tableName) && !strings.Contains(s, "Connecting")
-	}, teatest.WithDuration(acWait))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName) && !strings.Contains(screen, "Connecting")
+	}, acWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))

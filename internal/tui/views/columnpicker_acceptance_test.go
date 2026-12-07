@@ -26,11 +26,12 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -38,7 +39,7 @@ import (
 func makeColumnPickerModel(cols []db.Column, rows []map[string]any) views.RowBrowserModel {
 	ds := dataset.Dataset{Name: "cp_test", Table: "cp_test"}
 	reg := views.NewColumnRegistry()
-	m := views.NewRowBrowserModelWithColumns(keys.Default(), nil, nil, ds, nil, nil, reg)
+	m := views.NewRowBrowserModelWithColumns(testTheme(), keys.Default(), nil, nil, ds, nil, nil, reg)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, int64(len(rows)),
 		cols,
@@ -55,8 +56,8 @@ func TestAC_CP01_COpensPickerEscCancels(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// C opens the picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Columns") {
 		t.Errorf("expected picker to open with 'Columns' header, got:\n%s", v)
 	}
@@ -65,8 +66,8 @@ func TestAC_CP01_COpensPickerEscCancels(t *testing.T) {
 	}
 
 	// Esc closes without mode change.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	v = style.Plain(m.View())
 	if strings.Contains(v, "Columns") && strings.Contains(v, "Space toggle") {
 		t.Error("picker should be closed after Esc")
 	}
@@ -83,38 +84,38 @@ func TestAC_CP02_PickerKeyboardControls(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// Open picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 
 	// J moves the focused column down (id swaps with name).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
 	// K moves it back up.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'K', Text: "K"})
 
 	// Move down to "name", Space hides it.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "[ ]") {
 		t.Errorf("expected [ ] for hidden column after Space, got:\n%s", v)
 	}
 
 	// 'a' selects all.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	v = style.Plain(m.View())
 	if strings.Contains(v, "[ ]") {
 		t.Errorf("expected all [✓] after 'a', got:\n%s", v)
 	}
 
 	// 'd' deselects all.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	v = style.Plain(m.View())
 	if strings.Contains(v, "[✓]") {
 		t.Errorf("expected all [ ] after 'd', got:\n%s", v)
 	}
 
 	// 'r' resets to all visible in schema order.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	v = style.Plain(m.View())
 	if strings.Contains(v, "[ ]") {
 		t.Errorf("expected all [✓] after 'r', got:\n%s", v)
 	}
@@ -127,24 +128,24 @@ func TestAC_CP03_EnterAppliesProjection(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// Open picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 
 	// Navigate to "drop_me" (cursor=2) and hide it.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
 
 	// Confirm — we have no executor so no re-fetch happens, but mode changes.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Verify the model went back to normal mode (no picker in view).
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "Space toggle") {
 		t.Errorf("picker should be closed after Enter, got:\n%s", v)
 	}
 
 	// The registry now has drop_me hidden. View should show cols 2/3 pill.
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "cols 2/3") {
 		t.Errorf("view should show 'cols 2/3' pill, got:\n%s", v)
 	}
@@ -156,7 +157,7 @@ func TestAC_CP03_EnterAppliesProjection(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(projectedResult))
 
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "id") || !strings.Contains(v, "name") {
 		t.Errorf("projected columns should be visible, got:\n%s", v)
 	}
@@ -172,17 +173,17 @@ func TestAC_CP04_ZeroColumnsShowsError(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// Open picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 
 	// Hide both columns.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // hide id
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // hide name
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // hide id
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // hide name
 
 	// Try to confirm.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "at least one column required") {
 		t.Errorf("expected error 'at least one column required', got:\n%s", v)
 	}
@@ -199,20 +200,20 @@ func TestAC_CP05_StatusBarColsIndicator(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// Default state: view should NOT show a cols pill.
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "cols 3/3") || strings.Contains(v, "cols 2/3") {
 		t.Errorf("view should not show cols pill for default selection, got:\n%s", v)
 	}
 
 	// Open picker, hide "extra".
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // hide extra
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // hide extra
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// After confirm, view shows cols 2/3 pill.
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "cols 2/3") {
 		t.Errorf("expected 'cols 2/3' pill in view, got:\n%s", v)
 	}
@@ -225,11 +226,11 @@ func TestAC_CP06_SelectionPreserved(t *testing.T) {
 	m := makeColumnPickerModel(cols, rows)
 
 	// Hide "extra" via the picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Simulate re-fetch result with projection.
 	projected := makeResult(1, 1, 1,
@@ -239,7 +240,7 @@ func TestAC_CP06_SelectionPreserved(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(projected))
 
 	// Cols 2/3 pill still visible after re-fetch.
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "cols 2/3") {
 		t.Errorf("expected 'cols 2/3' pill preserved after re-fetch, got:\n%s", v)
 	}

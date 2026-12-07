@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -19,13 +20,13 @@ func makeSelections(names ...string) []views.ColumnSelection {
 // makePicker builds a ColumnPickerModel sized to 80×30.
 func makePicker(names ...string) views.ColumnPickerModel {
 	sel := makeSelections(names...)
-	return views.NewColumnPickerModel(sel, sel, 80, 30)
+	return views.NewColumnPickerModel(testTheme(), sel, sel, 80, 30)
 }
 
 // TestColumnPicker_RenderChecked verifies that visible columns show [✓].
 func TestColumnPicker_RenderChecked(t *testing.T) {
 	p := makePicker("id", "name", "email")
-	out := p.View()
+	out := style.Plain(p.View())
 	if !strings.Contains(out, "[✓]") {
 		t.Error("expected [✓] for visible columns")
 	}
@@ -40,8 +41,8 @@ func TestColumnPicker_RenderUnchecked(t *testing.T) {
 		{Name: "id", Visible: true},
 		{Name: "payload", Visible: false},
 	}
-	p := views.NewColumnPickerModel(sel, sel, 80, 30)
-	out := p.View()
+	p := views.NewColumnPickerModel(testTheme(), sel, sel, 80, 30)
+	out := style.Plain(p.View())
 	if !strings.Contains(out, "[ ]") {
 		t.Error("expected [ ] for hidden column")
 	}
@@ -53,12 +54,12 @@ func TestColumnPicker_ZeroColumnError(t *testing.T) {
 		{Name: "id", Visible: false},
 		{Name: "name", Visible: false},
 	}
-	p := views.NewColumnPickerModel(sel, sel, 80, 30)
+	p := views.NewColumnPickerModel(testTheme(), sel, sel, 80, 30)
 	p = p.TryConfirm()
 	if p.IsConfirmed() {
 		t.Error("should not confirm with zero visible columns")
 	}
-	out := p.View()
+	out := style.Plain(p.View())
 	if !strings.Contains(out, "at least one column required") {
 		t.Errorf("expected error message in view, got:\n%s", out)
 	}
@@ -68,13 +69,13 @@ func TestColumnPicker_ZeroColumnError(t *testing.T) {
 func TestColumnPicker_ToggleVisibility(t *testing.T) {
 	p := makePicker("id", "name")
 	// Initially cursor is at "id" which is visible — toggle off.
-	p = p.HandleKey(" ")
+	p = p.HandleKey("space")
 	sel := p.Selection()
 	if sel[0].Visible {
 		t.Error("id should be hidden after toggle")
 	}
 	// Toggle back on.
-	p = p.HandleKey(" ")
+	p = p.HandleKey("space")
 	sel = p.Selection()
 	if !sel[0].Visible {
 		t.Error("id should be visible after second toggle")
@@ -110,7 +111,7 @@ func TestColumnPicker_SelectAll(t *testing.T) {
 		{Name: "id", Visible: false},
 		{Name: "name", Visible: false},
 	}
-	p := views.NewColumnPickerModel(sel, sel, 80, 30)
+	p := views.NewColumnPickerModel(testTheme(), sel, sel, 80, 30)
 	p = p.HandleKey("a")
 	for _, s := range p.Selection() {
 		if !s.Visible {
@@ -139,7 +140,7 @@ func TestColumnPicker_Reset(t *testing.T) {
 		{Name: "id", Visible: false},
 		{Name: "name", Visible: true},
 	}
-	p := views.NewColumnPickerModel(orig, cur, 80, 30)
+	p := views.NewColumnPickerModel(testTheme(), orig, cur, 80, 30)
 	p = p.HandleKey("r")
 	sel := p.Selection()
 	if len(sel) != 3 || sel[0].Name != "id" || sel[1].Name != "name" || sel[2].Name != "email" {

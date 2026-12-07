@@ -15,12 +15,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -58,7 +59,7 @@ func makeRefByModel(t *testing.T) views.RowBrowserModel {
 	cache := schema.NewCacheWithData(tables, datasets)
 
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	return m
 }
@@ -126,7 +127,7 @@ func TestAC_SL03b_ZeroValueTable(t *testing.T) {
 // RD01: `>` is bound and behaves identically to Enter (forward drill).
 func TestAC_RD01_DrillFwdAliasesEnter(t *testing.T) {
 	ds := dataset.Dataset{Name: "orders", Table: "orders"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, nil)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, nil)
 	result := makeResult(1, 1, 1,
 		[]db.Column{{Name: "id"}, {Name: "customer_id"}},
 		[]map[string]any{{"id": int64(42), "customer_id": int64(1001)}},
@@ -135,10 +136,10 @@ func TestAC_RD01_DrillFwdAliasesEnter(t *testing.T) {
 	m, _ = m.Update(views.FKsLoadedMsg([]db.ForeignKey{
 		{Column: "customer_id", ReferencedTable: "customers", ReferencedColumn: "id"},
 	}))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight}) // move to customer_id
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // move to customer_id
 
 	// Press ">" — should drill just like Enter.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(">")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '>', Text: ">"})
 	if !m.IsLoading() {
 		t.Error("'>' must drill forward (same as Enter)")
 	}
@@ -154,10 +155,10 @@ func TestAC_RD02_LtIneligibleCell(t *testing.T) {
 
 	// cursor is on "id" column (col 0). The id column IS referenced (orders.customer_id → id).
 	// Move to "name" column (col 1) — not referenced by any FK.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	depth := m.DrillDepth()
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
 	if m.DrillDepth() != depth {
 		t.Errorf("'<' on ineligible column must not navigate; depth was %d, now %d", depth, m.DrillDepth())
@@ -181,7 +182,7 @@ func TestAC_RD03_LtNullCell(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// id column is referenced; its value is NULL.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 	if m.DrillDepth() != 0 {
 		t.Error("'<' on NULL eligible cell must be a no-op")
 	}
@@ -197,7 +198,7 @@ func TestAC_RD04_LtSingleRefTableDrillsDirectly(t *testing.T) {
 
 	// id column (col 0) has exactly one referencing table: orders.customer_id.
 	before := m.DrillDepth()
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 	if m.DrillDepth() != before+1 {
 		t.Errorf("single-match reverse drill: depth %d → %d, want %d", before, m.DrillDepth(), before+1)
 	}
@@ -224,7 +225,7 @@ func TestAC_RD05_LtMultipleRefTablesOpensPicker(t *testing.T) {
 	cache := schema.NewCacheWithData(tables, datasets)
 
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, 1,
 		[]db.Column{{Name: "id"}, {Name: "name"}},
@@ -232,10 +233,10 @@ func TestAC_RD05_LtMultipleRefTablesOpensPicker(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
 	// Picker must be open — check view contains "Referenced by".
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced by") {
 		t.Errorf("picker must be open after '<' with multiple refs; view:\n%s", v)
 	}
@@ -261,16 +262,16 @@ func TestAC_RD06_PickerAlphabeticalOrder(t *testing.T) {
 	cache := schema.NewCacheWithData(tables, datasets)
 
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, 1,
 		[]db.Column{{Name: "id"}},
 		[]map[string]any{{"id": int64(1)}},
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	idxInvoices := strings.Index(v, "invoices")
 	idxOrders := strings.Index(v, "orders")
 	if idxInvoices < 0 || idxOrders < 0 {
@@ -296,13 +297,13 @@ func TestAC_RD07_PickerHeader(t *testing.T) {
 	}
 	cache := schema.NewCacheWithData(tables, []dataset.Dataset{{Name: "customers", Table: "customers"}})
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, []map[string]any{{"id": int64(42)}})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced by") {
 		t.Errorf("picker header must contain 'Referenced by', got:\n%s", v)
 	}
@@ -330,15 +331,15 @@ func TestAC_RD08_PickerFilter(t *testing.T) {
 	}
 	cache := schema.NewCacheWithData(tables, []dataset.Dataset{{Name: "customers", Table: "customers"}})
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, []map[string]any{{"id": int64(1)}})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
 	// Type "ord" — should only show orders.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("ord")})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "ord"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Errorf("filter 'ord' must match orders, got:\n%s", v)
 	}
@@ -347,8 +348,8 @@ func TestAC_RD08_PickerFilter(t *testing.T) {
 	}
 
 	// Type "zzzzz" over it — clear current input first, then type.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("zzzzz")})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "zzzzz"})
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "No matches") {
 		t.Errorf("filter with no results must show 'No matches', got:\n%s", v)
 	}
@@ -369,23 +370,23 @@ func TestAC_RD09_PickerEscClosesWithoutNav(t *testing.T) {
 	}
 	cache := schema.NewCacheWithData(tables, []dataset.Dataset{{Name: "customers", Table: "customers"}})
 	ds := dataset.Dataset{Name: "customers", Table: "customers"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, []map[string]any{{"id": int64(1)}})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Open picker.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
-	if !strings.Contains(m.View(), "Referenced by") {
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
+	if !strings.Contains(style.Plain(m.View()), "Referenced by") {
 		t.Fatal("picker must be open before testing Esc")
 	}
 
 	// Press Esc — picker must close, no navigation.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 0 {
 		t.Error("Esc from picker must not navigate")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "Referenced by") {
 		t.Errorf("picker must be closed after Esc, got:\n%s", v)
 	}
@@ -397,7 +398,7 @@ func TestAC_RD10_ReverseBreadcrumb(t *testing.T) {
 	m = loadCustomersResult(m)
 
 	// id (col 0) is referenced by orders.customer_id. Press "<".
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 
 	// Load child (orders) rows.
 	childResult := makeResult(1, 1, 1,
@@ -406,7 +407,7 @@ func TestAC_RD10_ReverseBreadcrumb(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(childResult))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// Breadcrumb must contain left arrows and the correct table/column names.
 	if !strings.Contains(v, "←") {
 		t.Errorf("reverse drill breadcrumb must use '←', got:\n%s", v)
@@ -427,12 +428,12 @@ func TestAC_RD11_EscPopsReverseLevel(t *testing.T) {
 	m := makeRefByModel(t)
 	m = loadCustomersResult(m)
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 	if m.DrillDepth() != 1 {
 		t.Fatalf("setup: expected drill depth 1 after reverse drill, got %d", m.DrillDepth())
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 0 {
 		t.Errorf("Esc must pop reverse level; drill depth = %d, want 0", m.DrillDepth())
 	}
@@ -460,7 +461,7 @@ func TestAC_RD12_MixedStackLIFO(t *testing.T) {
 	})
 
 	ds := dataset.Dataset{Name: "orders", Table: "orders"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
 
 	// Load orders.
@@ -474,8 +475,8 @@ func TestAC_RD12_MixedStackLIFO(t *testing.T) {
 	}))
 
 	// Forward drill: orders → customers.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight}) // move to customer_id
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // move to customer_id
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.DrillDepth() != 1 {
 		t.Fatalf("after forward drill: depth %d, want 1", m.DrillDepth())
 	}
@@ -488,13 +489,13 @@ func TestAC_RD12_MixedStackLIFO(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(custResult))
 
 	// Reverse drill from customers.id → invoices.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("<")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '<', Text: "<"})
 	if m.DrillDepth() != 2 {
 		t.Fatalf("after reverse drill: depth %d, want 2", m.DrillDepth())
 	}
 
 	// Pop reverse level.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 1 {
 		t.Errorf("after first Esc: depth %d, want 1", m.DrillDepth())
 	}
@@ -503,7 +504,7 @@ func TestAC_RD12_MixedStackLIFO(t *testing.T) {
 	}
 
 	// Pop forward level.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 0 {
 		t.Errorf("after second Esc: depth %d, want 0", m.DrillDepth())
 	}
@@ -520,7 +521,7 @@ func TestAC_VM01_RefByHeaderMarker(t *testing.T) {
 	m = loadCustomersResult(m)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// The "id" column is referenced, so it should have the ↩ glyph in its header.
 	if !strings.Contains(v, "↩") {
 		t.Errorf("referenced column header must show '↩' marker, got:\n%s", v)
@@ -534,7 +535,7 @@ func TestAC_VM02_RefByHeaderActiveStyle(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 
 	// colCursor starts at 0 (id column, which is referenced).
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "↩") {
 		t.Errorf("active referenced column must show '↩' marker, got:\n%s", v)
 	}
@@ -558,7 +559,7 @@ func TestAC_VM03_BothFKAndRefByShownTogether(t *testing.T) {
 	}
 	cache := schema.NewCacheWithData(tables, []dataset.Dataset{{Name: "bridge", Table: "bridge"}})
 	ds := dataset.Dataset{Name: "bridge", Table: "bridge"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, cache)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, cache)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	result := makeResult(1, 1, 1,
 		[]db.Column{{Name: "id"}, {Name: "parent_id"}},
@@ -570,9 +571,9 @@ func TestAC_VM03_BothFKAndRefByShownTogether(t *testing.T) {
 	}))
 
 	// Move cursor to parent_id (col 1).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// Both ↩ (RefBy marker) must be present since parent_id is referenced.
 	if !strings.Contains(v, "↩") {
 		t.Errorf("combined FK+RefBy column must show '↩' marker, got:\n%s", v)
@@ -598,17 +599,17 @@ func TestAC_TL01_ReferencedBySectionVisible(t *testing.T) {
 	datasets := []dataset.Dataset{{Name: "customers", Table: "customers", Kind: dataset.KindTable}}
 	cache := schema.NewCacheWithData(tables, datasets)
 
-	m := views.NewTableListModel(keys.Default(), nil, nil, nil, cache)
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, cache)
 	m, _ = m.Update(views.TablesLoadedMsg(datasets))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
 
 	// Expand the customers row.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	// Fake the expansion data loaded.
 	m, _ = m.Update(views.ExpansionLoadedMsg{Idx: 0, Cols: tables[0].Columns, FKs: nil})
 	m, _ = m.Update(views.IndexesLoadedMsg{Idx: 0, Indexes: nil})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced By") {
 		t.Errorf("expanded table must show 'Referenced By' section, got:\n%s", v)
 	}
@@ -630,15 +631,15 @@ func TestAC_TL02_ReferencedByEmptyShowsNone(t *testing.T) {
 	datasets := []dataset.Dataset{{Name: "standalone", Table: "standalone", Kind: dataset.KindTable}}
 	cache := schema.NewCacheWithData(tables, datasets)
 
-	m := views.NewTableListModel(keys.Default(), nil, nil, nil, cache)
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, cache)
 	m, _ = m.Update(views.TablesLoadedMsg(datasets))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight}) // expand
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // expand
 	m, _ = m.Update(views.ExpansionLoadedMsg{Idx: 0, Cols: tables[0].Columns, FKs: nil})
 	m, _ = m.Update(views.IndexesLoadedMsg{Idx: 0, Indexes: nil})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced By") {
 		t.Errorf("section must still appear even when empty, got:\n%s", v)
 	}
@@ -651,15 +652,15 @@ func TestAC_TL02_ReferencedByEmptyShowsNone(t *testing.T) {
 func TestAC_TL03_ReferencedByLoadingWhenCacheNotReady(t *testing.T) {
 	datasets := []dataset.Dataset{{Name: "users", Table: "users", Kind: dataset.KindTable}}
 	// nil cache = not ready
-	m := views.NewTableListModel(keys.Default(), nil, nil, nil, nil)
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, nil)
 	m, _ = m.Update(views.TablesLoadedMsg(datasets))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	m, _ = m.Update(views.ExpansionLoadedMsg{Idx: 0, Cols: nil, FKs: nil})
 	m, _ = m.Update(views.IndexesLoadedMsg{Idx: 0, Indexes: nil})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced By") {
 		t.Errorf("section must still appear when cache not ready, got:\n%s", v)
 	}
@@ -671,7 +672,7 @@ func TestAC_TL03_ReferencedByLoadingWhenCacheNotReady(t *testing.T) {
 // TL04: KindDataset rows cannot be expanded; Referenced By is never shown.
 func TestAC_TL04_KindDatasetNotExpandable(t *testing.T) {
 	datasets := []dataset.Dataset{{Name: "my_query", Kind: dataset.KindDataset}}
-	m := views.NewTableListModel(keys.Default(), nil, nil, nil, nil)
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, nil)
 	m, _ = m.Update(views.TablesLoadedMsg(datasets))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 
@@ -698,15 +699,15 @@ func TestAC_TL05_BoxDrawingPrefixes(t *testing.T) {
 	datasets := []dataset.Dataset{{Name: "customers", Table: "customers", Kind: dataset.KindTable}}
 	cache := schema.NewCacheWithData(tables, datasets)
 
-	m := views.NewTableListModel(keys.Default(), nil, nil, nil, cache)
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, cache)
 	m, _ = m.Update(views.TablesLoadedMsg(datasets))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	m, _ = m.Update(views.ExpansionLoadedMsg{Idx: 0, Cols: tables[0].Columns, FKs: tables[0].ForeignKeys})
 	m, _ = m.Update(views.IndexesLoadedMsg{Idx: 0, Indexes: nil})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// "Foreign Keys" must use ├─ (middle section).
 	if !strings.Contains(v, "├─ Foreign Keys") {
 		t.Errorf("Foreign Keys must use '├─' prefix, got:\n%s", v)
@@ -751,9 +752,9 @@ func TestAC_KH02_DrillReverseBinding(t *testing.T) {
 
 // KH03: Full help overlay lists both ">" and "<" bindings.
 func TestAC_KH03_HelpOverlayListsBothBindings(t *testing.T) {
-	h := views.NewHelpOverlayView(keys.Default())
+	h := views.NewHelpOverlayView(testTheme(), keys.Default())
 	h.SetSize(120, 40)
-	v := h.View()
+	v := style.Plain(h.View())
 	if !strings.Contains(v, "drill forward") {
 		t.Errorf("help overlay must list 'drill forward', got:\n%s", v)
 	}

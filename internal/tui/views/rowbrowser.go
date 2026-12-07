@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/config"
@@ -64,15 +64,15 @@ func CountLoadedMsgForTest(result *dataset.QueryResult) tea.Msg {
 type uiMode int
 
 const (
-	modeNormal              uiMode = iota
-	modeFilterModal                // query filter modal is open
-	modeExportMenu                 // choosing export format
-	modeExporting                  // export in progress
-	modePageSizeInput              // page-size input bar is open
-	modeRefByPicker                // "referenced by" picker overlay is open
-	modeColumnPicker               // column picker overlay is open
-	modeSavePerspective            // save-perspective name overlay is open
-	modeSortManager                // sort manager overlay is open
+	modeNormal          uiMode = iota
+	modeFilterModal            // query filter modal is open
+	modeExportMenu             // choosing export format
+	modeExporting              // export in progress
+	modePageSizeInput          // page-size input bar is open
+	modeRefByPicker            // "referenced by" picker overlay is open
+	modeColumnPicker           // column picker overlay is open
+	modeSavePerspective        // save-perspective name overlay is open
+	modeSortManager            // sort manager overlay is open
 )
 
 // PerspectiveSavedMsg is emitted by the row browser when a perspective is successfully saved.
@@ -104,58 +104,59 @@ type savedLevel struct {
 	result          *dataset.QueryResult
 	fks             []db.ForeignKey
 	pkCols          []string
-	colWidths        []int
-	colOffset        int
-	colCursor        int
-	rowOffset        int
-	rowCursor        int
-	filters          []dataset.Filter
-	sort             []dataset.Sort
-	breadcrumb       string // e.g. "→ customer_id = 1001 → customers"
-	pageSize         int    // snapshot of effective page size for this level
-	knownTotalPages  *int
-	knownTotalRows   *int64
-	knownTotalExact  bool
+	colWidths       []int
+	colOffset       int
+	colCursor       int
+	rowOffset       int
+	rowCursor       int
+	filters         []dataset.Filter
+	sort            []dataset.Sort
+	breadcrumb      string // e.g. "→ customer_id = 1001 → customers"
+	pageSize        int    // snapshot of effective page size for this level
+	knownTotalPages *int
+	knownTotalRows  *int64
+	knownTotalExact bool
 }
 
 // compactParentRows is the maximum data rows shown per parent level in the drill view.
 const compactParentRows = 4
 
 type RowBrowserModel struct {
-	ds         dataset.Dataset
-	result     *dataset.QueryResult
+	theme       *style.Theme
+	ds          dataset.Dataset
+	result      *dataset.QueryResult
 	colWidths   []int
-	colOffset  int
-	colCursor  int
-	rowOffset  int
-	rowCursor  int
-	fks        []db.ForeignKey
-	pkCols     []string
-	drillStack []savedLevel
-	drillSeq   int // incremented on each drill/pop; stale async results are discarded
-	spinner    spinner.Model
-	loading    bool
-	err        error
-	keys       keys.Map
-	width      int
-	height     int
-	executor   *dataset.Executor
+	colOffset   int
+	colCursor   int
+	rowOffset   int
+	rowCursor   int
+	fks         []db.ForeignKey
+	pkCols      []string
+	drillStack  []savedLevel
+	drillSeq    int // incremented on each drill/pop; stale async results are discarded
+	spinner     spinner.Model
+	loading     bool
+	err         error
+	keys        keys.Map
+	width       int
+	height      int
+	executor    *dataset.Executor
 	schemaCache *schema.Cache
 
-	filters        []dataset.Filter
-	sort           []dataset.Sort
-	sortManager    SortManagerModel
-	mode           uiMode
-	filterModal    FilterModalModel
-	refByPicker    RefByPickerModel
+	filters             []dataset.Filter
+	sort                []dataset.Sort
+	sortManager         SortManagerModel
+	mode                uiMode
+	filterModal         FilterModalModel
+	refByPicker         RefByPickerModel
 	localSearch         LocalSearchState
 	localSearchOffset   int
 	localSearchFlashing bool
-	exportProgress int
-	statusMsg      string
-	exporter       *export.Exporter
-	exportCh       chan exportEvent
-	exportCancel   context.CancelFunc // non-nil only while modeExporting
+	exportProgress      int
+	statusMsg           string
+	exporter            *export.Exporter
+	exportCh            chan exportEvent
+	exportCancel        context.CancelFunc // non-nil only while modeExporting
 
 	// page size
 	pageSizes     *PageSizeRegistry
@@ -190,18 +191,19 @@ type RowBrowserModel struct {
 // NewRowBrowserModel creates a RowBrowserModel in the initial loading state.
 // executor, exporter, and schemaCache may be nil for testing.
 // pageSizes and columns may be nil (pageSizes falls back to default 50; columns falls back to SELECT *).
-func NewRowBrowserModel(k keys.Map, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, pageSizes *PageSizeRegistry, schemaCache *schema.Cache) RowBrowserModel {
-	return NewRowBrowserModelWithColumns(k, executor, exporter, ds, pageSizes, schemaCache, nil)
+func NewRowBrowserModel(t *style.Theme, k keys.Map, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, pageSizes *PageSizeRegistry, schemaCache *schema.Cache) RowBrowserModel {
+	return NewRowBrowserModelWithColumns(t, k, executor, exporter, ds, pageSizes, schemaCache, nil)
 }
 
 // NewRowBrowserModelWithColumns creates a RowBrowserModel with an explicit column registry.
-func NewRowBrowserModelWithColumns(k keys.Map, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, pageSizes *PageSizeRegistry, schemaCache *schema.Cache, columns *ColumnRegistry) RowBrowserModel {
+func NewRowBrowserModelWithColumns(t *style.Theme, k keys.Map, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, pageSizes *PageSizeRegistry, schemaCache *schema.Cache, columns *ColumnRegistry) RowBrowserModel {
 	ti := textinput.New()
 	ti.CharLimit = 5
-	ti.Width = 8
+	ti.SetWidth(8)
 	m := RowBrowserModel{
+		theme:         t,
 		ds:            ds,
-		spinner:       newSpinner(),
+		spinner:       newSpinner(t),
 		loading:       true,
 		keys:          k,
 		executor:      executor,
@@ -397,7 +399,7 @@ func (m RowBrowserModel) applyLoadedResult(r *dataset.QueryResult) RowBrowserMod
 	if !r.HasMore && !m.knownTotalExact {
 		page := r.Page
 		m.knownTotalPages = &page
-		rows := (int64(r.Page-1)*int64(r.PageSize)) + int64(len(r.Rows))
+		rows := (int64(r.Page-1) * int64(r.PageSize)) + int64(len(r.Rows))
 		m.knownTotalRows = &rows
 		// knownTotalExact stays false (tilde shown)
 	}
@@ -459,7 +461,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if kmMsg, ok := msg.(tea.KeyMsg); ok {
+		if kmMsg, ok := msg.(tea.KeyPressMsg); ok {
 			return m.handlePageSizeInputKey(kmMsg)
 		}
 		// Forward other messages (cursor blink, etc.) to text input.
@@ -479,8 +481,8 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		if _, ok := msg.(spinner.TickMsg); ok {
 			return m, nil
 		}
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.Type {
+		if km, ok := msg.(tea.KeyPressMsg); ok {
+			switch km.Code {
 			case tea.KeyEnter:
 				m.columnPicker = m.columnPicker.tryConfirm()
 				if m.columnPicker.IsConfirmed() {
@@ -516,7 +518,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		if _, ok := msg.(spinner.TickMsg); ok {
 			return m, nil
 		}
-		if km, ok := msg.(tea.KeyMsg); ok {
+		if km, ok := msg.(tea.KeyPressMsg); ok {
 			updated, confirmed, emitConfirm := m.sortManager.handleKey(km.String())
 			m.sortManager = updated
 			if emitConfirm {
@@ -703,7 +705,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		m.localSearchFlashing = false
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 
@@ -717,7 +719,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 	return m, cmd
 }
 
-func (m RowBrowserModel) handleKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
+func (m RowBrowserModel) handleKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
 	if m.localSearch.InputActive() {
 		return m.handleLocalSearchKey(msg)
 	}
@@ -727,7 +729,7 @@ func (m RowBrowserModel) handleKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
 	case modeExportMenu:
 		return m.handleExportMenuKey(msg)
 	case modeExporting:
-		if msg.Type == tea.KeyEsc {
+		if msg.Code == tea.KeyEsc {
 			if m.exportCancel != nil {
 				m.exportCancel()
 				m.exportCancel = nil
@@ -741,8 +743,8 @@ func (m RowBrowserModel) handleKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
 	}
 }
 
-func (m RowBrowserModel) handleLocalSearchKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
-	switch msg.Type {
+func (m RowBrowserModel) handleLocalSearchKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
+	switch msg.Code {
 	case tea.KeyEnter:
 		m.localSearch = m.localSearch.withInputClosed()
 		if m.localSearch.Query() != "" {
@@ -767,17 +769,19 @@ func (m RowBrowserModel) handleLocalSearchKey(msg tea.KeyMsg) (RowBrowserModel, 
 	}
 }
 
-func (m RowBrowserModel) handlePageSizeInputKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
-	switch msg.Type {
+func (m RowBrowserModel) handlePageSizeInputKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
+	switch msg.Code {
 	case tea.KeyEnter:
 		return m.applyPageSizeInput()
 	case tea.KeyEsc:
 		m.mode = modeNormal
 		m.pageSizeError = ""
 		return m, nil
-	case tea.KeyRunes:
+	}
+
+	if msg.Text != "" {
 		// Silently drop non-digit characters.
-		for _, r := range msg.Runes {
+		for _, r := range msg.Text {
 			if r < '0' || r > '9' {
 				return m, nil
 			}
@@ -786,12 +790,12 @@ func (m RowBrowserModel) handlePageSizeInputKey(msg tea.KeyMsg) (RowBrowserModel
 		m.pageSizeInput, cmd = m.pageSizeInput.Update(msg)
 		m.pageSizeError = ""
 		return m, cmd
-	default:
-		// Allow Backspace, Delete, navigation keys.
-		var cmd tea.Cmd
-		m.pageSizeInput, cmd = m.pageSizeInput.Update(msg)
-		return m, cmd
 	}
+
+	// Allow Backspace, Delete, navigation keys.
+	var cmd tea.Cmd
+	m.pageSizeInput, cmd = m.pageSizeInput.Update(msg)
+	return m, cmd
 }
 
 func (m RowBrowserModel) applyPageSizeInput() (RowBrowserModel, tea.Cmd) {
@@ -828,7 +832,7 @@ func (m RowBrowserModel) applyPageSizeInput() (RowBrowserModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m RowBrowserModel) handleExportMenuKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
+func (m RowBrowserModel) handleExportMenuKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
 	switch msg.String() {
 	case "c":
 		return m.startExport(export.FormatCSV)
@@ -840,7 +844,7 @@ func (m RowBrowserModel) handleExportMenuKey(msg tea.KeyMsg) (RowBrowserModel, t
 	return m, nil
 }
 
-func (m RowBrowserModel) handleNormalKey(msg tea.KeyMsg) (RowBrowserModel, tea.Cmd) {
+func (m RowBrowserModel) handleNormalKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
 	// Esc clears local search if active (before checking drill stack)
 	if key.Matches(msg, m.keys.Back) && m.localSearch.IsActive() {
 		m = m.clearLocalSearch()
@@ -1006,7 +1010,7 @@ func (m RowBrowserModel) openSavePerspective() (RowBrowserModel, tea.Cmd) {
 	if m.result == nil {
 		return m, nil
 	}
-	sp := NewSavePerspectiveModel()
+	sp := NewSavePerspectiveModel(m.theme)
 	if m.ds.Kind == dataset.KindPerspective {
 		sp = sp.WithInitialName(m.ds.Name)
 	}
@@ -1106,14 +1110,14 @@ func (m RowBrowserModel) openColumnPicker() (RowBrowserModel, tea.Cmd) {
 		return m, nil
 	}
 	orig := m.columns.GetOriginal(m.ds.Name)
-	m.columnPicker = NewColumnPickerModel(orig, sel, m.width, m.height)
+	m.columnPicker = NewColumnPickerModel(m.theme, orig, sel, m.width, m.height)
 	m.mode = modeColumnPicker
 	return m, nil
 }
 
 // openFilterModal opens the query filter modal with the current filter state.
 func (m RowBrowserModel) openFilterModal() (RowBrowserModel, tea.Cmd) {
-	m.filterModal = NewFilterModal(m.ds, m.result.Columns, m.filters)
+	m.filterModal = NewFilterModal(m.theme, m.ds, m.result.Columns, m.filters)
 	m.filterModal.SetWidth(m.width)
 	m.mode = modeFilterModal
 	return m, nil
@@ -1131,7 +1135,7 @@ func (m RowBrowserModel) openQuickFilter() (RowBrowserModel, tea.Cmd) {
 		m.statusMsg = "= cannot filter on NULL"
 		return m, nil
 	}
-	m.filterModal = NewFilterModalQuickFilter(m.ds, m.result.Columns, m.filters, col.Name, formatCellValue(cellValue))
+	m.filterModal = NewFilterModalQuickFilter(m.theme, m.ds, m.result.Columns, m.filters, col.Name, formatCellValue(cellValue))
 	m.filterModal.SetWidth(m.width)
 	m.mode = modeFilterModal
 	return m, nil
@@ -1156,19 +1160,19 @@ func (m RowBrowserModel) handleDrillDown() (RowBrowserModel, tea.Cmd) {
 	}
 
 	saved := savedLevel{
-		ds:             m.ds,
-		result:         m.result,
-		fks:            m.fks,
-		pkCols:         m.pkCols,
+		ds:              m.ds,
+		result:          m.result,
+		fks:             m.fks,
+		pkCols:          m.pkCols,
 		colWidths:       m.colWidths,
-		colOffset:      m.colOffset,
-		colCursor:      m.colCursor,
-		rowOffset:      m.rowOffset,
-		rowCursor:      m.rowCursor,
-		filters:        m.filters,
-		sort:           m.sort,
-		breadcrumb:     fmt.Sprintf("→ %s = %v → %s", fk.Column, formatCellValue(cellValue), fk.ReferencedTable),
-		pageSize:       m.currentPageSize(),
+		colOffset:       m.colOffset,
+		colCursor:       m.colCursor,
+		rowOffset:       m.rowOffset,
+		rowCursor:       m.rowCursor,
+		filters:         m.filters,
+		sort:            m.sort,
+		breadcrumb:      fmt.Sprintf("→ %s = %v → %s", fk.Column, formatCellValue(cellValue), fk.ReferencedTable),
+		pageSize:        m.currentPageSize(),
 		knownTotalPages: m.knownTotalPages,
 		knownTotalRows:  m.knownTotalRows,
 		knownTotalExact: m.knownTotalExact,
@@ -1242,7 +1246,7 @@ func (m RowBrowserModel) handleReverseDrillDown() (RowBrowserModel, tea.Cmd) {
 		return m.drillReverse(inboundFKs[0], cellValue)
 	}
 
-	picker := NewRefByPickerModel(inboundFKs, m.ds.Table, colName, formatCellValue(cellValue))
+	picker := NewRefByPickerModel(m.theme, inboundFKs, m.ds.Table, colName, formatCellValue(cellValue))
 	picker, _ = picker.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	var focusCmd tea.Cmd
 	m.refByPicker, focusCmd = picker.Focus()
@@ -1453,7 +1457,7 @@ func (m RowBrowserModel) openSortManagerWithSort(current []dataset.Sort) (RowBro
 	for i, c := range m.result.Columns {
 		cols[i] = c.Name
 	}
-	m.sortManager = NewSortManagerModel(current, cols, m.width, m.height)
+	m.sortManager = NewSortManagerModel(m.theme, current, cols, m.width, m.height)
 	m.mode = modeSortManager
 	return m, nil
 }
@@ -1558,13 +1562,13 @@ func (m RowBrowserModel) OnFocusGained() (RowBrowserModel, tea.Cmd) {
 	}
 	return m, nil
 }
+
 // clearLocalSearch resets the local search state and its scroll offset.
 func (m RowBrowserModel) clearLocalSearch() RowBrowserModel {
 	m.localSearch = newLocalSearch()
 	m.localSearchOffset = 0
 	return m
 }
-
 
 func (m RowBrowserModel) ExportMenuActive() bool { return m.mode == modeExportMenu }
 
@@ -1699,41 +1703,41 @@ func (m RowBrowserModel) View() string {
 
 	// Filter modal takes the full view area.
 	if m.mode == modeFilterModal {
-		return style.Content.Width(m.width).Height(m.height).Render(m.filterModal.View())
+		return m.theme.Content.Width(m.width).Height(m.height).Render(m.filterModal.View())
 	}
 
 	// RefBy picker overlay takes the full view area.
 	if m.mode == modeRefByPicker {
-		return style.Content.Width(m.width).Height(m.height).Render(m.refByPicker.View())
+		return m.theme.Content.Width(m.width).Height(m.height).Render(m.refByPicker.View())
 	}
 
 	// Column picker overlay takes the full view area.
 	if m.mode == modeColumnPicker {
-		return style.Content.Width(m.width).Height(m.height).Render(m.columnPicker.View())
+		return m.theme.Content.Width(m.width).Height(m.height).Render(m.columnPicker.View())
 	}
 
 	// Save-perspective overlay: centered box over the content.
 	if m.mode == modeSavePerspective {
 		overlay := m.savePerspective.View()
-		return style.Content.Width(m.width).Height(m.height).Render(overlay)
+		return m.theme.Content.Width(m.width).Height(m.height).Render(overlay)
 	}
 
 	// Sort manager overlay takes the full view area.
 	if m.mode == modeSortManager {
-		return style.Content.Width(m.width).Height(m.height).Render(m.sortManager.View())
+		return m.theme.Content.Width(m.width).Height(m.height).Render(m.sortManager.View())
 	}
 
 	// Full-screen spinner for the initial root-level load (no parent levels yet).
 	if m.loading && len(m.drillStack) == 0 {
-		return style.Content.Width(m.width).Height(m.height).Render(
+		return m.theme.Content.Width(m.width).Height(m.height).Render(
 			m.spinner.View() + " Loading...",
 		)
 	}
 
 	// Full-screen error for root-level failure.
 	if m.err != nil && len(m.drillStack) == 0 {
-		return style.Content.Width(m.width).Height(m.height).Render(
-			style.Error.Render("Error: " + m.err.Error()),
+		return m.theme.Content.Width(m.width).Height(m.height).Render(
+			m.theme.Error.Render("Error: " + m.err.Error()),
 		)
 	}
 
@@ -1744,7 +1748,7 @@ func (m RowBrowserModel) View() string {
 	for _, parent := range m.drillStack {
 		if parent.result != nil {
 			sections = append(sections, m.renderSavedLevel(parent))
-			sections = append(sections, renderDrillSeparator(parent.breadcrumb, m.width))
+			sections = append(sections, renderDrillSeparator(m.theme, parent.breadcrumb, m.width))
 			parentLines += parentLineCount(parent) + 1
 		}
 	}
@@ -1752,16 +1756,16 @@ func (m RowBrowserModel) View() string {
 	// Render the active (bottom) level.
 	if m.loading {
 		sections = append(sections, m.spinner.View()+" Loading...")
-		return style.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
+		return m.theme.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
 	}
 
 	if m.err != nil {
-		sections = append(sections, style.Error.Render("Error: "+m.err.Error()))
-		return style.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
+		sections = append(sections, m.theme.Error.Render("Error: "+m.err.Error()))
+		return m.theme.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
 	}
 
 	if m.result == nil {
-		return style.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
+		return m.theme.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
 	}
 
 	filterPillLines := 0
@@ -1790,38 +1794,38 @@ func (m RowBrowserModel) View() string {
 	switch {
 	case m.localSearch.IsActive() && !m.localSearch.InputActive():
 		barText := m.localSearch.StatusText() + "  ·  ↑/↓ navigate  ·  esc clear"
-		barStyle := style.FilterBarHeld
+		barStyle := m.theme.FilterBarHeld
 		if m.localSearchFlashing {
-			barStyle = style.FilterBarFlash
+			barStyle = m.theme.FilterBarFlash
 		}
 		bottomBar = barStyle.Width(m.width).Render(barText)
 	case m.localSearch.InputActive():
-		bottomBar = style.FilterBar.Width(m.width).Render(m.localSearch.View(m.width))
+		bottomBar = m.theme.FilterBar.Width(m.width).Render(m.localSearch.View(m.width))
 	case m.mode == modeExportMenu:
-		bottomBar = style.ExportBar.Width(m.width).Render(
-			style.StatusKey.Render("c") + style.StatusDesc.Render(" CSV") +
+		bottomBar = m.theme.ExportBar.Width(m.width).Render(
+			m.theme.StatusKey.Render("c") + m.theme.StatusDesc.Render(" CSV") +
 				"  " +
-				style.StatusKey.Render("x") + style.StatusDesc.Render(" Excel") +
+				m.theme.StatusKey.Render("x") + m.theme.StatusDesc.Render(" Excel") +
 				"  " +
-				style.StatusKey.Render("esc") + style.StatusDesc.Render(" cancel"),
+				m.theme.StatusKey.Render("esc") + m.theme.StatusDesc.Render(" cancel"),
 		)
 	case m.mode == modeExporting:
-		bottomBar = style.ExportBar.Width(m.width).Render(
-			style.Progress.Render(m.exportProgressText()),
+		bottomBar = m.theme.ExportBar.Width(m.width).Render(
+			m.theme.Progress.Render(m.exportProgressText()),
 		)
 	case m.mode == modePageSizeInput:
 		psContent := "Page size: " + m.pageSizeInput.View()
 		if m.pageSizeError != "" {
 			psContent += "  (" + m.pageSizeError + ")"
 		}
-		bottomBar = style.FilterBar.Width(m.width).Render(psContent)
+		bottomBar = m.theme.FilterBar.Width(m.width).Render(psContent)
 	}
 
 	mainHeight := m.height
 	if bottomBar != "" {
 		mainHeight--
 	}
-	main := style.Content.Width(m.width).Height(mainHeight).Render(strings.Join(sections, "\n"))
+	main := m.theme.Content.Width(m.width).Height(mainHeight).Render(strings.Join(sections, "\n"))
 	if bottomBar != "" {
 		return main + "\n" + bottomBar
 	}
@@ -1869,15 +1873,15 @@ func sortPillText(sorts []dataset.Sort, maxWidth int) string {
 func (m RowBrowserModel) renderActivePills() string {
 	var parts []string
 	for _, f := range m.filters {
-		parts = append(parts, style.FilterPill.Render(formatFilterLabel(f)))
+		parts = append(parts, m.theme.FilterPill.Render(formatFilterLabel(f)))
 	}
 	if len(m.sort) > 0 {
 		text := sortPillText(m.sort, m.width)
-		parts = append(parts, style.FilterPillSelected.Render(text))
+		parts = append(parts, m.theme.FilterPillSelected.Render(text))
 	}
 	if !m.columns.IsDefault(m.ds.Name) {
 		visible, total := m.columns.CountVisible(m.ds.Name)
-		parts = append(parts, style.FilterPillSelected.Render(fmt.Sprintf("cols %d/%d", visible, total)))
+		parts = append(parts, m.theme.FilterPillSelected.Render(fmt.Sprintf("cols %d/%d", visible, total)))
 	}
 	return strings.Join(parts, " ")
 }
@@ -1892,7 +1896,7 @@ func (m RowBrowserModel) renderSavedLevel(level savedLevel) string {
 	if level.knownTotalRows != nil {
 		titleSuffix = fmt.Sprintf(" (%s rows)", formatCount(*level.knownTotalRows))
 	}
-	sectionTitle := style.DrillSep.Render(
+	sectionTitle := m.theme.DrillSep.Render(
 		fmt.Sprintf("─ %s%s ", level.ds.Name, titleSuffix),
 	)
 
@@ -1904,28 +1908,28 @@ func (m RowBrowserModel) renderSavedLevel(level savedLevel) string {
 	}
 
 	fkCols := fkColSet(level.fks)
-	header := buildHeader(cols, level.colWidths, visible, level.sort, level.colCursor, fkCols, nil)
-	sep := buildSeparator(level.colWidths, visible)
+	header := buildHeader(m.theme, cols, level.colWidths, visible, level.sort, level.colCursor, fkCols, nil)
+	sep := buildSeparator(m.theme, level.colWidths, visible)
 
 	lines := []string{sectionTitle, header, sep}
 	for i, row := range rows {
 		if i >= compactParentRows {
 			break
 		}
-		lines = append(lines, buildRow(row, cols, level.colWidths, visible, i, level.rowCursor, level.colCursor, fkCols, nil, ""))
+		lines = append(lines, buildRow(m.theme, row, cols, level.colWidths, visible, i, level.rowCursor, level.colCursor, fkCols, nil, ""))
 	}
 	return strings.Join(lines, "\n")
 }
 
 // renderDrillSeparator renders the breadcrumb line between drill levels.
-func renderDrillSeparator(breadcrumb string, width int) string {
+func renderDrillSeparator(t *style.Theme, breadcrumb string, width int) string {
 	label := " " + breadcrumb + " "
 	labelWidth := runewidth.StringWidth(label)
 	fillLen := width - labelWidth - 1
 	if fillLen < 0 {
 		fillLen = 0
 	}
-	return style.DrillSep.Render("├" + label + strings.Repeat("─", fillLen))
+	return t.DrillSep.Render("├" + label + strings.Repeat("─", fillLen))
 }
 
 // parentLineCount returns the number of lines a saved level's compact view occupies.
@@ -1955,8 +1959,8 @@ func (m RowBrowserModel) renderTable(height int) string {
 
 	fkCols := fkColSet(m.fks)
 	refByCols := m.refByColSetFromCache()
-	header := buildHeader(cols, m.colWidths, visible, m.sort, m.colCursor, fkCols, refByCols)
-	sep := buildSeparator(m.colWidths, visible)
+	header := buildHeader(m.theme, cols, m.colWidths, visible, m.sort, m.colCursor, fkCols, refByCols)
+	sep := buildSeparator(m.theme, m.colWidths, visible)
 
 	maxRows := max(0, height-2)
 
@@ -1966,7 +1970,7 @@ func (m RowBrowserModel) renderTable(height int) string {
 	if m.localSearch.IsActive() && m.localSearch.Query() != "" {
 		matchRows := m.localSearch.MatchRows()
 		if len(matchRows) == 0 {
-			lines = append(lines, style.Muted.Render("  no matches for "+strconv.Quote(m.localSearch.Query())))
+			lines = append(lines, m.theme.Muted.Render("  no matches for "+strconv.Quote(m.localSearch.Query())))
 		} else {
 			cur := m.localSearch.MatchCursor()
 			cursorRowIdx := matchRows[cur]
@@ -1976,7 +1980,7 @@ func (m RowBrowserModel) renderTable(height int) string {
 			}
 			for fi := start; fi < len(matchRows) && fi-start < maxRows; fi++ {
 				rowIdx := matchRows[fi]
-				lines = append(lines, buildRow(rows[rowIdx], cols, m.colWidths, visible, rowIdx, cursorRowIdx, m.colCursor, fkCols, &m.localSearch, m.localSearch.Query()))
+				lines = append(lines, buildRow(m.theme, rows[rowIdx], cols, m.colWidths, visible, rowIdx, cursorRowIdx, m.colCursor, fkCols, &m.localSearch, m.localSearch.Query()))
 			}
 		}
 	} else {
@@ -1989,7 +1993,7 @@ func (m RowBrowserModel) renderTable(height int) string {
 				break
 			}
 			rowIdx := startRow + i
-			lines = append(lines, buildRow(row, cols, m.colWidths, visible, rowIdx, m.rowCursor, m.colCursor, fkCols, nil, ""))
+			lines = append(lines, buildRow(m.theme, row, cols, m.colWidths, visible, rowIdx, m.rowCursor, m.colCursor, fkCols, nil, ""))
 		}
 	}
 
@@ -2038,7 +2042,7 @@ func sortIndicator(s dataset.Sort, priority int) string {
 	return arrow + "⁹" // cap at 9 for display
 }
 
-func buildHeader(cols []db.Column, widths []int, visible []int, sorts []dataset.Sort, cursor int, fkCols map[string]bool, refByCols map[string]bool) string {
+func buildHeader(t *style.Theme, cols []db.Column, widths []int, visible []int, sorts []dataset.Sort, cursor int, fkCols map[string]bool, refByCols map[string]bool) string {
 	// Build a map from column name to its sort entry and priority index.
 	type sortEntry struct {
 		s        dataset.Sort
@@ -2087,36 +2091,36 @@ func buildHeader(cols []db.Column, widths []int, visible []int, sorts []dataset.
 
 		switch {
 		case i == cursor && isFKCol && isRefByCol:
-			parts[j] = style.FKColHeaderActive.Render(nameStr) + style.RefByColHeaderActive.Render(glyphStr)
+			parts[j] = t.FKColHeaderActive.Render(nameStr) + t.RefByColHeaderActive.Render(glyphStr)
 		case i == cursor && isFKCol:
-			parts[j] = style.FKColHeaderActive.Render(nameStr)
+			parts[j] = t.FKColHeaderActive.Render(nameStr)
 		case i == cursor && isRefByCol:
-			parts[j] = style.RefByColHeaderActive.Render(nameStr + glyphStr)
+			parts[j] = t.RefByColHeaderActive.Render(nameStr + glyphStr)
 		case i == cursor:
-			parts[j] = style.ColHeaderActive.Render(nameStr)
+			parts[j] = t.ColHeaderActive.Render(nameStr)
 		case isFKCol && isRefByCol:
-			parts[j] = style.FKColHeader.Render(nameStr) + style.RefByColHeader.Render(glyphStr)
+			parts[j] = t.FKColHeader.Render(nameStr) + t.RefByColHeader.Render(glyphStr)
 		case isFKCol:
-			parts[j] = style.FKColHeader.Render(nameStr)
+			parts[j] = t.FKColHeader.Render(nameStr)
 		case isRefByCol:
-			parts[j] = style.RefByColHeader.Render(nameStr + glyphStr)
+			parts[j] = t.RefByColHeader.Render(nameStr + glyphStr)
 		default:
-			parts[j] = style.ColHeader.Render(nameStr)
+			parts[j] = t.ColHeader.Render(nameStr)
 		}
 	}
 	return strings.Join(parts, "  ")
 }
 
-func buildSeparator(widths []int, visible []int) string {
+func buildSeparator(t *style.Theme, widths []int, visible []int) string {
 	parts := make([]string, len(visible))
 	for j, i := range visible {
-		parts[j] = style.Separator.Render(strings.Repeat("─", widths[i]))
+		parts[j] = t.Separator.Render(strings.Repeat("─", widths[i]))
 	}
 	return strings.Join(parts, "  ")
 }
 
 // buildRow renders a single data row, applying local search dimming/highlighting.
-func buildRow(row map[string]any, cols []db.Column, widths []int, visible []int, rowIdx, rowCursor, colCursor int, fkCols map[string]bool, ls *LocalSearchState, searchQuery string) string {
+func buildRow(t *style.Theme, row map[string]any, cols []db.Column, widths []int, visible []int, rowIdx, rowCursor, colCursor int, fkCols map[string]bool, ls *LocalSearchState, searchQuery string) string {
 	isSelectedRow := rowIdx == rowCursor
 
 	isSearchActive := ls != nil && ls.IsActive() && searchQuery != ""
@@ -2139,19 +2143,19 @@ func buildRow(row map[string]any, cols []db.Column, widths []int, visible []int,
 		case isCursorCell && fkCols[colName]:
 			display := "[" + raw + "]"
 			cell := runewidth.FillRight(runewidth.Truncate(display, widths[i], "…"), widths[i])
-			parts[j] = style.FKCell.Render(cell)
+			parts[j] = t.FKCell.Render(cell)
 		case isCursorCell:
 			cell := runewidth.FillRight(runewidth.Truncate(raw, widths[i], "…"), widths[i])
-			parts[j] = style.CursorCell.Render(cell)
+			parts[j] = t.CursorCell.Render(cell)
 		case isCurrentMatch && !isSelectedRow:
 			cell := runewidth.FillRight(runewidth.Truncate(raw, widths[i], "…"), widths[i])
-			parts[j] = style.RowHighlight.Render(cell)
+			parts[j] = t.RowHighlight.Render(cell)
 		case isSelectedRow:
 			cell := runewidth.FillRight(runewidth.Truncate(raw, widths[i], "…"), widths[i])
-			parts[j] = style.RowHighlight.Render(cell)
+			parts[j] = t.RowHighlight.Render(cell)
 		case v == nil:
 			cell := runewidth.FillRight(runewidth.Truncate("null", widths[i], "…"), widths[i])
-			parts[j] = style.NullValue.Render(cell)
+			parts[j] = t.NullValue.Render(cell)
 		default:
 			cell := runewidth.FillRight(runewidth.Truncate(raw, widths[i], "…"), widths[i])
 			parts[j] = cell

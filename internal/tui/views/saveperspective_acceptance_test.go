@@ -42,12 +42,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -55,9 +56,9 @@ import (
 
 // SP01: View() of a freshly opened overlay contains the title, input area, and key hints.
 func TestAC_SP01_OverlayViewContainsRequiredStrings(t *testing.T) {
-	m := views.NewSavePerspectiveModel()
+	m := views.NewSavePerspectiveModel(testTheme())
 	m, _ = m.Focus()
-	v := m.View()
+	v := style.Plain(m.View())
 
 	if !strings.Contains(v, "Save perspective") {
 		t.Errorf("expected 'Save perspective' title in view, got:\n%s", v)
@@ -75,11 +76,11 @@ func TestAC_SP01_OverlayViewContainsRequiredStrings(t *testing.T) {
 
 // SP02: Sending Enter with an empty name input renders "name is required" and stays open.
 func TestAC_SP02_EmptyNameShowsError(t *testing.T) {
-	m := views.NewSavePerspectiveModel()
+	m := views.NewSavePerspectiveModel(testTheme())
 	m, _ = m.Focus()
 
 	// Press Enter without typing anything.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.IsConfirmed() {
 		t.Error("expected overlay to stay open (not confirmed) after empty Enter")
@@ -87,7 +88,7 @@ func TestAC_SP02_EmptyNameShowsError(t *testing.T) {
 	if m.IsCancelled() {
 		t.Error("expected overlay to stay open (not cancelled) after empty Enter")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "name is required") {
 		t.Errorf("expected 'name is required' error in view, got:\n%s", v)
 	}
@@ -137,7 +138,7 @@ func TestAC_SP04_PPrefilledOnPerspective(t *testing.T) {
 		Preset:      &dataset.QueryOptionsPreset{},
 	}
 	reg := views.NewColumnRegistry()
-	m := views.NewRowBrowserModelWithColumns(keys.Default(), nil, nil, ds, nil, nil, reg)
+	m := views.NewRowBrowserModelWithColumns(testTheme(), keys.Default(), nil, nil, ds, nil, nil, reg)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	result := makeResult(1, 1, 1,
@@ -146,11 +147,11 @@ func TestAC_SP04_PPrefilledOnPerspective(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'P', Text: "P"})
 	if !m.IsSavePerspectiveOpen() {
 		t.Error("P on KindPerspective must open the save overlay")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Save perspective") {
 		t.Errorf("expected 'Save perspective' overlay on P, got:\n%s", v)
 	}
@@ -178,7 +179,7 @@ func perspectiveDatasets() []dataset.Dataset {
 // TL01: A table with a perspective renders an expand indicator.
 func TestAC_TL01_TableWithPerspectiveHasExpandIndicator(t *testing.T) {
 	m := loadedTableListModel(t, nil, perspectiveDatasets())
-	v := m.View()
+	v := style.Plain(m.View())
 
 	// "▶" should appear for the api_logs row (unexpanded table).
 	if !strings.Contains(v, "▶") {
@@ -192,9 +193,9 @@ func TestAC_TL02_PerspectiveVisibleAfterExpand(t *testing.T) {
 	m := loadedTableListModel(t, nil, perspectiveDatasets())
 
 	// Send Right to expand (collapsed + expandable → expand).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Failed Calls") {
 		t.Errorf("expected perspective name 'Failed Calls' after expand, got:\n%s", v)
 	}
@@ -231,7 +232,7 @@ func TestAC_TL03_FilterShowsPerspective(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "failed")
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "api_logs") {
 		t.Errorf("expected parent table 'api_logs' in filtered view, got:\n%s", v)
 	}
@@ -245,10 +246,10 @@ func TestAC_TL04_PerspectiveNotExpandable(t *testing.T) {
 	m := loadedTableListModel(t, nil, perspectiveDatasets())
 
 	// Expand the parent table.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	// Move cursor down to the perspective sub-line.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 
 	if m.FocusedExpandable() {
 		t.Error("FocusedExpandable() must return false when cursor is on a KindPerspective row")
@@ -260,9 +261,9 @@ func TestAC_TL05_PerspectiveBadge(t *testing.T) {
 	m := loadedTableListModel(t, nil, perspectiveDatasets())
 
 	// Expand to show the perspective row.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "[P]") {
 		t.Errorf("expected '[P]' badge in rendered perspective row, got:\n%s", v)
 	}
@@ -284,7 +285,7 @@ func makePerspectiveModel(preset *dataset.QueryOptionsPreset) views.RowBrowserMo
 		Preset:      preset,
 	}
 	reg := views.NewColumnRegistry()
-	m := views.NewRowBrowserModelWithColumns(keys.Default(), nil, nil, ds, nil, nil, reg)
+	m := views.NewRowBrowserModelWithColumns(testTheme(), keys.Default(), nil, nil, ds, nil, nil, reg)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	return m
 }
@@ -318,7 +319,7 @@ func TestAC_RB01_PresetColumnsApplied(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(projected))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "cols 2/3") {
 		t.Errorf("expected 'cols 2/3' pill after projected re-fetch, got:\n%s", v)
 	}
@@ -345,7 +346,7 @@ func TestAC_RB02_PresetFiltersApplied(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "result") {
 		t.Errorf("expected 'result' in filter pill, got:\n%s", v)
 	}
@@ -370,7 +371,7 @@ func TestAC_RB03_PresetSortApplied(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "timestamp") {
 		t.Errorf("expected 'timestamp' in sort pill, got:\n%s", v)
 	}
@@ -390,11 +391,11 @@ func TestAC_RB04_PPrefilledOnPerspective(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'P', Text: "P"})
 	if !m.IsSavePerspectiveOpen() {
 		t.Error("P on KindPerspective must open the save overlay")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Failed Calls") {
 		t.Errorf("overlay must be pre-filled with perspective name 'Failed Calls', got:\n%s", v)
 	}
@@ -404,7 +405,7 @@ func TestAC_RB04_PPrefilledOnPerspective(t *testing.T) {
 func TestAC_RB05_PEnabledOnTable(t *testing.T) {
 	ds := dataset.Dataset{Name: "api_logs", Table: "api_logs", Kind: dataset.KindTable}
 	reg := views.NewColumnRegistry()
-	m := views.NewRowBrowserModelWithColumns(keys.Default(), nil, nil, ds, nil, nil, reg)
+	m := views.NewRowBrowserModelWithColumns(testTheme(), keys.Default(), nil, nil, ds, nil, nil, reg)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 
 	result := makeResult(1, 1, 1,
@@ -414,8 +415,8 @@ func TestAC_RB05_PEnabledOnTable(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// P must open the overlay on a KindTable dataset.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'P'}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Save perspective") {
 		t.Errorf("P on KindTable must open save overlay, got:\n%s", v)
 	}
@@ -426,9 +427,9 @@ func TestAC_RB05_PEnabledOnTable(t *testing.T) {
 
 // Ensure HelpOverlay contains the save-perspective entry.
 func TestAC_SP03_HelpOverlayContainsSavePerspective(t *testing.T) {
-	ho := views.NewHelpOverlayView(keys.Default())
+	ho := views.NewHelpOverlayView(testTheme(), keys.Default())
 	ho.SetSize(120, 40)
-	v := ho.View()
+	v := style.Plain(ho.View())
 	if !strings.Contains(v, "save perspective") {
 		t.Errorf("help overlay must contain 'save perspective', got:\n%s", v)
 	}

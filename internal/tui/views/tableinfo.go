@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -15,6 +15,7 @@ import (
 
 // TableInfoModel displays catalog-sourced statistics for a single table.
 type TableInfoModel struct {
+	theme     *style.Theme
 	tableName string
 	stats     *db.TableStats // nil = not yet loaded
 	err       error
@@ -31,8 +32,8 @@ type tableStatsLoadedMsg struct {
 }
 
 // NewTableInfoModel returns a TableInfoModel in the loading state.
-func NewTableInfoModel() TableInfoModel {
-	return TableInfoModel{loading: true}
+func NewTableInfoModel(t *style.Theme) TableInfoModel {
+	return TableInfoModel{theme: t, loading: true}
 }
 
 // SetSize updates the display dimensions.
@@ -85,7 +86,7 @@ func (m TableInfoModel) View() string {
 	var sb strings.Builder
 
 	sb.WriteString("\n ")
-	sb.WriteString(style.ColHeader.Render("Table Info — " + m.tableName))
+	sb.WriteString(m.theme.ColHeader.Render("Table Info — " + m.tableName))
 	sb.WriteString("\n\n")
 
 	switch {
@@ -96,7 +97,7 @@ func (m TableInfoModel) View() string {
 
 	case m.err != nil:
 		sb.WriteString(" ")
-		sb.WriteString(style.Error.Render(m.err.Error()))
+		sb.WriteString(m.theme.Error.Render(m.err.Error()))
 		sb.WriteString("\n")
 
 	case m.stats != nil:
@@ -105,7 +106,7 @@ func (m TableInfoModel) View() string {
 
 		writeRow := func(label, value string) {
 			sb.WriteString(" ")
-			sb.WriteString(style.StatusKey.Render(fmt.Sprintf("%-*s", labelW, label)))
+			sb.WriteString(m.theme.StatusKey.Render(fmt.Sprintf("%-*s", labelW, label)))
 			sb.WriteString(" ")
 			sb.WriteString(value)
 			sb.WriteString("\n")
@@ -159,7 +160,7 @@ func (m TableInfoModel) View() string {
 	}
 
 	sb.WriteString("\n")
-	sb.WriteString(style.Muted.Render("  i or esc   close"))
+	sb.WriteString(m.theme.Muted.Render("  i or esc   close"))
 
 	return lipgloss.NewStyle().
 		Width(m.width).

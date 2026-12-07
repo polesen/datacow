@@ -30,18 +30,19 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
 // makeSortModel creates a RowBrowserModel loaded with a result.
 func makeSortModel(cols []db.Column, rows []map[string]any) views.RowBrowserModel {
 	ds := dataset.Dataset{Name: "sort_test", Table: "sort_test"}
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, nil)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	result := makeResult(1, 1, int64(len(rows)), cols, rows)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
@@ -55,9 +56,9 @@ func TestAC_AC01_SingleSortNoOverlay(t *testing.T) {
 	m := makeSortModel(cols, rows)
 
 	// Cursor on A (default=0), press s.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// Overlay must NOT appear.
 	if strings.Contains(v, "Sort ") && strings.Contains(v, "Available") && strings.Contains(v, "Enter confirm") {
 		t.Errorf("expected no sort manager overlay on first s, got:\n%s", v)
@@ -67,7 +68,7 @@ func TestAC_AC01_SingleSortNoOverlay(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "A") {
 		t.Errorf("expected 'A' in sort pill, got:\n%s", v)
 	}
@@ -84,25 +85,25 @@ func TestAC_AC02_CycleOnSameColumnNoOverlay(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// First s → A ASC
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Second s on A → A DESC
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	// Overlay must not appear.
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "Enter confirm") && strings.Contains(v, "Available") {
 		t.Errorf("expected no overlay on second s same column, got:\n%s", v)
 	}
 
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "↓¹") && !strings.Contains(v, "↓") {
 		t.Errorf("expected ↓ after second s, got:\n%s", v)
 	}
 
 	// Third s on A → no sort
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 	sort := m.ActiveSort()
 	if len(sort) != 0 {
@@ -118,16 +119,16 @@ func TestAC_AC03_SecondColumnOpensOverlay(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Sort A ASC.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Move cursor to B.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	// Press s → overlay should open.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Active") {
 		t.Errorf("expected overlay with Active section, got:\n%s", v)
 	}
@@ -149,18 +150,18 @@ func TestAC_AC04_ConfirmMultiSort(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Sort A ASC.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Move to B, press s to open overlay.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 
 	// Confirm.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "↑¹") {
 		t.Errorf("expected ↑¹ on A, got:\n%s", v)
 	}
@@ -179,9 +180,9 @@ func TestAC_AC05_SAlwaysOpensOverlay(t *testing.T) {
 	m := makeSortModel(cols, rows)
 
 	// Press S with no sort.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Available") {
 		t.Errorf("expected overlay with Available section, got:\n%s", v)
 	}
@@ -190,7 +191,7 @@ func TestAC_AC05_SAlwaysOpensOverlay(t *testing.T) {
 	}
 
 	// Press Esc.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	sort := m.ActiveSort()
 	if len(sort) != 0 {
 		t.Errorf("expected no sort after Esc, got %v", sort)
@@ -205,13 +206,13 @@ func TestAC_AC06_SOpensWithExistingSort(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Sort A ASC.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press S.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Active") {
 		t.Errorf("expected Active section with existing sort, got:\n%s", v)
 	}
@@ -228,24 +229,24 @@ func TestAC_AC07_ToggleDirectionInOverlay(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Open overlay with S.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 
 	// Space adds A (first available).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
 
 	// cursor moved to A in Active; Space again → toggle to ↓.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "↓") {
 		t.Errorf("expected ↓ after toggle in overlay, got:\n%s", v)
 	}
 
 	// Confirm.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "↓¹") && !strings.Contains(v, "↓") {
 		t.Errorf("expected ↓ on A after confirm, got:\n%s", v)
 	}
@@ -259,24 +260,24 @@ func TestAC_AC08_ReorderViaJ(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Build A ASC + B ASC via sort manager.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add A
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                      // cursor to Available
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add B
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // add A
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})    // cursor to Available
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // add B
 	// Now go back to A (index 0).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 
 	// cursor=0 (A), press J → A moves to position 1, B to position 0.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "1. ") || !strings.Contains(v, "2. ") {
 		t.Fatalf("expected two numbered entries, got:\n%s", v)
 	}
 
 	// Confirm.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	sort := m.ActiveSort()
@@ -287,7 +288,7 @@ func TestAC_AC08_ReorderViaJ(t *testing.T) {
 		t.Errorf("expected [B, A] after J reorder, got %v", sort)
 	}
 
-	v = m.View()
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "·") {
 		t.Errorf("expected pill with separator after reorder confirm, got:\n%s", v)
 	}
@@ -301,18 +302,18 @@ func TestAC_AC09_RemoveViaDel(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Build A + B in active.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add A
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})                      // cursor to B in Available
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // add B
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // add A
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})    // cursor to B in Available
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "}) // add B
 	// cursor is now at B (index 1 in active). Go to A (index 0).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp}) // now at A (index 0)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp}) // now at A (index 0)
 
 	// Delete A.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDelete})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "1. ") {
 		t.Errorf("expected '1. B' after removing A, got:\n%s", v)
 	}
@@ -321,7 +322,7 @@ func TestAC_AC09_RemoveViaDel(t *testing.T) {
 	}
 
 	// Confirm.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	sort := m.ActiveSort()
@@ -338,20 +339,20 @@ func TestAC_AC10_EscReverts(t *testing.T) {
 	result := makeResult(1, 1, 1, cols, rows)
 
 	// Sort A ASC first.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	sortBefore := m.ActiveSort()
 
 	// Open overlay.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 
 	// Navigate to available B and add it.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
 
 	// Esc → cancel.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 
 	sortAfter := m.ActiveSort()
 	if len(sortAfter) != len(sortBefore) {

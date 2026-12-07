@@ -3,15 +3,16 @@ package views
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
 // SavePerspectiveModel is the inline overlay for naming and saving a perspective.
 type SavePerspectiveModel struct {
+	theme     *style.Theme
 	input     textinput.Model
 	errMsg    string
 	confirmed bool
@@ -19,12 +20,12 @@ type SavePerspectiveModel struct {
 }
 
 // NewSavePerspectiveModel creates a fresh overlay with the text input focused.
-func NewSavePerspectiveModel() SavePerspectiveModel {
+func NewSavePerspectiveModel(t *style.Theme) SavePerspectiveModel {
 	ti := textinput.New()
 	ti.Placeholder = "perspective name"
 	ti.CharLimit = 80
-	ti.Width = 30
-	return SavePerspectiveModel{input: ti}
+	ti.SetWidth(30)
+	return SavePerspectiveModel{theme: t, input: ti}
 }
 
 // WithInitialName pre-populates the name input with an existing perspective name
@@ -48,8 +49,8 @@ func (m SavePerspectiveModel) Focus() (SavePerspectiveModel, tea.Cmd) {
 // Update handles key messages for the overlay.
 func (m SavePerspectiveModel) Update(msg tea.Msg) (SavePerspectiveModel, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.Type {
+	case tea.KeyPressMsg:
+		switch msg.Code {
 		case tea.KeyEnter:
 			if strings.TrimSpace(m.input.Value()) == "" {
 				m.errMsg = "name is required"
@@ -100,14 +101,14 @@ func (m SavePerspectiveModel) View() string {
 		Padding(0, 1)
 
 	var lines []string
-	lines = append(lines, style.ColHeader.Render("Save perspective"))
+	lines = append(lines, m.theme.ColHeader.Render("Save perspective"))
 	lines = append(lines, "Name: "+m.input.View())
 	if m.errMsg != "" {
-		lines = append(lines, style.Error.Render(m.errMsg))
+		lines = append(lines, m.theme.Error.Render(m.errMsg))
 	} else {
 		lines = append(lines, "")
 	}
-	lines = append(lines, style.Muted.Render("Enter confirm · Esc cancel"))
+	lines = append(lines, m.theme.Muted.Render("Enter confirm · Esc cancel"))
 
 	_ = inner
 	content := strings.Join(lines, "\n")

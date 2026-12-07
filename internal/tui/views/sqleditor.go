@@ -4,9 +4,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/completions"
 	"github.com/polesen/datacow/internal/core/config"
@@ -41,6 +41,7 @@ type sqlEditorSaveErrorInternal struct {
 // SQLEditorModel is the textarea-based multi-line SQL editor with schema-aware
 // completion popup. Mounted as a full-screen overlay by the App.
 type SQLEditorModel struct {
+	theme       *style.Theme
 	textarea    textarea.Model
 	completer   *completions.Completer
 	popup       []completions.Suggestion // nil = popup closed
@@ -62,7 +63,7 @@ type SQLEditorModel struct {
 // NewSQLEditorModel constructs the editor pre-populated with the dataset's SQL.
 // completer may be nil — when nil, Tab opens an empty popup that closes
 // immediately. configPath is required for save; if empty, save reports an error.
-func NewSQLEditorModel(ds dataset.Dataset, completer *completions.Completer, configPath string) SQLEditorModel {
+func NewSQLEditorModel(t *style.Theme, ds dataset.Dataset, completer *completions.Completer, configPath string) SQLEditorModel {
 	ta := textarea.New()
 	ta.ShowLineNumbers = false
 	ta.CharLimit = 0
@@ -70,6 +71,7 @@ func NewSQLEditorModel(ds dataset.Dataset, completer *completions.Completer, con
 	ta.CursorEnd()
 	_ = ta.Focus()
 	return SQLEditorModel{
+		theme:       t,
 		textarea:    ta,
 		completer:   completer,
 		original:    ds.SQL,
@@ -127,7 +129,7 @@ func (m SQLEditorModel) Update(msg tea.Msg) (SQLEditorModel, tea.Cmd) {
 		m.err = msg.err.Error()
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 
@@ -136,14 +138,14 @@ func (m SQLEditorModel) Update(msg tea.Msg) (SQLEditorModel, tea.Cmd) {
 	return m, cmd
 }
 
-func (m SQLEditorModel) handleKey(msg tea.KeyMsg) (SQLEditorModel, tea.Cmd) {
+func (m SQLEditorModel) handleKey(msg tea.KeyPressMsg) (SQLEditorModel, tea.Cmd) {
 	// Popup-open key handling takes precedence.
 	if m.popup != nil {
-		switch msg.Type {
+		switch msg.Code {
 		case tea.KeyTab, tea.KeyDown:
 			m.popupCursor = (m.popupCursor + 1) % len(m.popup)
 			return m, nil
-		case tea.KeyShiftTab, tea.KeyUp:
+		case tea.KeyUp:
 			m.popupCursor = (m.popupCursor - 1 + len(m.popup)) % len(m.popup)
 			return m, nil
 		case tea.KeyEnter:
@@ -153,7 +155,12 @@ func (m SQLEditorModel) handleKey(msg tea.KeyMsg) (SQLEditorModel, tea.Cmd) {
 			m.popupCursor = 0
 			m.popupPrefix = ""
 			return m, nil
-		case tea.KeyRunes, tea.KeyBackspace, tea.KeySpace:
+		}
+		if msg.String() == "shift+tab" {
+			m.popupCursor = (m.popupCursor - 1 + len(m.popup)) % len(m.popup)
+			return m, nil
+		}
+		if msg.Text != "" || msg.Code == tea.KeyBackspace {
 			// Typing narrows the result set: forward the key to the textarea,
 			// then recompute completions for the new prefix. If the new prefix
 			// matches nothing, close the popup so the user can keep editing
@@ -161,26 +168,26 @@ func (m SQLEditorModel) handleKey(msg tea.KeyMsg) (SQLEditorModel, tea.Cmd) {
 			var cmd tea.Cmd
 			m.textarea, cmd = m.textarea.Update(msg)
 			return m.refreshPopup(), cmd
-		default:
-			// Cursor moves, deletes, line nav — close the popup and forward to
-			// the textarea. Re-opening with Tab gives a fresh popup.
-			m.popup = nil
-			m.popupCursor = 0
-			m.popupPrefix = ""
-			var cmd tea.Cmd
-			m.textarea, cmd = m.textarea.Update(msg)
-			return m, cmd
 		}
+		// Cursor moves, deletes, line nav — close the popup and forward to
+		// the textarea. Re-opening with Tab gives a fresh popup.
+		m.popup = nil
+		m.popupCursor = 0
+		m.popupPrefix = ""
+		var cmd tea.Cmd
+		m.textarea, cmd = m.textarea.Update(msg)
+		return m, cmd
 	}
 
-	switch msg.Type {
+	switch msg.Code {
 	case tea.KeyTab:
 		return m.openPopup(), nil
-	case tea.KeyCtrlS:
-		return m.confirm()
 	case tea.KeyEsc:
 		m.cancelled = true
 		return m, nil
+	}
+	if msg.String() == "ctrl+s" {
+		return m.confirm()
 	}
 
 	var cmd tea.Cmd
@@ -253,7 +260,7 @@ func (m SQLEditorModel) acceptSuggestion() SQLEditorModel {
 	}
 	prefixRunes := utf8.RuneCountInString(replaceMe)
 	for range prefixRunes {
-		m.textarea, _ = m.textarea.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+		m.textarea, _ = m.textarea.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	m.textarea.InsertString(suggestion)
 	m.popup = nil
@@ -339,7 +346,7 @@ func (m SQLEditorModel) View() string {
 	title := "Edit SQL — " + m.datasetName
 
 	var sections []string
-	sections = append(sections, style.ColHeader.Render(title))
+	sections = append(sections, m.theme.ColHeader.Render(title))
 	sections = append(sections, m.textarea.View())
 
 	if m.popup != nil {
@@ -347,11 +354,11 @@ func (m SQLEditorModel) View() string {
 	}
 
 	if m.err != "" {
-		sections = append(sections, style.Error.Render(m.err))
+		sections = append(sections, m.theme.Error.Render(m.err))
 	}
 
 	hint := "Tab completions · Ctrl+S save · Esc cancel"
-	sections = append(sections, style.Muted.Render(hint))
+	sections = append(sections, m.theme.Muted.Render(hint))
 
 	body := strings.Join(sections, "\n")
 
@@ -398,7 +405,7 @@ func (m SQLEditorModel) renderPopup(maxWidth int) string {
 			line = line[:maxWidth-2]
 		}
 		if i == m.popupCursor {
-			line = style.RowSelected.Render(line)
+			line = m.theme.RowSelected.Render(line)
 		}
 		lines = append(lines, line)
 	}

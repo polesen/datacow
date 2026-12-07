@@ -4,10 +4,11 @@ import (
 	"errors"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 var testDatasources = []config.DatasourceConfig{
@@ -17,7 +18,7 @@ var testDatasources = []config.DatasourceConfig{
 }
 
 func TestDatasourceListModel_InitialState(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 	if m.Cursor() != 0 {
 		t.Errorf("expected cursor 0, got %d", m.Cursor())
 	}
@@ -29,30 +30,30 @@ func TestDatasourceListModel_InitialState(t *testing.T) {
 }
 
 func TestDatasourceListModel_Navigation(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 1 {
 		t.Errorf("expected cursor 1 after down, got %d", m.Cursor())
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 2 {
 		t.Errorf("expected cursor 2, got %d", m.Cursor())
 	}
 	// Cannot go past last item
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 2 {
 		t.Errorf("cursor should stay at 2 at end, got %d", m.Cursor())
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.Cursor() != 1 {
 		t.Errorf("expected cursor 1 after up, got %d", m.Cursor())
 	}
 }
 
 func TestDatasourceListModel_SelectEmitsMsg(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected non-nil cmd on Enter")
 	}
@@ -70,10 +71,10 @@ func TestDatasourceListModel_SelectEmitsMsg(t *testing.T) {
 }
 
 func TestDatasourceListModel_SelectOnSecondItem(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	msg := cmd()
 	sel, ok := msg.(views.DatasourceSelectMsg)
 	if !ok {
@@ -85,7 +86,7 @@ func TestDatasourceListModel_SelectOnSecondItem(t *testing.T) {
 }
 
 func TestDatasourceListModel_StatusConnecting(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 	m, _ = m.Update(views.DatasourceConnectingMsg{Name: "production"})
 	if m.Status("production") != views.StatusConnecting {
 		t.Errorf("expected StatusConnecting, got %v", m.Status("production"))
@@ -93,7 +94,7 @@ func TestDatasourceListModel_StatusConnecting(t *testing.T) {
 }
 
 func TestDatasourceListModel_StatusConnected(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 	m, _ = m.Update(views.DatasourceConnectedMsg{Name: "production"})
 	if m.Status("production") != views.StatusConnected {
 		t.Errorf("expected StatusConnected, got %v", m.Status("production"))
@@ -101,7 +102,7 @@ func TestDatasourceListModel_StatusConnected(t *testing.T) {
 }
 
 func TestDatasourceListModel_StatusError(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 	m, _ = m.Update(views.DatasourceErrorMsg{Name: "staging", Err: errors.New("refused")})
 	if m.Status("staging") != views.StatusError {
 		t.Errorf("expected StatusError, got %v", m.Status("staging"))
@@ -109,9 +110,9 @@ func TestDatasourceListModel_StatusError(t *testing.T) {
 }
 
 func TestDatasourceListModel_View(t *testing.T) {
-	m := views.NewDatasourceListModel(keys.Default(), testDatasources)
+	m := views.NewDatasourceListModel(testTheme(), keys.Default(), testDatasources)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
-	v := m.View()
+	v := style.Plain(m.View())
 	if v == "" {
 		t.Error("expected non-empty view")
 	}

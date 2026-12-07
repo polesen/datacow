@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -17,6 +17,7 @@ type SortConfirmedMsg struct {
 
 // SortManagerModel is a floating overlay for building a multi-column sort order.
 type SortManagerModel struct {
+	theme     *style.Theme
 	active    []dataset.Sort // current sort levels in priority order
 	available []string       // column names not yet in active, in schema order
 	cursor    int            // position: 0..len(active)-1 = active, len(active).. = available
@@ -28,7 +29,7 @@ type SortManagerModel struct {
 
 // NewSortManagerModel creates a SortManagerModel pre-populated with the current
 // sort state and the full schema column list.
-func NewSortManagerModel(current []dataset.Sort, columns []string, w, h int) SortManagerModel {
+func NewSortManagerModel(t *style.Theme, current []dataset.Sort, columns []string, w, h int) SortManagerModel {
 	activeSet := make(map[string]bool, len(current))
 	for _, s := range current {
 		activeSet[s.Column] = true
@@ -44,6 +45,7 @@ func NewSortManagerModel(current []dataset.Sort, columns []string, w, h int) Sor
 	}
 
 	return SortManagerModel{
+		theme:     t,
 		active:    active,
 		available: avail,
 		cursor:    0,
@@ -88,7 +90,7 @@ func (m SortManagerModel) handleKey(k string) (SortManagerModel, SortConfirmedMs
 			m.cursor++
 		}
 
-	case " ":
+	case "space":
 		if m.cursorInActive() {
 			// Toggle direction on active entry.
 			m.active[m.cursor].Desc = !m.active[m.cursor].Desc
@@ -150,10 +152,10 @@ func (m SortManagerModel) View() string {
 	innerW := panelW - 2
 
 	b := lipgloss.RoundedBorder()
-	bs := style.BorderStrokeActive
+	bs := m.theme.BorderStrokeActive
 
 	// Title line.
-	titleText := style.PanelTitleActive.Render(" Sort ")
+	titleText := m.theme.PanelTitleActive.Render(" Sort ")
 	titleW := lipgloss.Width(titleText)
 	leftDashes := 1
 	rightDashes := innerW - titleW - leftDashes
@@ -174,12 +176,12 @@ func (m SortManagerModel) View() string {
 		hint2 = ""
 	}
 	hint1 = padToWidth(hint1, innerW)
-	hintLine1 := bs.Render(b.Left) + style.Muted.Render(hint1) + bs.Render(b.Right)
+	hintLine1 := bs.Render(b.Left) + m.theme.Muted.Render(hint1) + bs.Render(b.Right)
 
 	var hintLine2 string
 	if hint2 != "" {
 		hint2 = padToWidth(hint2, innerW)
-		hintLine2 = bs.Render(b.Left) + style.Muted.Render(hint2) + bs.Render(b.Right)
+		hintLine2 = bs.Render(b.Left) + m.theme.Muted.Render(hint2) + bs.Render(b.Right)
 	}
 
 	divider := bs.Render(b.MiddleLeft + strings.Repeat(b.Top, innerW) + b.MiddleRight)
@@ -189,7 +191,7 @@ func (m SortManagerModel) View() string {
 	// Active section.
 	if len(m.active) > 0 {
 		header := padToWidth(" Active", innerW)
-		bodyLines = append(bodyLines, wrapRow(b, bs, style.ColHeader.Render(header), innerW))
+		bodyLines = append(bodyLines, wrapRow(b, bs, m.theme.ColHeader.Render(header), innerW))
 		for i, s := range m.active {
 			arrow := "↑"
 			if s.Desc {
@@ -198,24 +200,24 @@ func (m SortManagerModel) View() string {
 			label := fmt.Sprintf(" %d. %-20s %s", i+1, s.Column, arrow)
 			label = padToWidth(label, innerW)
 			if i == m.cursor {
-				label = style.RowSelected.Width(innerW).Render(label)
+				label = m.theme.RowSelected.Width(innerW).Render(label)
 			}
 			bodyLines = append(bodyLines, wrapRow(b, bs, label, innerW))
 		}
 
 		// Divider between active and available.
 		sepLine := strings.Repeat("─", innerW)
-		bodyLines = append(bodyLines, wrapRow(b, bs, style.Muted.Render(sepLine), innerW))
+		bodyLines = append(bodyLines, wrapRow(b, bs, m.theme.Muted.Render(sepLine), innerW))
 	}
 
 	// Available section.
 	availHeader := padToWidth(" Available", innerW)
-	bodyLines = append(bodyLines, wrapRow(b, bs, style.ColHeader.Render(availHeader), innerW))
+	bodyLines = append(bodyLines, wrapRow(b, bs, m.theme.ColHeader.Render(availHeader), innerW))
 	for i, col := range m.available {
 		label := padToWidth(" "+col, innerW)
 		cur := len(m.active) + i
 		if cur == m.cursor {
-			label = style.RowSelected.Width(innerW).Render(label)
+			label = m.theme.RowSelected.Width(innerW).Render(label)
 		}
 		bodyLines = append(bodyLines, wrapRow(b, bs, label, innerW))
 	}

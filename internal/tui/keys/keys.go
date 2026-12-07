@@ -1,6 +1,6 @@
 package keys
 
-import "github.com/charmbracelet/bubbles/key"
+import "charm.land/bubbles/v2/key"
 
 // Map holds every keybinding used by the TUI. All key handling must go
 // through this map — never hardcode key checks in view or model code.

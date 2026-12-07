@@ -16,12 +16,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -46,7 +47,7 @@ func TestAC_B01_SlashOpensEmptyInputOnFirstOpen(t *testing.T) {
 	if m.FilterActive() {
 		t.Error("filter query must be empty on first open")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "/") {
 		t.Errorf("view must show filter prompt after /, got:\n%s", v)
 	}
@@ -68,7 +69,7 @@ func TestAC_B01_SlashPreFillsOnReopen(t *testing.T) {
 	if !m.FilterInputActive() {
 		t.Fatal("second / must re-open filter input")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "ord") {
 		t.Errorf("re-opened filter input must be pre-filled with 'ord', got:\n%s", v)
 	}
@@ -85,13 +86,13 @@ func TestAC_B02_TypingNarrowsListLive(t *testing.T) {
 	m, _ = pressSlash(m)
 	// After typing 'o' only orders should be visible.
 	m, _ = typeText(m, "o")
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Errorf("orders should match 'o', got:\n%s", v)
 	}
 	// After adding 'r' (now 'or') still only orders.
 	m, _ = typeText(m, "r")
-	v = m.View()
+	v = style.Plain(m.View())
 	if strings.Contains(v, "users") {
 		t.Errorf("users should not match 'or', got:\n%s", v)
 	}
@@ -111,7 +112,7 @@ func TestAC_B02_MatchIsCaseInsensitive(t *testing.T) {
 	})
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "users")
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Users") {
 		t.Errorf("filter must be case-insensitive; 'Users' should match 'users', got:\n%s", v)
 	}
@@ -129,7 +130,7 @@ func TestAC_B03_CacheNotReadyShowsHint(t *testing.T) {
 		{Name: "users", Table: "users", Kind: dataset.KindTable},
 	})
 	m, _ = pressSlash(m)
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "schema loading") {
 		t.Errorf("filter footer must show 'schema loading' hint when cache not ready, got:\n%s", v)
 	}
@@ -146,7 +147,7 @@ func TestAC_B03_CacheReadyNoHint(t *testing.T) {
 	cache := schema.NewCacheWithData(tables, datasets)
 	m := loadedTableListModel(t, cache, datasets)
 	m, _ = pressSlash(m)
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "schema loading") {
 		t.Errorf("filter footer must NOT show 'schema loading' when cache is ready, got:\n%s", v)
 	}
@@ -185,7 +186,7 @@ func TestAC_B04_SubMatchVisibleButCollapsed(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "email") // matches users via column, not orders
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// users must be visible (column sub-match).
 	if !strings.Contains(v, "users") {
 		t.Errorf("users must be visible (column sub-match), got:\n%s", v)
@@ -218,7 +219,7 @@ func TestAC_B05_NameMatchStaysCollapsed(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "users")
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "users") {
 		t.Errorf("users must be visible (name match), got:\n%s", v)
 	}
@@ -238,7 +239,7 @@ func TestAC_B06_NonMatchingDatasetsHidden(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "ord")
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if strings.Contains(v, "users") {
 		t.Errorf("users must be hidden (not dimmed), got:\n%s", v)
 	}
@@ -259,7 +260,7 @@ func TestAC_B07_NoMatchShowsPlaceholder(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "zzzzz")
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, `No tables match`) {
 		t.Errorf("must show no-match placeholder, got:\n%s", v)
 	}
@@ -295,12 +296,12 @@ func TestAC_B08_EnterKeepsFilterAndNavigationWorks(t *testing.T) {
 		t.Errorf("cursor must be at apple (0), got %d", m.Cursor())
 	}
 	// Down should skip cherry (1, hidden) and land on apricot (2).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 2 {
 		t.Errorf("Down must skip to apricot (2), got %d", m.Cursor())
 	}
 	// Up should return to apple (0).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.Cursor() != 0 {
 		t.Errorf("Up must return to apple (0), got %d", m.Cursor())
 	}
@@ -320,7 +321,7 @@ func TestAC_B08_NavigationWhileInputOpen(t *testing.T) {
 		t.Fatal("filter input must still be open")
 	}
 	// Down while input is open should skip to apricot (2).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 2 {
 		t.Errorf("Down while filter open must move to apricot (2), got %d", m.Cursor())
 	}
@@ -328,7 +329,7 @@ func TestAC_B08_NavigationWhileInputOpen(t *testing.T) {
 		t.Error("filter input must remain open after Down navigation")
 	}
 	// Up should return to apple (0) with input still open.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.Cursor() != 0 {
 		t.Errorf("Up while filter open must return to apple (0), got %d", m.Cursor())
 	}
@@ -346,7 +347,7 @@ func TestAC_B09_EscClearsFilterAndRestoresCursor(t *testing.T) {
 		{Name: "products", Table: "products", Kind: dataset.KindTable},
 	})
 	// Move to orders (index 1).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.Cursor() != 1 {
 		t.Fatalf("expected cursor at 1 before filter, got %d", m.Cursor())
 	}
@@ -363,7 +364,7 @@ func TestAC_B09_EscClearsFilterAndRestoresCursor(t *testing.T) {
 	if m.FilterInputActive() {
 		t.Error("filter input must be closed after Esc")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "users") || !strings.Contains(v, "orders") || !strings.Contains(v, "products") {
 		t.Errorf("all tables must be visible after Esc, got:\n%s", v)
 	}
@@ -430,12 +431,12 @@ func TestAC_B11_FilterStatusShownWhileHeld(t *testing.T) {
 func TestAC_KH01_TableListFilterBindingExists(t *testing.T) {
 	k := keys.Default()
 	// Trigger the binding via a "/" key message to confirm it is wired.
-	m := views.NewTableListModel(k, nil, nil, nil, nil)
+	m := views.NewTableListModel(testTheme(), k, nil, nil, nil, nil)
 	m, _ = m.Update(views.TablesLoadedMsg([]dataset.Dataset{
 		{Name: "users", Table: "users", Kind: dataset.KindTable},
 	}))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	if !m.FilterInputActive() {
 		t.Error("TableListFilter binding for '/' must open the filter input")
 	}

@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -45,28 +46,28 @@ func makeTestCache() *schema.Cache {
 
 func TestGotoModel_NotReady_ShowsLoading(t *testing.T) {
 	cache := schema.NewCache() // not loaded
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Loading schema") {
 		t.Errorf("expected 'Loading schema' in view when cache not ready, got:\n%s", v)
 	}
 }
 
 func TestGotoModel_NotReady_NoPanic(t *testing.T) {
-	m := views.NewGotoModel(nil, nil)
+	m := views.NewGotoModel(testTheme(), nil, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	_ = m.View() // should not panic
+	_ = style.Plain(m.View()) // should not panic
 }
 
 func TestGotoModel_Ready_ShowsAllEntries(t *testing.T) {
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
-	v := m.View()
+	v := style.Plain(m.View())
 	for _, name := range []string{"users", "orders", "user_stats", "monthly_orders"} {
 		if !strings.Contains(v, name) {
 			t.Errorf("expected %q in goto view, got:\n%s", name, v)
@@ -76,13 +77,13 @@ func TestGotoModel_Ready_ShowsAllEntries(t *testing.T) {
 
 func TestGotoModel_Filtering(t *testing.T) {
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
 	// Type "user" — should show users and user_stats but not orders or monthly_orders.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("user")})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "user"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "users") {
 		t.Errorf("expected 'users' after typing 'user', got:\n%s", v)
 	}
@@ -100,17 +101,17 @@ func TestGotoModel_Ranking_ExactPrefixFirst(t *testing.T) {
 		{Name: "orders", Table: "orders", Kind: dataset.KindTable},
 	}
 	cache := schema.NewCacheWithData(nil, datasets)
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("orders")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "orders"})
 
 	// First result should be "orders" (exact match), not the distant one.
 	// Trigger Enter on first result.
 	m, _ = m.Focus()
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("orders")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "orders"})
 	// cursor is at 0 (first result)
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected command from Enter")
 	}
@@ -126,36 +127,36 @@ func TestGotoModel_Ranking_ExactPrefixFirst(t *testing.T) {
 
 func TestGotoModel_CursorMovement(t *testing.T) {
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 	m, _ = m.Focus() // second focus resets results
 
 	// Move down twice.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 
 	// Move up once.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 
 	// Move up past the top — should stay at 0.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 
 	// vim keys: j = down, k = up
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	_, _ = m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 
 	// The test verifies no panic and that the above key sequences are handled.
 }
 
 func TestGotoModel_Enter_EmitsGotoSelectedMsg(t *testing.T) {
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected command from Enter")
 	}
@@ -169,11 +170,11 @@ func TestGotoModel_Esc_EmitsNoMsg(t *testing.T) {
 	// Esc is handled by the App, not the GotoModel.
 	// The GotoModel should not emit GotoSelectedMsg on Esc.
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if cmd != nil {
 		msg := cmd()
 		if _, ok := msg.(views.GotoSelectedMsg); ok {
@@ -193,20 +194,20 @@ func TestGotoModel_Scroll(t *testing.T) {
 		}
 	}
 	cache := schema.NewCacheWithData(nil, datasets)
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 50})
 	m, _ = m.Focus()
 
 	// Navigate down 14 times to reach the last entry.
 	for range 14 {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	// Navigate back up to verify scrolling doesn't panic.
 	for range 14 {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	}
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if v == "" {
 		t.Error("expected non-empty view after scroll test")
 	}
@@ -214,15 +215,15 @@ func TestGotoModel_Scroll(t *testing.T) {
 
 func TestGotoModel_ColumnEntry_NavigatesToParentTable(t *testing.T) {
 	cache := makeTestCache()
-	m := views.NewGotoModel(cache, nil)
+	m := views.NewGotoModel(testTheme(), cache, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
 	// Search for "email" to find users.email column entry.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("email")})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "email"})
 
 	// The first result should be users.email; select it.
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected command from Enter")
 	}
@@ -246,12 +247,12 @@ func TestGotoModel_DatasourceEntries(t *testing.T) {
 		{Name: "production", ConnectionString: "postgres://prod"},
 		{Name: "staging", ConnectionString: "postgres://staging"},
 	}
-	m := views.NewGotoModel(cache, datasources)
+	m := views.NewGotoModel(testTheme(), cache, datasources)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
 	// Datasource entries should appear when query is empty.
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "production") {
 		t.Errorf("expected 'production' datasource in view, got:\n%s", v)
 	}
@@ -265,12 +266,12 @@ func TestGotoModel_DatasourceSelect_EmitsCorrectMsg(t *testing.T) {
 	datasources := []config.DatasourceConfig{
 		{Name: "production", ConnectionString: "postgres://prod"},
 	}
-	m := views.NewGotoModel(cache, datasources)
+	m := views.NewGotoModel(testTheme(), cache, datasources)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	m, _ = m.Focus()
 
 	// First result should be the "production" datasource.
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected command from Enter")
 	}

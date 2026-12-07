@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
@@ -12,7 +12,7 @@ import (
 )
 
 func newSQLPane(ql *db.QueryLog, w, h int) views.SQLPaneModel {
-	m := views.NewSQLPaneModel(keys.Default(), ql)
+	m := views.NewSQLPaneModel(testTheme(), keys.Default(), ql)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return m
 }

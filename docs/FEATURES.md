@@ -62,17 +62,19 @@ coverage lives. A user-visible change should update the row it touches.
 | Focus pane | `1`, `2`, `3` | Requested pane focused | `app_test.go` |
 | Maximize | `z` | Focused pane fills the screen; `z` restores | `app_test.go` |
 | Help | `?` | Full-screen `Keybindings` overlay; `?`/`Esc` closes | `views` tests |
-| Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `scripts/verify-tui.sh` |
+| Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `TestE2E_SmokeFlow` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 
-1. Connect to `datacow_sample`.
-2. See the table list and `filter tables`.
-3. Open help and read `Keybindings`.
-4. Move to the `alerts` table (`j`) and open it; see `Row Browser` and the
-   `severity` column.
-5. Open the query log and see `s: show all`.
-6. Quit with `Q`.
+`TestE2E_SmokeFlow` runs the real binary on a pseudo-terminal and asserts on the
+rendered screen at each step. Every frame is written to `.tmp/frames/` as plain
+text, so the PR's Verification section can quote the screen a user would see.
 
-For a change that touches another flow, extend `scripts/verify-tui.exp` and add
-the observed screen to the PR's Verification section.
+1. Connect to `datacow_sample`; see the table list and `filter tables`.
+2. Open help with `?` and read `Keybindings`; close with `Esc`.
+3. Move down with `j` and open a table with `Enter`; see `page 1/`.
+4. Open the query log with `L` and see `s: show all`; close with `Esc`.
+5. Quit with `Q`.
+
+For a change that touches another flow, add a step to `TestE2E_SmokeFlow` and
+quote the observed frame in the PR.

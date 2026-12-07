@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/completions"
 	"github.com/polesen/datacow/internal/core/config"
@@ -86,6 +86,7 @@ type datasetsReloadedMsg struct{ datasets []config.DatasetConfig }
 
 // App is the root Bubble Tea model for Datacow.
 type App struct {
+	theme               *style.Theme
 	cfg                 Config
 	keys                keys.Map
 	connLabel           string
@@ -129,7 +130,11 @@ func New(cfg Config, client db.Client, connErr error) *App {
 	s := spinner.New()
 	s.Spinner = spinner.MiniDot
 
+	// Dark until the terminal reports otherwise; see the BackgroundColorMsg case.
+	theme := style.New(true)
+
 	a := &App{
+		theme:       theme,
 		cfg:         cfg,
 		keys:        keys.Default(),
 		connLabel:   parseConnLabel(cfg.ConnectionString),
@@ -137,12 +142,12 @@ func New(cfg Config, client db.Client, connErr error) *App {
 		appSpinner:  s,
 		connections: make(map[string]db.Client),
 	}
-	a.helpView = views.NewHelpOverlayView(a.keys)
+	a.helpView = views.NewHelpOverlayView(theme, a.keys)
 
 	switch {
 	case len(cfg.Datasources) > 1 && client == nil && connErr == nil:
 		// Multi-datasource mode: show the picker first.
-		a.datasourcePicker = views.NewDatasourceListModel(a.keys, cfg.Datasources)
+		a.datasourcePicker = views.NewDatasourceListModel(theme, a.keys, cfg.Datasources)
 		a.multiDatasource = true
 		a.connLabel = "select a datasource"
 		a.screen = screenDatasourcePicker
@@ -168,14 +173,14 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	resolver := dataset.NewResolver(lc, a.cfg.ConfigDatasets, name)
 	executor := dataset.NewExecutor(lc)
 	a.queryLog = queryLog
-	a.queryLogView = views.NewQueryLogView(queryLog)
+	a.queryLogView = views.NewQueryLogView(a.theme, queryLog)
 	a.executor = executor
 	a.exporter = export.NewExporter(executor)
 	a.schemaCache = schema.NewCache()
 	a.pageSizeRegistry = views.NewPageSizeRegistry(50)
 	a.columnRegistry = views.NewColumnRegistry()
-	a.tableList = views.NewTableListModel(a.keys, resolver, executor, lc, a.schemaCache)
-	a.sqlPane = views.NewSQLPaneModel(a.keys, queryLog)
+	a.tableList = views.NewTableListModel(a.theme, a.keys, resolver, executor, lc, a.schemaCache)
+	a.sqlPane = views.NewSQLPaneModel(a.theme, a.keys, queryLog)
 	a.rowBrowserReady = false
 	a.focus = focusTables
 	if name != "" {
@@ -184,7 +189,7 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 
 	a.activeClient = lc
 	a.activeResolver = resolver
-	a.gotoModel = views.NewGotoModel(a.schemaCache, a.cfg.Datasources)
+	a.gotoModel = views.NewGotoModel(a.theme, a.schemaCache, a.cfg.Datasources)
 	a.cacheLoading = true
 	return a.cacheLoadCmd()
 }
@@ -255,7 +260,7 @@ func (a *App) Close() {
 
 // Init implements tea.Model.
 func (a *App) Init() tea.Cmd {
-	cmds := []tea.Cmd{a.appSpinner.Tick}
+	cmds := []tea.Cmd{a.appSpinner.Tick, tea.RequestBackgroundColor}
 	if a.screen == screenSplit {
 		cmds = append(cmds, a.tableList.Init())
 		if a.cacheInitCmd != nil {
@@ -389,7 +394,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.BackgroundColorMsg:
+		a.theme.Apply(msg.IsDark())
+		return a, nil
+
+	case tea.KeyPressMsg:
 		// Clear any sticky status message as soon as the user presses a key.
 		a.statusMsg = ""
 		if key.Matches(msg, a.keys.Quit) {
@@ -473,7 +482,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Table info overlay — only when split view, table list focused, KindTable selected.
 		if a.screen == screenSplit && a.focus == focusTables && !inModalInput && key.Matches(msg, a.keys.TableInfo) {
 			if ds := a.tableList.SelectedDataset(); ds != nil && ds.Kind == dataset.KindTable {
-				a.tableInfoModel = views.NewTableInfoModel()
+				a.tableInfoModel = views.NewTableInfoModel(a.theme)
 				a.tableInfoModel.SetSize(a.width, a.contentHeight())
 				a.screenBeforeOverlay = a.screen
 				a.screen = screenTableInfo
@@ -579,7 +588,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			if !inModalInput && a.focus == focusTables && (key.Matches(msg, a.keys.Enter) || key.Matches(msg, a.keys.Right)) {
 				if ds := a.tableList.SelectedDataset(); ds != nil {
-					a.rowBrowser = views.NewRowBrowserModelWithColumns(a.keys, a.executor, a.exporter, *ds, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
+					a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, *ds, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
 						WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
 					sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
 					a.rowBrowser, _ = a.rowBrowser.Update(sizeMsg)
@@ -630,7 +639,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case views.OpenCellViewerMsg:
-		cv := views.NewCellViewerModel(a.keys, msg)
+		cv := views.NewCellViewerModel(a.theme, a.keys, msg)
 		cv, _ = cv.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
 		a.cellViewer = cv
 		a.screenBeforeOverlay = a.screen
@@ -646,7 +655,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.schemaCache != nil && a.activeClient != nil {
 			completer = completions.New(a.schemaCache.Tables(), a.activeClient.Dialect())
 		}
-		a.sqlEditor = views.NewSQLEditorModel(msg.Dataset, completer, a.cfg.ConfigPath).
+		a.sqlEditor = views.NewSQLEditorModel(a.theme, msg.Dataset, completer, a.cfg.ConfigPath).
 			SetSize(a.width, a.contentHeight())
 		a.screenBeforeOverlay = a.screen
 		a.screen = screenSQLEditor
@@ -682,7 +691,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Dataset != nil {
 			a.tableList, _ = a.tableList.SelectByName(msg.Dataset.Name)
-			a.rowBrowser = views.NewRowBrowserModelWithColumns(a.keys, a.executor, a.exporter, *msg.Dataset, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
+			a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, *msg.Dataset, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
 				WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
 			sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
 			a.rowBrowser, _ = a.rowBrowser.Update(sizeMsg)
@@ -821,8 +830,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, cmd
 }
 
-// View implements tea.Model.
-func (a *App) View() string {
+// View implements tea.Model. Bubble Tea v2 takes terminal state from the view
+// rather than from program options, so the alternate screen and window title are
+// declared here and follow whatever screen the app is on.
+func (a *App) View() tea.View {
+	v := tea.NewView(a.render())
+	v.AltScreen = true
+	v.WindowTitle = "datacow " + a.cfg.Version
+	return v
+}
+
+func (a *App) render() string {
 	if a.width == 0 {
 		return ""
 	}
@@ -833,13 +851,13 @@ func (a *App) View() string {
 }
 
 func (a *App) renderHeader() string {
-	title := style.HeaderTitle.Render(fmt.Sprintf("datacow %s", a.cfg.Version))
-	connInfo := style.HeaderMeta.Render(a.connLabel)
+	title := a.theme.HeaderTitle.Render(fmt.Sprintf("datacow %s", a.cfg.Version))
+	connInfo := a.theme.HeaderMeta.Render(a.connLabel)
 	gap := a.width - lipgloss.Width(title) - lipgloss.Width(connInfo)
 	if gap < 0 {
 		gap = 0
 	}
-	fill := style.HeaderFill.Render(strings.Repeat(" ", gap))
+	fill := a.theme.HeaderFill.Render(strings.Repeat(" ", gap))
 	return lipgloss.JoinHorizontal(lipgloss.Top, title, fill, connInfo)
 }
 
@@ -868,11 +886,11 @@ func (a *App) renderContent() string {
 	case screenError:
 		var msg string
 		if a.initErr != nil {
-			msg = style.Error.Render("Connection error: " + a.initErr.Error())
+			msg = a.theme.Error.Render("Connection error: " + a.initErr.Error())
 		} else {
-			msg = style.Error.Render("No connection. Use --connection-string to connect.")
+			msg = a.theme.Error.Render("No connection. Use --connection-string to connect.")
 		}
-		return style.Content.Width(a.width).Height(a.contentHeight()).Render(msg)
+		return a.theme.Content.Width(a.width).Height(a.contentHeight()).Render(msg)
 	}
 	return ""
 }
@@ -882,7 +900,7 @@ func (a *App) renderDatasourcePicker() string {
 	topRow := lipgloss.JoinHorizontal(lipgloss.Top,
 		a.renderPanel("Datasources", true, a.leftOuterW(), topH, a.datasourcePicker.View()),
 		a.renderPanel("", false, a.rightOuterW(), topH,
-			style.Muted.Render("\n  Select a datasource\n  to browse its data.")),
+			a.theme.Muted.Render("\n  Select a datasource\n  to browse its data.")),
 	)
 	sqlBox := a.renderPanel("", false, a.width, sqlPaneOuterH, "")
 	return lipgloss.JoinVertical(lipgloss.Left, topRow, sqlBox)
@@ -922,7 +940,7 @@ func (a *App) renderMaximizedContent() string {
 
 func (a *App) renderRightPane() string {
 	if !a.rowBrowserReady {
-		return style.Muted.Render("  Select a table with ↵ or → or press 1")
+		return a.theme.Muted.Render("  Select a table with ↵ or → or press 1")
 	}
 	return a.rowBrowser.View()
 }
@@ -947,11 +965,11 @@ func (a *App) renderPanel(title string, active bool, outerW, outerH int, content
 
 	var borderSty, titleSty lipgloss.Style
 	if active {
-		borderSty = style.BorderStrokeActive
-		titleSty = style.PanelTitleActive
+		borderSty = a.theme.BorderStrokeActive
+		titleSty = a.theme.PanelTitleActive
 	} else {
-		borderSty = style.BorderStrokeInactive
-		titleSty = style.PanelTitleInactive
+		borderSty = a.theme.BorderStrokeInactive
+		titleSty = a.theme.PanelTitleInactive
 	}
 
 	var topLine string
@@ -1007,23 +1025,23 @@ func (a *App) renderStatusBar() string {
 	if a.queryLog != nil && a.queryLog.RunningCount() > 0 {
 		count := a.queryLog.RunningCount()
 		label := a.queryLog.CurrentLabel()
-		runningPart = style.StatusKey.Render(a.appSpinner.View()) +
-			style.StatusDesc.Render(fmt.Sprintf(" %d running: %s", count, label))
+		runningPart = a.theme.StatusKey.Render(a.appSpinner.View()) +
+			a.theme.StatusDesc.Render(fmt.Sprintf(" %d running: %s", count, label))
 	}
 
 	if a.cacheLoading {
 		if runningPart != "" {
 			runningPart += "  "
 		}
-		runningPart += style.StatusKey.Render(a.appSpinner.View()) +
-			style.StatusDesc.Render(" schema loading…")
+		runningPart += a.theme.StatusKey.Render(a.appSpinner.View()) +
+			a.theme.StatusDesc.Render(" schema loading…")
 	}
 
 	if a.statusMsg != "" {
 		if runningPart != "" {
 			runningPart += "  "
 		}
-		runningPart += style.StatusDesc.Render(a.statusMsg)
+		runningPart += a.theme.StatusDesc.Render(a.statusMsg)
 	}
 
 	if a.screen == screenSplit && a.focus == focusRowBrowser &&
@@ -1061,21 +1079,21 @@ func (a *App) renderStatusBar() string {
 		parts = append(parts, runningPart)
 	}
 	if a.screen == screenSplit && a.maximized {
-		parts = append(parts, style.StatusKey.Render("z")+style.StatusDesc.Render(" restore"))
+		parts = append(parts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
 	}
 	for _, b := range bindings {
-		parts = append(parts, style.StatusKey.Render(b.Help().Key)+style.StatusDesc.Render(" "+b.Help().Desc))
+		parts = append(parts, a.theme.StatusKey.Render(b.Help().Key)+a.theme.StatusDesc.Render(" "+b.Help().Desc))
 	}
-	return style.StatusBar.Width(a.width).Render(strings.Join(parts, "  "))
+	return a.theme.StatusBar.Width(a.width).Render(strings.Join(parts, "  "))
 }
 
 func (a *App) renderTableListStatusBar(runningPart string) string {
 	keyParts := []string{}
 	if a.maximized {
-		keyParts = append(keyParts, style.StatusKey.Render("z")+style.StatusDesc.Render(" restore"))
+		keyParts = append(keyParts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
 	}
 	for _, b := range a.keys.TableListHelp() {
-		keyParts = append(keyParts, style.StatusKey.Render(b.Help().Key)+style.StatusDesc.Render(" "+b.Help().Desc))
+		keyParts = append(keyParts, a.theme.StatusKey.Render(b.Help().Key)+a.theme.StatusDesc.Render(" "+b.Help().Desc))
 	}
 	right := strings.Join(keyParts, "  ")
 
@@ -1085,11 +1103,11 @@ func (a *App) renderTableListStatusBar(runningPart string) string {
 	}
 
 	content := runningPart + strings.Repeat(" ", gap) + right
-	return style.StatusBar.Width(a.width).Render(content)
+	return a.theme.StatusBar.Width(a.width).Render(content)
 }
 
 func (a *App) renderRowBrowserStatusBar(runningPart string) string {
-	info := style.StatusDesc.Render(a.rowBrowser.StatusLine())
+	info := a.theme.StatusDesc.Render(a.rowBrowser.StatusLine())
 
 	escDesc := " pane 1"
 	if a.rowBrowser.DrillDepth() > 0 {
@@ -1100,30 +1118,30 @@ func (a *App) renderRowBrowserStatusBar(runningPart string) string {
 
 	keyParts := []string{}
 	if a.maximized {
-		keyParts = append(keyParts, style.StatusKey.Render("z")+style.StatusDesc.Render(" restore"))
+		keyParts = append(keyParts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
 	}
 	keyParts = append(keyParts,
-		style.StatusKey.Render("Q")+style.StatusDesc.Render(" quit"),
-		style.StatusKey.Render("esc")+style.StatusDesc.Render(escDesc),
-		style.StatusKey.Render("[")+style.StatusDesc.Render(" prev"),
-		style.StatusKey.Render("]")+style.StatusDesc.Render(" next"),
-		style.StatusKey.Render("↑↓")+style.StatusDesc.Render(" row"),
-		style.StatusKey.Render("←→")+style.StatusDesc.Render(" col"),
-		style.StatusKey.Render("q")+style.StatusDesc.Render(" filter"),
-		style.StatusKey.Render("/")+style.StatusDesc.Render(" search"),
-		style.StatusKey.Render("s")+style.StatusDesc.Render(" sort"),
-		style.StatusKey.Render("C")+style.StatusDesc.Render(" cols"),
-		style.StatusKey.Render("e")+style.StatusDesc.Render(" export"),
+		a.theme.StatusKey.Render("Q")+a.theme.StatusDesc.Render(" quit"),
+		a.theme.StatusKey.Render("esc")+a.theme.StatusDesc.Render(escDesc),
+		a.theme.StatusKey.Render("[")+a.theme.StatusDesc.Render(" prev"),
+		a.theme.StatusKey.Render("]")+a.theme.StatusDesc.Render(" next"),
+		a.theme.StatusKey.Render("↑↓")+a.theme.StatusDesc.Render(" row"),
+		a.theme.StatusKey.Render("←→")+a.theme.StatusDesc.Render(" col"),
+		a.theme.StatusKey.Render("q")+a.theme.StatusDesc.Render(" filter"),
+		a.theme.StatusKey.Render("/")+a.theme.StatusDesc.Render(" search"),
+		a.theme.StatusKey.Render("s")+a.theme.StatusDesc.Render(" sort"),
+		a.theme.StatusKey.Render("C")+a.theme.StatusDesc.Render(" cols"),
+		a.theme.StatusKey.Render("e")+a.theme.StatusDesc.Render(" export"),
 	)
 	if a.rowBrowser.IsFKColumn() {
-		keyParts = append(keyParts, style.StatusKey.Render("↵")+style.StatusDesc.Render(" drill"))
+		keyParts = append(keyParts, a.theme.StatusKey.Render("↵")+a.theme.StatusDesc.Render(" drill"))
 	}
-	keyParts = append(keyParts, style.StatusKey.Render("<")+style.StatusDesc.Render(" ref by"))
+	keyParts = append(keyParts, a.theme.StatusKey.Render("<")+a.theme.StatusDesc.Render(" ref by"))
 	// Show save-perspective shortcut only for saveable dataset kinds.
 	if a.rowBrowserReady {
 		switch a.rowBrowser.DatasetKind() {
 		case dataset.KindTable, dataset.KindView:
-			keyParts = append(keyParts, style.StatusKey.Render("P")+style.StatusDesc.Render(" save perspective"))
+			keyParts = append(keyParts, a.theme.StatusKey.Render("P")+a.theme.StatusDesc.Render(" save perspective"))
 		}
 	}
 	right := strings.Join(keyParts, "  ")
@@ -1139,7 +1157,7 @@ func (a *App) renderRowBrowserStatusBar(runningPart string) string {
 	}
 
 	content := left + strings.Repeat(" ", gap) + right
-	return style.StatusBar.Width(a.width).Render(content)
+	return a.theme.StatusBar.Width(a.width).Render(content)
 }
 
 // parseConnLabel extracts a safe display string (host/db only, no credentials).

@@ -235,7 +235,6 @@ create and drop their own tables in, so it looks empty outside a test run. Drop 
 | `mysql` / `mysqladmin` | `brew install mysql-client` | MySQL client |
 | `gh` | `brew install gh` then `gh auth login` | Push branches and open PRs |
 | `docker` | Docker Desktop or colima | Test databases |
-| `expect` | macOS ships it; `brew install expect` elsewhere | Drive the real TUI in `scripts/verify-tui.sh` |
 | `python3` | `brew install python` | Generate sample SQL (`make seed`) |
 | `opencode` | `curl -fsSL https://opencode.ai/install | bash` | Main driver |
 | `claude` | `curl -fsSL https://claude.ai/install.sh | bash` | Optional second driver |
@@ -267,7 +266,8 @@ skill when it fits; it is not mandatory.
 - **`core/`** — table-driven tests with `gotestsum`, real databases via `TEST_POSTGRES_DSN` / `TEST_MYSQL_DSN`
 - **`tui/`** — two levels, both useful:
   - **View unit tests**: call `View()` directly with controlled state and assert on the output string (`strings.Contains`, `lipgloss.Height`). Use this for rendering invariants: required fields always present, layout arithmetic correct, error states rendered, ordering labels shown. These run in 0ms with no infrastructure. A `stubClient` wrapping `db.NewLoggingClient` is the right way to populate a `QueryLog` without a real DB — see `internal/tui/views/testhelpers_test.go` for the pattern.
-  - **App integration tests**: use `github.com/charmbracelet/x/exp/teatest` for whole-app state transitions — screen changes, key sequences that cross component boundaries, window resize propagation. Every distinct path to a screen (every key or combination that opens it) needs at least one smoke test asserting the screen renders non-empty content.
+  - **App integration tests**: use `github.com/charmbracelet/x/exp/teatest` for whole-app state transitions — screen changes, key sequences that cross component boundaries, window resize propagation. Every distinct path to a screen (every key or combination that opens it) needs at least one smoke test asserting the screen renders non-empty content. Assert on the rendered screen via `frames.Screen`, never on the raw output stream: Bubble Tea v2 writes a diff, so text is split across cursor moves and `strings.Contains` over the bytes is unreliable.
+  - **Rendered frames**: `internal/tui/frames.Screen(stream, w, h)` replays an output stream through a terminal emulator (`charm.land/cvt`) and returns the screen as plain text. `TestE2E_SmokeFlow` drives the real binary on a pseudo-terminal and writes every frame to `.tmp/frames/`, so a reviewer or an agent can read exactly what a user sees. Run it with `scripts/verify-tui.sh`.
 - **`api/`** — use `net/http/httptest` for handler tests against real core logic
 - **`web/`** — API integration tests via HTTP; frontend component tests if complexity warrants it
 

@@ -17,22 +17,23 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
 func newSortManager(active []dataset.Sort, cols []string) views.SortManagerModel {
-	return views.NewSortManagerModel(active, cols, 80, 24)
+	return views.NewSortManagerModel(testTheme(), active, cols, 80, 24)
 }
 
 // SM01: freshly opened overlay with no active sorts.
 func TestAC_SM01_NoActiveSorts(t *testing.T) {
 	m := newSortManager(nil, []string{"id", "name", "status"})
-	v := m.View()
+	v := style.Plain(m.View())
 
 	if !strings.Contains(v, "Available") {
 		t.Errorf("expected 'Available' in view, got:\n%s", v)
@@ -60,7 +61,7 @@ func TestAC_SM02_TwoActiveSorts(t *testing.T) {
 		{Column: "created_at", Desc: true},
 	}
 	m := newSortManager(active, []string{"id", "name", "created_at", "status"})
-	v := m.View()
+	v := style.Plain(m.View())
 
 	if !strings.Contains(v, "Active") {
 		t.Errorf("expected 'Active' section, got:\n%s", v)
@@ -92,8 +93,8 @@ func TestAC_SM02_TwoActiveSorts(t *testing.T) {
 func TestAC_SM03_SpaceAddsAvailableColumn(t *testing.T) {
 	m := newSortManager(nil, []string{"id", "name", "status"})
 	// Cursor starts at 0 (first available = "id").
-	m, _, _ = m.HandleKey(" ")
-	v := m.View()
+	m, _, _ = m.HandleKey("space")
+	v := style.Plain(m.View())
 
 	if !strings.Contains(v, "1. ") {
 		t.Errorf("expected '1. ' in active section after space, got:\n%s", v)
@@ -108,19 +109,19 @@ func TestAC_SM04_SpaceTogglesDirection(t *testing.T) {
 	active := []dataset.Sort{{Column: "name", Desc: false}}
 	m := newSortManager(active, []string{"id", "name", "status"})
 	// cursor=0 is on the active entry "name ↑".
-	v0 := m.View()
+	v0 := style.Plain(m.View())
 	if !strings.Contains(v0, "↑") {
 		t.Fatalf("expected ↑ initially, got:\n%s", v0)
 	}
 
-	m, _, _ = m.HandleKey(" ")
-	v1 := m.View()
+	m, _, _ = m.HandleKey("space")
+	v1 := style.Plain(m.View())
 	if !strings.Contains(v1, "↓") {
 		t.Errorf("expected ↓ after space toggle, got:\n%s", v1)
 	}
 
-	m, _, _ = m.HandleKey(" ")
-	v2 := m.View()
+	m, _, _ = m.HandleKey("space")
+	v2 := style.Plain(m.View())
 	if !strings.Contains(v2, "↑") {
 		t.Errorf("expected ↑ after toggle back, got:\n%s", v2)
 	}
@@ -135,7 +136,7 @@ func TestAC_SM05_DelRemovesActiveEntry(t *testing.T) {
 	m := newSortManager(active, []string{"id", "name", "status"})
 	// cursor=0 → delete "name".
 	m, _, _ = m.HandleKey("delete")
-	v := m.View()
+	v := style.Plain(m.View())
 
 	// "name" should no longer be in the active section (it moves to available).
 	// The remaining entry "id" should now be numbered "1.".
@@ -280,8 +281,8 @@ func TestAC_SM11_UpperSAlwaysOpensSortManager(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press S with no sort active.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'S', Text: "S"})
+	v := style.Plain(m.View())
 
 	if !strings.Contains(v, "Sort") {
 		t.Errorf("expected sort manager overlay after S, got:\n%s", v)
