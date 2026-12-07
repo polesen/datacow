@@ -30,17 +30,29 @@ func assertCursorPrefix(t *testing.T, view string, c *tea.Cursor, want string) {
 	if c.Y < 0 || c.Y >= len(lines) {
 		t.Fatalf("cursor row %d outside a %d-line view", c.Y, len(lines))
 	}
-	runes := []rune(lines[c.Y])
-	if c.X < 0 || c.X > len(runes) {
-		t.Fatalf("cursor column %d outside a %d-cell row", c.X, len(runes))
-	}
-	prefix := string(runes[:c.X])
-	if got := lipgloss.Width(prefix); got != c.X {
-		t.Fatalf("prefix %q is %d cells wide, cursor at %d", prefix, got, c.X)
+	prefix, width := cellsBefore(lines[c.Y], c.X)
+	if width != c.X {
+		t.Fatalf("row has %d cells before column %d. Row:\n%s", width, c.X, lines[c.Y])
 	}
 	if !strings.HasSuffix(prefix, want) {
 		t.Fatalf("prefix %q does not end with %q. Row:\n%s", prefix, want, lines[c.Y])
 	}
+}
+
+// cellsBefore returns the text a cursor at column x sits after. Columns are
+// display cells, so a wide rune advances two.
+func cellsBefore(line string, x int) (string, int) {
+	var b strings.Builder
+	width := 0
+	for _, r := range line {
+		rw := lipgloss.Width(string(r))
+		if width+rw > x {
+			break
+		}
+		b.WriteRune(r)
+		width += rw
+	}
+	return b.String(), width
 }
 
 func TestInputCursor(t *testing.T) {
@@ -53,6 +65,18 @@ func TestInputCursor(t *testing.T) {
 		m, _ = m.Update(pressKey('l'))
 
 		assertCursorPrefix(t, m.View(), m.InputCursor(), "/al")
+	})
+
+	t.Run("table list filter with a wide rune", func(t *testing.T) {
+		m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, nil)
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+		m, _ = m.Update(views.TablesLoadedMsg{{Name: "users", Table: "users", Kind: dataset.KindTable}})
+		m, _ = m.Update(pressKey('/'))
+		m, _ = m.Update(pressKey('表'))
+
+		// The helper also checks that the prefix's display width equals X, which
+		// is where a rune-counted cursor would go wrong.
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "/表")
 	})
 
 	t.Run("row browser local search bar", func(t *testing.T) {

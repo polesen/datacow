@@ -27,17 +27,29 @@ func assertAppCursorPrefix(t *testing.T, a *App, want string) {
 	if v.Cursor.Y < 0 || v.Cursor.Y >= len(lines) {
 		t.Fatalf("cursor row %d outside a %d-line frame", v.Cursor.Y, len(lines))
 	}
-	runes := []rune(lines[v.Cursor.Y])
-	if v.Cursor.X < 0 || v.Cursor.X > len(runes) {
-		t.Fatalf("cursor column %d outside a %d-cell row", v.Cursor.X, len(runes))
-	}
-	prefix := string(runes[:v.Cursor.X])
-	if got := lipgloss.Width(prefix); got != v.Cursor.X {
-		t.Fatalf("prefix %q is %d cells wide, cursor at %d", prefix, got, v.Cursor.X)
+	prefix, width := cellsBefore(lines[v.Cursor.Y], v.Cursor.X)
+	if width != v.Cursor.X {
+		t.Fatalf("row has %d cells before column %d. Row:\n%s", width, v.Cursor.X, lines[v.Cursor.Y])
 	}
 	if !strings.HasSuffix(prefix, want) {
 		t.Fatalf("prefix %q does not end with %q. Row:\n%s", prefix, want, lines[v.Cursor.Y])
 	}
+}
+
+// cellsBefore returns the text a cursor at column x sits after. Columns are
+// display cells, so a wide rune advances two.
+func cellsBefore(line string, x int) (string, int) {
+	var b strings.Builder
+	width := 0
+	for _, r := range line {
+		rw := lipgloss.Width(string(r))
+		if width+rw > x {
+			break
+		}
+		b.WriteRune(r)
+		width += rw
+	}
+	return b.String(), width
 }
 
 func TestScreenCursorOffsets(t *testing.T) {
