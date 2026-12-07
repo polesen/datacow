@@ -15,20 +15,35 @@ import (
 	"charm.land/cvt"
 )
 
+// newEmulator builds an emulator sized w×h and drains its read side, where it
+// answers terminal queries (cursor position, background colour). Nothing
+// consumes those replies here, so a write could block once the pipe fills.
+func newEmulator(width, height int) *cvt.Emulator {
+	e := cvt.NewEmulator(width, height)
+	go func() { _, _ = io.Copy(io.Discard, e) }()
+	return e
+}
+
 // Screen renders out onto a width×height terminal and returns the resulting
 // screen as plain text, one line per row. Styling is dropped: the result is the
 // layout, not the colours.
 func Screen(out []byte, width, height int) string {
-	e := cvt.NewEmulator(width, height)
+	e := newEmulator(width, height)
 	defer func() { _ = e.Close() }()
-
-	// The emulator answers terminal queries (cursor position, background
-	// colour) on its read side. Nothing consumes those here, so drain them or a
-	// write blocks once the pipe fills.
-	go func() { _, _ = io.Copy(io.Discard, e) }()
 
 	_, _ = e.Write(withCarriageReturns(out))
 	return e.String()
+}
+
+// Cursor renders out onto a width×height terminal and returns where the emulator
+// left the cursor and whether it is visible.
+func Cursor(out []byte, width, height int) (x, y int, visible bool) {
+	e := newEmulator(width, height)
+	defer func() { _ = e.Close() }()
+
+	_, _ = e.Write(withCarriageReturns(out))
+	pos := e.CursorPosition()
+	return pos.X, pos.Y, !e.CursorHidden()
 }
 
 // withCarriageReturns makes the renderer's line ends explicit.
