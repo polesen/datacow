@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/schema"
@@ -18,6 +18,7 @@ const refByMaxVisible = 12
 
 // RefByPickerModel is a floating overlay picker listing tables that reference a cell's column.
 type RefByPickerModel struct {
+	theme      *style.Theme
 	allEntries []schema.InboundFK
 	filtered   []schema.InboundFK
 	input      textinput.Model
@@ -33,7 +34,7 @@ type RefByPickerModel struct {
 
 // NewRefByPickerModel creates a RefByPickerModel with entries sorted alpha by FromTable, then FromColumn.
 // srcTable/srcCol are the table and column being referenced; cellValue is the formatted cell value.
-func NewRefByPickerModel(entries []schema.InboundFK, srcTable, srcCol, cellValue string) RefByPickerModel {
+func NewRefByPickerModel(t *style.Theme, entries []schema.InboundFK, srcTable, srcCol, cellValue string) RefByPickerModel {
 	sorted := make([]schema.InboundFK, len(entries))
 	copy(sorted, entries)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -49,6 +50,7 @@ func NewRefByPickerModel(entries []schema.InboundFK, srcTable, srcCol, cellValue
 	ti.CharLimit = 100
 
 	m := RefByPickerModel{
+		theme:      t,
 		allEntries: sorted,
 		srcTable:   srcTable,
 		srcCol:     srcCol,
@@ -101,31 +103,31 @@ func (m RefByPickerModel) Update(msg tea.Msg) (RefByPickerModel, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		panelW := m.panelW()
-		m.input.Width = panelW - 6 // subtract border (2) + prompt "> " (2) + padding (2)
+		m.input.SetWidth(panelW - 6) // subtract border (2) + prompt "> " (2) + padding (2)
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
-		case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && msg.String() == "k"):
+		case msg.Code == tea.KeyUp || msg.String() == "k":
 			if m.cursor > 0 {
 				m.cursor--
 			}
 			return m, nil
 
-		case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && msg.String() == "j"):
+		case msg.Code == tea.KeyDown || msg.String() == "j":
 			if m.cursor < len(m.filtered)-1 {
 				m.cursor++
 			}
 			return m, nil
 
-		case msg.Type == tea.KeyEnter:
+		case msg.Code == tea.KeyEnter:
 			if m.cursor < len(m.filtered) {
 				sel := m.filtered[m.cursor]
 				m.selected = &sel
 			}
 			return m, nil
 
-		case msg.Type == tea.KeyEsc:
+		case msg.Code == tea.KeyEsc:
 			m.cancelled = true
 			return m, nil
 
@@ -154,10 +156,10 @@ func (m RefByPickerModel) View() string {
 	innerW := panelW - 2
 
 	b := lipgloss.RoundedBorder()
-	bs := style.BorderStrokeActive
+	bs := m.theme.BorderStrokeActive
 
 	// Title line.
-	titleText := style.PanelTitleActive.Render(" Referenced by ")
+	titleText := m.theme.PanelTitleActive.Render(" Referenced by ")
 	titleW := lipgloss.Width(titleText)
 	leftDashes := 1
 	rightDashes := innerW - titleW - leftDashes
@@ -175,7 +177,7 @@ func (m RefByPickerModel) View() string {
 	if srcPad < 0 {
 		srcPad = 0
 	}
-	srcLine := bs.Render(b.Left) + style.Muted.Render(srcDisp) + strings.Repeat(" ", srcPad) + bs.Render(b.Right)
+	srcLine := bs.Render(b.Left) + m.theme.Muted.Render(srcDisp) + strings.Repeat(" ", srcPad) + bs.Render(b.Right)
 
 	// Input line.
 	inputView := m.input.View()
@@ -192,7 +194,7 @@ func (m RefByPickerModel) View() string {
 	// Result rows.
 	var bodyLines []string
 	if len(m.filtered) == 0 {
-		bodyLines = append(bodyLines, wrapRow(b, bs, style.Muted.Render("  No matches"), innerW))
+		bodyLines = append(bodyLines, wrapRow(b, bs, m.theme.Muted.Render("  No matches"), innerW))
 	} else {
 		end := refByMaxVisible
 		if end > len(m.filtered) {
@@ -206,7 +208,7 @@ func (m RefByPickerModel) View() string {
 
 	bottomLine := bs.Render(b.BottomLeft + strings.Repeat(b.Bottom, innerW) + b.BottomRight)
 
-	footer := style.Muted.Render("esc close  ↵ select  ↑↓ move")
+	footer := m.theme.Muted.Render("esc close  ↵ select  ↑↓ move")
 
 	parts := make([]string, 0, 4+len(bodyLines)+1)
 	parts = append(parts, topLine, srcLine, inputLine, divider)
@@ -235,7 +237,7 @@ func (m RefByPickerModel) renderRow(fk schema.InboundFK, selected bool, innerW i
 	plain = runewidth.FillRight(plain, nameW)
 	line := strings.Repeat(" ", prefix) + plain
 	if selected {
-		return style.RowSelected.Width(innerW).Render(line)
+		return m.theme.RowSelected.Width(innerW).Render(line)
 	}
 	return line
 }

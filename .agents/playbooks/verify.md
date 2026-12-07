@@ -8,13 +8,13 @@ extends:
 Use this after the implementation and before opening a PR when the story changes
 what a user sees or does in the TUI.
 
-1. Run `scripts/verify-tui.sh`. It builds the real binary, connects to
-   `datacow_sample`, drives the smoke flow, and writes evidence to
-   `.tmp/verify-tui/<timestamp>.log`.
-2. Read the evidence, not just the exit code. Confirm the screens and strings
-   named in [`docs/FEATURES.md`](../../docs/FEATURES.md) for the feature you
-   changed.
-3. If the change touches a flow the smoke script does not cover, extend
-   `scripts/verify-tui.exp` and `docs/FEATURES.md` in the same PR.
-4. Report the log path and the exact screens/strings you observed in the PR's
+1. Run `scripts/verify-tui.sh`. It builds the real binary, runs it on a
+   pseudo-terminal against `datacow_sample`, and writes one rendered frame per
+   step to `.tmp/frames/`.
+2. Read the frames, not just the exit code. Each file is the terminal screen a
+   user would see, as plain text. Confirm the screens and strings named in
+   [`docs/FEATURES.md`](../../docs/FEATURES.md) for the feature you changed.
+3. If the change touches a flow the smoke test does not cover, add a step to
+   `TestE2E_SmokeFlow` and update `docs/FEATURES.md` in the same PR.
+4. Report the frame paths and the exact screens you observed in the PR's
    Verification section. "Tests pass" is not a substitute for running the app.

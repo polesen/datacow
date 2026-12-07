@@ -29,8 +29,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	teatest "github.com/charmbracelet/x/exp/teatest"
+	tea "charm.land/bubbletea/v2"
+	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/db"
@@ -38,8 +38,7 @@ import (
 )
 
 const (
-	sqlEditorWait          = 15 * time.Second
-	sqlEditorCheckInterval = 200 * time.Millisecond
+	sqlEditorWait = 15 * time.Second
 )
 
 // connectAndSetupSQLEditorTable creates a temp table with two rows for the
@@ -79,7 +78,7 @@ func writeDatasetConfig(t *testing.T, path, datasetName, sql string) {
 	}
 }
 
-func startAppWithDataset(t *testing.T, dsn, configPath string) *teatest.TestModel {
+func startAppWithDataset(t *testing.T, dsn, configPath string) *appTest {
 	t.Helper()
 	client, err := db.Connect(dsn)
 	if err != nil {
@@ -96,38 +95,38 @@ func startAppWithDataset(t *testing.T, dsn, configPath string) *teatest.TestMode
 		ConfigPath:       configPath,
 		ConfigDatasets:   cfg.Datasets,
 	}, client, nil)
-	return teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	return newAppTest(t, app, 160, 40)
 }
 
 // waitForSchemaReady waits until the schema cache load completes (the
 // "schema loading…" status footer disappears).
-func waitForSchemaReady(t *testing.T, tm *teatest.TestModel) {
+func waitForSchemaReady(t *testing.T, tm *appTest) {
 	t.Helper()
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return !strings.Contains(string(bts), "schema loading")
-	}, teatest.WithDuration(sqlEditorWait), teatest.WithCheckInterval(sqlEditorCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "schema loading")
+	}, sqlEditorWait)
 }
 
 // openDatasetInRowBrowser navigates to the dataset by filtering the table
 // list, then opens it in the row browser. This is the only path that can
 // reach the SQL editor — the schema explorer no longer opens it directly.
-func openDatasetInRowBrowser(t *testing.T, tm *teatest.TestModel, datasetName string) {
+func openDatasetInRowBrowser(t *testing.T, tm *appTest, datasetName string) {
 	t.Helper()
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), datasetName)
-	}, teatest.WithDuration(sqlEditorWait), teatest.WithCheckInterval(sqlEditorCheckInterval))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, datasetName)
+	}, sqlEditorWait)
 
 	// Filter to the dataset row.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range datasetName {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter}) // close filter input
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter}) // open dataset in row browser
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // close filter input
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // open dataset in row browser
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "2 "+datasetName)
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 "+datasetName)
+	}, sqlEditorWait)
 }
 
 // AC01 — pressing 'E' in the schema explorer (table list focused) does NOT
@@ -151,24 +150,22 @@ func TestAC_AC01_SchemaExplorerEIsNoop(t *testing.T) {
 
 	// Wait for the dataset row to appear, then filter to it without opening
 	// the row browser — cursor sits on the dataset in the schema explorer.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), datasetName)
-	}, teatest.WithDuration(sqlEditorWait), teatest.WithCheckInterval(sqlEditorCheckInterval))
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, datasetName)
+	}, sqlEditorWait)
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range datasetName {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter}) // close filter
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter}) // close filter
 
 	// Pressing E in the schema explorer must not open the editor.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
 
-	// Wait a beat for any (unwanted) editor frame to render.
-	tm.Send(tea.WindowSizeMsg{Width: 161, Height: 40})
-
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return !strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(3*time.Second))
+	// Polling for three seconds is the beat: an editor frame would show up in it.
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Edit SQL")
+	}, 3*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -193,11 +190,10 @@ func TestAC_AC02_OpenFromRowBrowser(t *testing.T) {
 
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "Edit SQL") && strings.Contains(s, "FROM "+tableName)
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL") && strings.Contains(screen, "FROM "+tableName)
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -224,15 +220,15 @@ func TestAC_AC03_CompletionsInContext(t *testing.T) {
 	waitForSchemaReady(t, tm)
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -260,22 +256,21 @@ func TestAC_AC04_InsertCompletion(t *testing.T) {
 	waitForSchemaReady(t, tm)
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, sqlEditorWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return !strings.Contains(s, "Edit SQL") && strings.Contains(s, "Saved to")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Edit SQL") && strings.Contains(screen, "Saved to")
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -315,20 +310,19 @@ func TestAC_AC05_SaveAndReload(t *testing.T) {
 
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
 	for _, r := range ", name" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return !strings.Contains(s, "Edit SQL") && strings.Contains(s, "Saved to")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Edit SQL") && strings.Contains(screen, "Saved to")
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -368,23 +362,22 @@ func TestAC_AC06_RowBrowserRefetchesAfterSave(t *testing.T) {
 
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
 	for range 80 {
-		tm.Send(tea.KeyMsg{Type: tea.KeyBackspace})
+		tm.Send(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	for _, r := range "SELECT id, label FROM " + tableName {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return !strings.Contains(s, "Edit SQL") && strings.Contains(s, "label")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Edit SQL") && strings.Contains(screen, "label")
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -415,19 +408,19 @@ func TestAC_AC07_EscReverts(t *testing.T) {
 
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
 	for _, r := range " xxx" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return !strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.waitFor(t, func(screen string) bool {
+		return !strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -474,25 +467,25 @@ func TestAC_AC08_EscClosesPopupNotEditor(t *testing.T) {
 	waitForSchemaReady(t, tm)
 	openDatasetInRowBrowser(t, tm, datasetName)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Edit SQL")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 'E', Text: "E"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Edit SQL")
+	}, sqlEditorWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, sqlEditorWait)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
 
 	// The editor must still be open after Esc closes the popup: confirm by
 	// sending Ctrl+S — if Esc had cancelled the editor instead, this Ctrl+S
 	// would fall through to the table list and produce no save status.
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Saved to")
-	}, teatest.WithDuration(sqlEditorWait))
+	tm.Send(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Saved to")
+	}, sqlEditorWait)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))

@@ -4,19 +4,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
 func TestQueryLogView_HeightZeroRendersEmpty(t *testing.T) {
 	ql := db.NewQueryLog()
 	addQuery(ql, "SELECT 1")
-	v := views.NewQueryLogView(ql)
+	v := views.NewQueryLogView(testTheme(), ql)
 	// No WindowSizeMsg sent — height stays 0 → must return "".
-	if got := v.View(); got != "" {
+	if got := style.Plain(v.View()); got != "" {
 		t.Errorf("height=0 should render empty string, got %q", got)
 	}
 }
@@ -24,7 +25,7 @@ func TestQueryLogView_HeightZeroRendersEmpty(t *testing.T) {
 func TestQueryLogView_EmptyLog(t *testing.T) {
 	ql := db.NewQueryLog()
 	v := sizedQueryLogView(ql, 120, 20)
-	out := v.View()
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "(none)") {
 		t.Error("empty history should show '(none)' placeholder")
 	}
@@ -37,7 +38,7 @@ func TestQueryLogView_HistoryHeaderNewestFirst(t *testing.T) {
 	ql := db.NewQueryLog()
 	addQuery(ql, "SELECT 1")
 	v := sizedQueryLogView(ql, 120, 20)
-	if !strings.Contains(v.View(), "newest first") {
+	if !strings.Contains(style.Plain(v.View()), "newest first") {
 		t.Error("history header must read 'newest first'")
 	}
 }
@@ -65,9 +66,9 @@ func TestQueryLogView_PreviewAlwaysVisible(t *testing.T) {
 
 	// Move the cursor well into the list so all available row slots are consumed.
 	for i := 0; i < 10; i++ {
-		v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+		v, _ = v.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	}
-	out := v.View()
+	out := style.Plain(v.View())
 
 	if !strings.Contains(out, "At:") {
 		t.Error("SQL preview ('At:') must remain visible after scrolling — viewport not reserving space")
@@ -93,9 +94,9 @@ func TestQueryLogView_ScrollKeepsCursorVisible(t *testing.T) {
 	v := sizedQueryLogView(ql, 120, height)
 
 	for i := 0; i < entries-1; i++ {
-		v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+		v, _ = v.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	}
-	out := v.View()
+	out := style.Plain(v.View())
 
 	if !strings.Contains(out, "At:") {
 		t.Error("preview must still be visible when cursor is at the oldest entry")
@@ -147,12 +148,12 @@ func TestQueryLogView_CursorNavigation(t *testing.T) {
 	v := sizedQueryLogView(ql, 120, 30)
 
 	// Move down twice then back up — should not panic and should stay in bounds.
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
+	v, _ = v.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	v, _ = v.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	v, _ = v.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 
 	// Render must succeed and still contain the preview.
-	out := v.View()
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "At:") {
 		t.Error("preview must be visible after cursor navigation")
 	}
@@ -165,14 +166,14 @@ func TestQueryLogView_CursorClamped(t *testing.T) {
 
 	// Try to move past the end and before the start.
 	for i := 0; i < 10; i++ {
-		v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+		v, _ = v.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	}
 	for i := 0; i < 10; i++ {
-		v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
+		v, _ = v.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 	}
 
 	// Should not panic and should still render the preview.
-	out := v.View()
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "At:") {
 		t.Error("preview must be visible after clamped navigation")
 	}
@@ -183,7 +184,7 @@ func TestQueryLogView_DefaultHidesSystemQueries(t *testing.T) {
 	addQuery(ql, "SELECT * FROM users")
 	addQuery(ql, "SELECT COUNT(*) AS _dc_count FROM t")
 	v := sizedQueryLogView(ql, 120, 20)
-	out := v.View()
+	out := style.Plain(v.View())
 	if strings.Contains(out, "system") {
 		t.Error("default user-only mode should hide system queries")
 	}
@@ -194,8 +195,8 @@ func TestQueryLogView_ToggleShowsSystemQueries(t *testing.T) {
 	addQuery(ql, "SELECT * FROM users")
 	addQuery(ql, "SELECT COUNT(*) AS _dc_count FROM t")
 	v := sizedQueryLogView(ql, 120, 20)
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	out := v.View()
+	v, _ = v.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "system") {
 		t.Error("after toggle, system queries should appear with 'system' badge")
 	}
@@ -206,9 +207,9 @@ func TestQueryLogView_ToggleBackHidesSystem(t *testing.T) {
 	addQuery(ql, "SELECT * FROM users")
 	addQuery(ql, "SELECT COUNT(*) AS _dc_count FROM t")
 	v := sizedQueryLogView(ql, 120, 20)
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	out := v.View()
+	v, _ = v.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	v, _ = v.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	out := style.Plain(v.View())
 	if strings.Contains(out, "system") {
 		t.Error("after two toggles, system queries should be hidden again")
 	}
@@ -217,12 +218,12 @@ func TestQueryLogView_ToggleBackHidesSystem(t *testing.T) {
 func TestQueryLogView_HeaderReflectsFilterState(t *testing.T) {
 	ql := db.NewQueryLog()
 	v := sizedQueryLogView(ql, 120, 20)
-	out := v.View()
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "user only") {
 		t.Error("default header should contain 'user only'")
 	}
-	v, _ = v.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	out = v.View()
+	v, _ = v.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	out = style.Plain(v.View())
 	if !strings.Contains(out, "all queries") {
 		t.Error("after toggle, header should contain 'all queries'")
 	}
@@ -232,7 +233,7 @@ func TestQueryLogView_EmptyAfterFilter(t *testing.T) {
 	ql := db.NewQueryLog()
 	addQuery(ql, "SELECT COUNT(*) AS _dc_count FROM t")
 	v := sizedQueryLogView(ql, 120, 20)
-	out := v.View()
+	out := style.Plain(v.View())
 	if !strings.Contains(out, "(none)") {
 		t.Error("user-only mode with only system queries should show '(none)' placeholder")
 	}

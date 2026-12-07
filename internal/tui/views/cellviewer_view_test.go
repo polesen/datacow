@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -19,7 +20,7 @@ func newCellViewer(tableName, column, colType string, raw []byte) views.CellView
 		ColumnType: colType,
 		Raw:        raw,
 	}
-	m := views.NewCellViewerModel(keys.Default(), msg)
+	m := views.NewCellViewerModel(testTheme(), keys.Default(), msg)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	return m
 }
@@ -28,16 +29,16 @@ func TestCellViewerModel_WidthZeroRendersEmpty(t *testing.T) {
 	msg := views.OpenCellViewerMsg{
 		TableName: "users", ColumnName: "bio", ColumnType: "text", Raw: []byte("hello"),
 	}
-	m := views.NewCellViewerModel(keys.Default(), msg)
+	m := views.NewCellViewerModel(testTheme(), keys.Default(), msg)
 	// No WindowSizeMsg — width stays 0.
-	if got := m.View(); got != "" {
+	if got := style.Plain(m.View()); got != "" {
 		t.Errorf("width=0 should render empty string, got %q", got)
 	}
 }
 
 func TestCellViewerModel_HeaderContainsMetadata(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte("hello world"))
-	out := m.View()
+	out := style.Plain(m.View())
 	for _, want := range []string{"users", "bio", "text"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("cell viewer header missing %q", want)
@@ -47,7 +48,7 @@ func TestCellViewerModel_HeaderContainsMetadata(t *testing.T) {
 
 func TestCellViewerModel_PlainTextContentVisible(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte("hello world"))
-	out := m.View()
+	out := style.Plain(m.View())
 	if !strings.Contains(out, "hello world") {
 		t.Error("plain text content must be visible in the cell viewer")
 	}
@@ -56,7 +57,7 @@ func TestCellViewerModel_PlainTextContentVisible(t *testing.T) {
 func TestCellViewerModel_JSONPrettyPrinted(t *testing.T) {
 	raw := []byte(`{"name":"alice","age":30}`)
 	m := newCellViewer("users", "meta", "jsonb", raw)
-	out := m.View()
+	out := style.Plain(m.View())
 	// Pretty-printed JSON puts each key on its own line.
 	if !strings.Contains(out, "\"name\"") || !strings.Contains(out, "\"age\"") {
 		t.Error("JSON content should be pretty-printed in cell viewer")
@@ -65,7 +66,7 @@ func TestCellViewerModel_JSONPrettyPrinted(t *testing.T) {
 
 func TestCellViewerModel_EmptyRawShowsPlaceholder(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte{})
-	out := m.View()
+	out := style.Plain(m.View())
 	if !strings.Contains(out, "(empty)") {
 		t.Error("empty raw bytes should show '(empty)' placeholder")
 	}
@@ -73,7 +74,7 @@ func TestCellViewerModel_EmptyRawShowsPlaceholder(t *testing.T) {
 
 func TestCellViewerModel_FooterIdleState(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte("hello"))
-	out := m.View()
+	out := style.Plain(m.View())
 	for _, want := range []string{"save", "copy", "scroll", "close"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("idle footer missing %q hint", want)
@@ -84,8 +85,8 @@ func TestCellViewerModel_FooterIdleState(t *testing.T) {
 func TestCellViewerModel_FooterSavePromptState(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte("hello"))
 	// Press 's' to open save prompt.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	out := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	out := style.Plain(m.View())
 	if !strings.Contains(out, "Save as:") {
 		t.Error("footer should show 'Save as:' prompt after pressing 's'")
 	}
@@ -93,9 +94,9 @@ func TestCellViewerModel_FooterSavePromptState(t *testing.T) {
 
 func TestCellViewerModel_EscCancelsSavePrompt(t *testing.T) {
 	m := newCellViewer("users", "bio", "text", []byte("hello"))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	out := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	out := style.Plain(m.View())
 	// Should be back to idle state.
 	if strings.Contains(out, "Save as:") {
 		t.Error("esc should dismiss the save prompt and return to idle footer")
@@ -112,13 +113,13 @@ func TestCellViewerModel_ScrollChangesContent(t *testing.T) {
 	raw := []byte("line-FIRST\n" + strings.Repeat("middle\n", 38) + "line-LAST")
 	m := newCellViewer("t", "col", "text", raw)
 
-	outBefore := m.View()
+	outBefore := style.Plain(m.View())
 
 	// Scroll down enough to push "line-FIRST" off screen.
 	for i := 0; i < 20; i++ {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
-	outAfter := m.View()
+	outAfter := style.Plain(m.View())
 
 	if outBefore == outAfter {
 		t.Error("output should change after scrolling down through tall content")

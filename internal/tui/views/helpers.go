@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/spinner"
 
 	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/tui/style"
 )
 
 // formatFilterLabel formats a filter as a human-readable string, e.g.
@@ -24,10 +24,10 @@ func formatFilterLabel(f dataset.Filter) string {
 	return f.Column + " " + f.Operator + " " + v
 }
 
-func newSpinner() spinner.Model {
+func newSpinner(t *style.Theme) spinner.Model {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	sp.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DCFFF"))
+	sp.Style = t.Progress
 	return sp
 }
 

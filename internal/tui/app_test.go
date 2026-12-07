@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	teatest "github.com/charmbracelet/x/exp/teatest"
+	tea "charm.land/bubbletea/v2"
+	teatest "github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/db"
@@ -21,14 +21,13 @@ func TestApp_DatasourcePicker_MultiDatasource(t *testing.T) {
 		{Name: "staging", ConnectionString: "postgres://staging/db"},
 	}
 	app := tui.New(tui.Config{Version: "test", Datasources: datasources}, nil, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "Datasources") &&
-			strings.Contains(s, "production") &&
-			strings.Contains(s, "staging")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Datasources") &&
+			strings.Contains(screen, "production") &&
+			strings.Contains(screen, "staging")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -45,20 +44,20 @@ func TestApp_DatasourcePicker_ConnectAndTransition(t *testing.T) {
 		{Name: "other", ConnectionString: "postgres://other/db"},
 	}
 	app := tui.New(tui.Config{Version: "test", Datasources: datasources}, nil, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for picker to appear.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Datasources")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Datasources")
+	}, 5*time.Second)
 
 	// Press Enter to connect to first datasource.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Should transition to split view after connection.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(10*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 10*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -66,11 +65,11 @@ func TestApp_DatasourcePicker_ConnectAndTransition(t *testing.T) {
 
 func TestApp_ErrorScreen_NoConnection(t *testing.T) {
 	app := tui.New(tui.Config{Version: "test"}, nil, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "No connection")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "No connection")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -90,15 +89,14 @@ func TestApp_SplitLayout_AllPanesVisible(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// All three pane titles should appear in the initial render.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") &&
-			strings.Contains(s, "2 Row Browser") &&
-			strings.Contains(s, "3 SQL")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") &&
+			strings.Contains(screen, "2 Row Browser") &&
+			strings.Contains(screen, "3 SQL")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -117,12 +115,12 @@ func TestApp_SplitLayout_PlaceholderBeforeSelection(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Right pane should show the "select a table" placeholder before any table is opened.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Select a table")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Select a table")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -141,27 +139,26 @@ func TestApp_FocusShift_NumberKeys(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for initial render.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Press "3" → focus SQL pane; status bar changes to show SQL pane bindings (↑/k, ↓/j).
 	// After first render, Bubble Tea sends incremental diffs, so we check the status bar text
 	// which changes on every focus switch.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "↑/k") && strings.Contains(s, "next pane")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '3', Text: "3"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "↑/k") && strings.Contains(screen, "next pane")
+	}, 5*time.Second)
 
 	// Press "1" → back to tables pane; status bar shows table list bindings (↵ select).
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "↵")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '1', Text: "1"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "↵")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -188,14 +185,14 @@ func TestApp_TableList_WithRealDB(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
 	// Wait for the fixture table to appear in the table list (tables load async).
 	// WaitFor accumulates raw bytes so we only check for the positive signal;
 	// "Connecting..." from an early render would permanently poison a negative check.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "tui_test_items")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "tui_test_items")
+	}, 10*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -231,21 +228,20 @@ func TestApp_TableList_GotoFirstLast(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the fixture tables to render and the status-bar help to show
 	// "first row" / "last row" — proves the bindings are wired through.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "goto_first") &&
-			strings.Contains(s, "goto_last") &&
-			strings.Contains(s, "first row") &&
-			strings.Contains(s, "last row")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "goto_first") &&
+			strings.Contains(screen, "goto_last") &&
+			strings.Contains(screen, "first row") &&
+			strings.Contains(screen, "last row")
+	}, 10*time.Second)
 
 	// Smoke: press G then g — the app must process both keys without crashing.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	tm.Send(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	tm.Send(tea.KeyPressMsg{Code: 'g', Text: "g"})
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -264,17 +260,17 @@ func TestApp_Maximize_ToggleOnPane1(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Press z on pane 1 — status bar shows "z restore".
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -293,26 +289,25 @@ func TestApp_Maximize_ToggleOff(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// z to maximize, z again to restore.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") &&
-			strings.Contains(s, "2 Row Browser") &&
-			strings.Contains(s, "3 SQL") &&
-			!strings.Contains(s, "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") &&
+			strings.Contains(screen, "2 Row Browser") &&
+			strings.Contains(screen, "3 SQL") &&
+			!strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -331,18 +326,18 @@ func TestApp_Maximize_Pane2(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Focus pane 2, then z — status bar should show "z restore".
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -361,19 +356,18 @@ func TestApp_Maximize_Pane3OpensQueryLog(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Focus pane 3, press z — query log opens; split "z restore" NOT shown.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "query log") && !strings.Contains(s, "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '3', Text: "3"})
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "query log") && !strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -392,26 +386,25 @@ func TestApp_Maximize_EscRestoresTables(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Maximize pane 1, then esc — split should restore.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") &&
-			strings.Contains(s, "2 Row Browser") &&
-			strings.Contains(s, "3 SQL") &&
-			!strings.Contains(s, "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") &&
+			strings.Contains(screen, "2 Row Browser") &&
+			strings.Contains(screen, "3 SQL") &&
+			!strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -430,23 +423,22 @@ func TestApp_Maximize_ResizeWhileMaximized(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Maximize pane 1, then resize — should stay maximized and fill new dimensions.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.WindowSizeMsg{Width: 200, Height: 50})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "z restore") && strings.Contains(s, "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.resize(200, 50)
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore") && strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -465,23 +457,22 @@ func TestApp_Maximize_PaneKeyWhileMaximized(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Maximize pane 1, then press 2 — switches to pane 2 while staying maximized.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "z restore") && strings.Contains(s, "2 Row Browser")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore") && strings.Contains(screen, "2 Row Browser")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -500,25 +491,24 @@ func TestApp_Maximize_SplitNotBrokenAfterRestore(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// z to maximize, z to restore — all three pane borders must be present.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") &&
-			strings.Contains(s, "2 Row Browser") &&
-			strings.Contains(s, "3 SQL")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") &&
+			strings.Contains(screen, "2 Row Browser") &&
+			strings.Contains(screen, "3 SQL")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -548,33 +538,32 @@ func TestApp_Maximize_EscRestoresRowBrowserNodrill(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the fixture table to appear.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "maximize_esc_rows")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "maximize_esc_rows")
+	}, 10*time.Second)
 
 	// Press Enter/Right until the row browser opens for our table.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "2 maximize_esc_rows")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 maximize_esc_rows")
+	}, 10*time.Second)
 
 	// Maximize pane 2, then esc — should restore split without drill collapse.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") &&
-			strings.Contains(s, "3 SQL") &&
-			!strings.Contains(s, "z restore")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") &&
+			strings.Contains(screen, "3 SQL") &&
+			!strings.Contains(screen, "z restore")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -595,18 +584,17 @@ func TestApp_QueryLog_LKeyFromPane1(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Pane 1 is focused by default. Press L — query log must render with content.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'L'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "History") && strings.Contains(s, "Running")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'L', Text: "L"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "History") && strings.Contains(screen, "Running")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -625,19 +613,18 @@ func TestApp_QueryLog_LKeyFromPane2(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Switch to pane 2, then press L.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'L'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "History") && strings.Contains(s, "Running")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
+	tm.Send(tea.KeyPressMsg{Code: 'L', Text: "L"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "History") && strings.Contains(screen, "Running")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -656,25 +643,23 @@ func TestApp_HelpOverlay_OpensAndCloses(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Press ? — help overlay must render with keybinding sections.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "Keybindings") && strings.Contains(s, "Navigation")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Keybindings") && strings.Contains(screen, "Navigation")
+	}, 5*time.Second)
 
 	// Press ? again — help overlay closes, split view returns.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "1 Tables") && !strings.Contains(s, "Keybindings")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") && !strings.Contains(screen, "Keybindings")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -693,17 +678,17 @@ func TestApp_GotoOverlay_OpensWithCtrlP(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Press ctrl+p — goto dialog must open.
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlP})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Goto")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Goto")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -722,25 +707,25 @@ func TestApp_ShiftTab_ReverseFocus(t *testing.T) {
 	defer func() { _ = client.Close() }()
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "1 Tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
 
 	// Switch to the row browser (pane 2) and wait for a render to confirm it.
 	// pane 2 not ready → status bar shows ShortHelp which includes "query filter" (not in TableListHelp).
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "query filter")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "query filter")
+	}, 5*time.Second)
 
 	// Shift+Tab should cycle focus backward: row browser → table list (pane 1).
 	// TableListHelp shows "i  table info" which does not appear in ShortHelp.
-	tm.Send(tea.KeyMsg{Type: tea.KeyShiftTab})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "table info")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "table info")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -772,28 +757,26 @@ func TestApp_CellViewer_OpensFromRowBrowser(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for fixture table to appear in the table list.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "cell_viewer_test")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "cell_viewer_test")
+	}, 10*time.Second)
 
 	// Open the row browser for our fixture table.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// Wait for both the row browser header and rows to have loaded (status line shows "page 1/").
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 cell_viewer_test") && strings.Contains(s, "page 1/")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 cell_viewer_test") && strings.Contains(screen, "page 1/")
+	}, 10*time.Second)
 
 	// Press 'v' to open the cell viewer. The footer should show save/copy/close hints.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "save") && strings.Contains(s, "copy") && strings.Contains(s, "close")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "save") && strings.Contains(screen, "copy") && strings.Contains(screen, "close")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -823,18 +806,18 @@ func TestApp_TableListFilter_ColumnSubMatch(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the fixture table to appear in the table list.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "filter_test_items")
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "filter_test_items")
+	}, 15*time.Second)
 
 	// Press / to open the filter input.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "filter tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "filter tables")
+	}, 5*time.Second)
 
 	// Wait for the schema cache to load: the hint "schema loading" in the filter footer
 	// disappears once the cache is ready. Since teatest accumulates output, we wait until
@@ -847,14 +830,14 @@ func TestApp_TableListFilter_ColumnSubMatch(t *testing.T) {
 
 	// Type a substring of the column name "unique_email_col".
 	for _, r := range "unique_email" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 
 	// Verify the filter accepted the input: "unique_email" appears in the filter bar.
 	// Sub-match correctness is covered by unit tests (TestTableListFilter_SubMatchVisible).
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "unique_email")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "unique_email")
+	}, 10*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -887,28 +870,27 @@ func TestApp_TableListFilter_BlocksGlobalKeys(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	tm := newAppTest(t, app, 120, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "filter_block_test")
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "filter_block_test")
+	}, 15*time.Second)
 
 	// Open the filter.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "filter tables")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "filter tables")
+	}, 5*time.Second)
 
 	// Press "i" — should be typed into the filter, NOT open the table-info overlay.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	tm.Send(tea.KeyPressMsg{Code: 'i', Text: "i"})
 
 	// After a brief delay, the filter bar must show "/i" (i.e. "i" was consumed by
 	// the filter input) and the Table Info overlay must not have opened.
 	time.Sleep(300 * time.Millisecond)
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "/i") && !strings.Contains(s, "Table Info")
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "/i") && !strings.Contains(screen, "Table Info")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -959,46 +941,46 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the fixture table.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "held_bar_tab_test")
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "held_bar_tab_test")
+	}, 15*time.Second)
 
 	// Open the filter, type a query, and commit it with Enter.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	time.Sleep(300 * time.Millisecond)
 	for _, r := range "held_bar_tab_test" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	time.Sleep(300 * time.Millisecond)
 
 	// The held-filter bar must be visible while focus is still on pane 1.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), `"held_bar_tab_test"`)
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, `"held_bar_tab_test"`)
+	}, 5*time.Second)
 
 	// Tab to pane 2 — filter persists (not cleared on focus switch).
 	// Press "1" to return to pane 1.
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
 	time.Sleep(200 * time.Millisecond)
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	tm.Send(tea.KeyPressMsg{Code: '1', Text: "1"})
 	time.Sleep(300 * time.Millisecond)
 
 	// Re-open filter. Because the filter persisted, the input is pre-filled with
 	// "held_bar_tab_test". Typing "X" appends to give "held_bar_tab_testX". If the
 	// filter had been cleared, typing "X" would give just "X". WaitFor the full
 	// string proves persistence — same trick the old ClearsFilter test used, reversed.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	time.Sleep(200 * time.Millisecond)
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'X'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: 'X', Text: "X"})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), `"held_bar_tab_testX"`)
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, `"held_bar_tab_testX"`)
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1085,24 +1067,23 @@ func TestApp_PageSize_PKeyOpensInput(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "pagesize_p_test")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "pagesize_p_test")
+	}, 10*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 pagesize_p_test") && strings.Contains(s, "page 1/")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 pagesize_p_test") && strings.Contains(screen, "page 1/")
+	}, 10*time.Second)
 
 	// Press N — page-size input bar must appear (PageSize key moved from P to N).
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Page size:")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'N', Text: "N"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Page size:")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1135,26 +1116,25 @@ func TestApp_LastPage_GKeyProducesExactTotal(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "lastpage_g_test")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "lastpage_g_test")
+	}, 10*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// Wait for inferred total first (HasMore=false, tilde present).
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 lastpage_g_test") && strings.Contains(s, "~7 rows")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 lastpage_g_test") && strings.Contains(screen, "~7 rows")
+	}, 10*time.Second)
 
 	// Press G — runs one-shot COUNT(*) and sets exact total (no tilde).
 	// The exact format is "  7 rows" (two spaces, no tilde) vs inferred "  ~7 rows".
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "  7 rows")
-	}, teatest.WithDuration(10*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "  7 rows")
+	}, 10*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1186,20 +1166,19 @@ func TestApp_RowBrowser_InferredTotalOnLastPage(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "inferred_total_test")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "inferred_total_test")
+	}, 10*time.Second)
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// With 3 rows and default PageSize=50, HasMore=false on first load → inferred total
 	// displayed as "~3 rows" in the status bar.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 inferred_total_test") && strings.Contains(s, "~")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 inferred_total_test") && strings.Contains(screen, "~")
+	}, 10*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1234,38 +1213,38 @@ func TestAC_B10_FilterPersistsAcrossFocusChanges(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "filter_b10c_test")
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "filter_b10c_test")
+	}, 15*time.Second)
 
 	// Apply filter "filter_b10c" and hold it.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	time.Sleep(300 * time.Millisecond)
 	for _, r := range "filter_b10c" {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	time.Sleep(200 * time.Millisecond)
 
 	// Switch away to row browser and immediately back.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
 	time.Sleep(200 * time.Millisecond)
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	tm.Send(tea.KeyPressMsg{Code: '1', Text: "1"})
 	time.Sleep(300 * time.Millisecond)
 
 	// Re-open the filter. If the filter persisted, the input is pre-filled with
 	// "filter_b10c" and typing "Z" appends to give "filter_b10cZ". If the filter
 	// was cleared, typing "Z" gives just "Z".
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	tm.Send(tea.KeyPressMsg{Code: '/', Text: "/"})
 	time.Sleep(200 * time.Millisecond)
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Z'}})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), `"filter_b10cZ"`)
-	}, teatest.WithDuration(5*time.Second))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, `"filter_b10cZ"`)
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1316,12 +1295,12 @@ func TestApp_ReverseFKDrill_SmokeTest(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the parent table to appear in the table list.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), parentTable)
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, parentTable)
+	}, 15*time.Second)
 
 	// Navigate to parentTable using Ctrl+P (goto overlay).
 	// We avoid the "/" filter because the filter also matches childTable via FK
@@ -1329,40 +1308,38 @@ func TestApp_ReverseFKDrill_SmokeTest(t *testing.T) {
 	// by table/column names only, so it uniquely identifies parentTable.
 	// Also, the goto model only shows results once the schema cache is loaded,
 	// which makes waiting for results an implicit cache-ready gate.
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlP})
+	tm.Send(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 
 	// Type parentTable name one rune at a time. The name must not contain k or j:
 	// those letters are intercepted as Up/Down navigation in the goto model.
 	for _, r := range parentTable {
-		tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		tm.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 
 	// Wait for the goto model to show parentTable — also confirms schema cache ready.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Goto") && strings.Contains(string(bts), parentTable)
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Goto") && strings.Contains(screen, parentTable)
+	}, 15*time.Second)
 
 	// Press Enter to select parentTable in the goto model.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Wait for row browser to open parentTable and load rows.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "2 "+parentTable) && strings.Contains(s, "page 1/")
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "2 "+parentTable) && strings.Contains(screen, "page 1/")
+	}, 15*time.Second)
 
 	// Press "<" — parentTable.id is referenced by childTable.parent_id (single
 	// referencing table), so the drill should happen immediately without a picker.
 	// The schema cache is already loaded (goto results appeared above), so the
 	// drill resolves the inbound FK immediately.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'<'}})
+	tm.Send(tea.KeyPressMsg{Code: '<', Text: "<"})
 
 	// After the reverse drill, the row browser loads childTable and shows "←"
 	// in the breadcrumb, confirming a reverse level was pushed.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "←") && strings.Contains(s, childTable)
-	}, teatest.WithDuration(15*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "←") && strings.Contains(screen, childTable)
+	}, 15*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
@@ -1402,52 +1379,49 @@ func TestApp_ColumnPicker_SmokeTest(t *testing.T) {
 	}
 
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
-	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(160, 40))
+	tm := newAppTest(t, app, 160, 40)
 
 	// Wait for the table to appear in the table list.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), tableName)
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, tableName)
+	}, 10*time.Second)
 
 	// Navigate to the table and open it.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Wait for the row browser to load the table (all 3 columns visible).
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "hide_me") && strings.Contains(s, "keep_me")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "hide_me") && strings.Contains(screen, "keep_me")
+	}, 10*time.Second)
 
 	// Press C to open the column picker.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'C'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		return strings.Contains(string(bts), "Space toggle")
-	}, teatest.WithDuration(5*time.Second))
+	tm.Send(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Space toggle")
+	}, 5*time.Second)
 
 	// Navigate down twice to reach "hide_me" (order: id, keep_me, hide_me).
-	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
-	tm.Send(tea.KeyMsg{Type: tea.KeyDown})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	// Space hides the focused column.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	tm.Send(tea.KeyPressMsg{Code: ' ', Text: " "})
 	// Enter confirms.
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Wait for the re-fetch to complete with the projected result. Do not scan
 	// for the absence of "hide_me" across the whole screen: the SQL pane keeps
 	// the earlier SELECT * in its history, so that check is racy.
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
-		return strings.Contains(s, "keep_me") && strings.Contains(s, "cols 2/3")
-	}, teatest.WithDuration(10*time.Second), teatest.WithCheckInterval(200*time.Millisecond))
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "keep_me") && strings.Contains(screen, "cols 2/3")
+	}, 10*time.Second)
 
 	// Open the SQL pane to verify the projected SELECT was issued.
-	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'L'}})
-	teatest.WaitFor(t, tm.Output(), func(bts []byte) bool {
-		s := string(bts)
+	tm.Send(tea.KeyPressMsg{Code: 'L', Text: "L"})
+	tm.waitFor(t, func(screen string) bool {
 		// The projected query names keep_me; the earlier SELECT * does not.
-		return strings.Contains(s, "SELECT") && strings.Contains(s, "keep_me")
-	}, teatest.WithDuration(5*time.Second))
+		return strings.Contains(screen, "SELECT") && strings.Contains(screen, "keep_me")
+	}, 5*time.Second)
 
 	_ = tm.Quit()
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))

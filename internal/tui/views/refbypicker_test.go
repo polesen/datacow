@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/schema"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -19,7 +20,7 @@ func makePickerEntries() []schema.InboundFK {
 }
 
 func sizedPicker(entries []schema.InboundFK, srcTable, srcCol, cellValue string) views.RefByPickerModel {
-	m := views.NewRefByPickerModel(entries, srcTable, srcCol, cellValue)
+	m := views.NewRefByPickerModel(testTheme(), entries, srcTable, srcCol, cellValue)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = m.Focus()
 	return m
@@ -27,7 +28,7 @@ func sizedPicker(entries []schema.InboundFK, srcTable, srcCol, cellValue string)
 
 func TestRefByPickerModel_RenderHeader(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "42")
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Referenced by") {
 		t.Errorf("view must contain 'Referenced by', got:\n%s", v)
 	}
@@ -41,7 +42,7 @@ func TestRefByPickerModel_RenderHeader(t *testing.T) {
 
 func TestRefByPickerModel_ListAlphabetical(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
-	v := m.View()
+	v := style.Plain(m.View())
 	// All three entries should appear.
 	if !strings.Contains(v, "invoices.customer_id") {
 		t.Errorf("view must list invoices.customer_id, got:\n%s", v)
@@ -69,8 +70,8 @@ func TestRefByPickerModel_FilterNarrowsList(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
 
 	// Type "inv" — should match only invoices.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("inv")})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "inv"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "invoices") {
 		t.Errorf("'inv' should match invoices, got:\n%s", v)
 	}
@@ -84,8 +85,8 @@ func TestRefByPickerModel_FilterNarrowsList(t *testing.T) {
 
 func TestRefByPickerModel_FilterCaseInsensitive(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("ORDERS")})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "ORDERS"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Errorf("filter must be case-insensitive, got:\n%s", v)
 	}
@@ -93,8 +94,8 @@ func TestRefByPickerModel_FilterCaseInsensitive(t *testing.T) {
 
 func TestRefByPickerModel_EmptyFilterShowsNoMatches(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("zzzzz")})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyExtended, Text: "zzzzz"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "No matches") {
 		t.Errorf("view must show 'No matches' when filter yields nothing, got:\n%s", v)
 	}
@@ -107,7 +108,7 @@ func TestRefByPickerModel_EnterSelectsItem(t *testing.T) {
 	if m.IsSelected() {
 		t.Fatal("must not be selected before Enter")
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.IsSelected() {
 		t.Fatal("IsSelected must be true after Enter")
 	}
@@ -122,7 +123,7 @@ func TestRefByPickerModel_EscCancels(t *testing.T) {
 	if m.IsCancelled() {
 		t.Fatal("must not be cancelled before Esc")
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m.IsCancelled() {
 		t.Fatal("IsCancelled must be true after Esc")
 	}
@@ -134,8 +135,8 @@ func TestRefByPickerModel_EscCancels(t *testing.T) {
 func TestRefByPickerModel_UpDownMoveCursor(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
 	// Default cursor is 0 (invoices). Move down to orders.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.IsSelected() {
 		t.Fatal("IsSelected must be true after Enter")
 	}
@@ -148,9 +149,9 @@ func TestRefByPickerModel_UpDownMoveCursor(t *testing.T) {
 func TestRefByPickerModel_KJNavigation(t *testing.T) {
 	m := sizedPicker(makePickerEntries(), "customers", "id", "1")
 	// Press j (down) then k (up) to verify we stay at cursor 0.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	sel := m.Selection()
 	if sel.FromTable != "invoices" {
 		t.Errorf("k navigation: selection = %q, want invoices", sel.FromTable)
@@ -159,7 +160,7 @@ func TestRefByPickerModel_KJNavigation(t *testing.T) {
 
 func TestRefByPickerModel_EmptyEntriesNoSelect(t *testing.T) {
 	m := sizedPicker(nil, "customers", "id", "1")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.IsSelected() {
 		t.Error("Enter on empty list must not select anything")
 	}
@@ -174,7 +175,7 @@ func TestRefByPickerModel_SortedAlpha(t *testing.T) {
 	}
 	m := sizedPicker(entries, "t", "id", "1")
 	// First item selected by default (index 0 = apple after sort).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.IsSelected() {
 		t.Fatal("IsSelected must be true")
 	}

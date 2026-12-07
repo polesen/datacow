@@ -30,13 +30,14 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/completions"
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -63,7 +64,7 @@ func newEditorFixture(sql string) views.SQLEditorModel {
 		},
 	}
 	c := completions.New(tables, db.DialectPostgres)
-	m := views.NewSQLEditorModel(ds, c, "/tmp/datacow_unused.yaml")
+	m := views.NewSQLEditorModel(testTheme(), ds, c, "/tmp/datacow_unused.yaml")
 	return m.SetSize(120, 30)
 }
 
@@ -72,7 +73,7 @@ func newEditorFixture(sql string) views.SQLEditorModel {
 func TestAC_ED01_FreshlyOpenedEditorViewContainsRequiredStrings(t *testing.T) {
 	const sql = "SELECT * FROM users WHERE active = true"
 	m := newEditorFixture(sql)
-	v := m.View()
+	v := style.Plain(m.View())
 
 	for _, want := range []string{
 		"Edit SQL",
@@ -95,7 +96,7 @@ func TestAC_ED01_FreshlyOpenedEditorViewContainsRequiredStrings(t *testing.T) {
 // error explaining the SQL is empty.
 func TestAC_ED02_EmptyConfirmShowsError(t *testing.T) {
 	m := newEditorFixture("")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 
 	if m.IsCancelled() {
 		t.Error("editor must not be cancelled by Ctrl+S on empty SQL")
@@ -103,7 +104,7 @@ func TestAC_ED02_EmptyConfirmShowsError(t *testing.T) {
 	if m.IsSaved() {
 		t.Error("editor must not be marked saved when Ctrl+S validates empty SQL")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "cannot be empty") {
 		t.Errorf("expected 'cannot be empty' error in view, got:\n%s", v)
 	}
@@ -115,12 +116,12 @@ func TestAC_ED02_EmptyConfirmShowsError(t *testing.T) {
 // ED03 — Tab opens the popup; at least one suggestion text is rendered.
 func TestAC_ED03_TabOpensPopup(t *testing.T) {
 	m := newEditorFixture("SELECT * FROM ord")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 
 	if !m.IsPopupOpen() {
 		t.Fatal("expected popup to be open after Tab")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Errorf("expected suggestion 'orders' in popup, got:\n%s", v)
 	}
@@ -130,12 +131,12 @@ func TestAC_ED03_TabOpensPopup(t *testing.T) {
 // editor content now contains the suggestion text.
 func TestAC_ED04_EnterInsertsSuggestionAndClosesPopup(t *testing.T) {
 	m := newEditorFixture("SELECT * FROM ord")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if !m.IsPopupOpen() {
 		t.Fatal("expected popup to be open after Tab")
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.IsPopupOpen() {
 		t.Error("popup must close after Enter")
 	}
@@ -147,19 +148,19 @@ func TestAC_ED04_EnterInsertsSuggestionAndClosesPopup(t *testing.T) {
 // ED05 — Esc with the popup open closes the popup but leaves the editor open.
 func TestAC_ED05_EscClosesPopupNotEditor(t *testing.T) {
 	m := newEditorFixture("SELECT * FROM ord")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if !m.IsPopupOpen() {
 		t.Fatal("expected popup to be open after Tab")
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.IsPopupOpen() {
 		t.Error("popup must close after Esc")
 	}
 	if m.IsCancelled() {
 		t.Error("editor must NOT be cancelled when Esc only closes the popup")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Edit SQL") {
 		t.Errorf("editor must remain visible after Esc closes the popup, got:\n%s", v)
 	}
@@ -168,7 +169,7 @@ func TestAC_ED05_EscClosesPopupNotEditor(t *testing.T) {
 // ED06 — Esc with the popup closed cancels the editor.
 func TestAC_ED06_EscClosedPopupCancelsEditor(t *testing.T) {
 	m := newEditorFixture("SELECT 1")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m.IsCancelled() {
 		t.Error("editor must be cancelled after Esc when popup is closed")
 	}
@@ -196,14 +197,14 @@ func TestAC_ED07_EditSQLKeyWiredAndInHelp(t *testing.T) {
 	// Row browser: 'E' on a KindDataset emits OpenSQLEditorMsg.
 	ds := dataset.Dataset{Name: "active_users", Kind: dataset.KindDataset, SQL: "SELECT 1"}
 	reg := views.NewColumnRegistry()
-	rb := views.NewRowBrowserModelWithColumns(k, nil, nil, ds, nil, nil, reg)
+	rb := views.NewRowBrowserModelWithColumns(testTheme(), k, nil, nil, ds, nil, nil, reg)
 	rb, _ = rb.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	result := makeResult(1, 1, 1,
 		[]db.Column{{Name: "n"}},
 		[]map[string]any{{"n": 1}},
 	)
 	rb, _ = rb.Update(views.RowsLoadedMsg(result))
-	_, rbCmd := rb.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+	_, rbCmd := rb.Update(tea.KeyPressMsg{Code: 'E', Text: "E"})
 	if rbCmd == nil {
 		t.Fatal("expected non-nil cmd from row browser 'E' on KindDataset")
 	}
@@ -213,9 +214,9 @@ func TestAC_ED07_EditSQLKeyWiredAndInHelp(t *testing.T) {
 	}
 
 	// Help overlay must include 'edit SQL'.
-	ho := views.NewHelpOverlayView(k)
+	ho := views.NewHelpOverlayView(testTheme(), k)
 	ho.SetSize(120, 40)
-	hov := ho.View()
+	hov := style.Plain(ho.View())
 	if !strings.Contains(hov, "edit SQL") {
 		t.Errorf("help overlay must contain 'edit SQL', got:\n%s", hov)
 	}
@@ -233,7 +234,7 @@ func TestAC_ED08_EInSchemaExplorerNeverOpens(t *testing.T) {
 	}
 	for _, ds := range cases {
 		tl := loadedTableListModel(t, nil, []dataset.Dataset{ds})
-		_, cmd := tl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+		_, cmd := tl.Update(tea.KeyPressMsg{Code: 'E', Text: "E"})
 		if cmd == nil {
 			continue // correct: no command emitted
 		}
@@ -263,20 +264,20 @@ func TestAC_ED10_AcceptKeepsTableQualifier(t *testing.T) {
 		},
 	}
 	c := completions.New(tables, db.DialectPostgres)
-	m := views.NewSQLEditorModel(ds, c, "/tmp/datacow_unused.yaml").SetSize(120, 30)
+	m := views.NewSQLEditorModel(testTheme(), ds, c, "/tmp/datacow_unused.yaml").SetSize(120, 30)
 
 	// Move cursor from end-of-text back to just after "u.em" (position 11).
 	const wantCursorAt = 11
 	for i := len(sql); i > wantCursorAt; i-- {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if !m.IsPopupOpen() {
 		t.Fatal("expected popup to be open after Tab on 'u.em'")
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := m.SQL()
 	const want = "SELECT u.email FROM users u"
 	if got != want {
@@ -288,11 +289,11 @@ func TestAC_ED10_AcceptKeepsTableQualifier(t *testing.T) {
 // (runes / Backspace) narrows the suggestion list against the new prefix.
 func TestAC_ED09_PopupArrowKeysAndNarrowing(t *testing.T) {
 	m := newEditorFixture("SELECT * FROM o")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if !m.IsPopupOpen() {
 		t.Fatal("expected popup to be open after Tab")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Fatalf("expected 'orders' suggestion in popup, got:\n%s", v)
 	}
@@ -301,28 +302,28 @@ func TestAC_ED09_PopupArrowKeysAndNarrowing(t *testing.T) {
 	// the next entry. With only "orders" matching "o" via tables, but multiple
 	// keyword suggestions also start with O (e.g. ORDER BY, OR, OUTER), Down
 	// must be a no-crash navigation.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if !m.IsPopupOpen() {
 		t.Error("Down must not close the popup")
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if !m.IsPopupOpen() {
 		t.Error("Up must not close the popup")
 	}
 
 	// Typing 'r' (prefix becomes "or") narrows the list. The popup stays open
 	// but with a smaller, refreshed list (orders still matches).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if !m.IsPopupOpen() {
 		t.Fatal("typing must keep the popup open while matches exist")
 	}
-	v2 := m.View()
+	v2 := style.Plain(m.View())
 	if !strings.Contains(v2, "orders") {
 		t.Errorf("expected 'orders' still in popup after narrowing, got:\n%s", v2)
 	}
 
 	// Typing 'z' (prefix becomes "orz" — no matches) closes the popup.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'z', Text: "z"})
 	if m.IsPopupOpen() {
 		t.Error("popup must close when typing produces no matches")
 	}

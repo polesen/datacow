@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/polesen/datacow/internal/core/config"
@@ -93,7 +93,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	app := tui.New(tuiCfg, client, connErr)
 	defer app.Close()
 
-	p := tea.NewProgram(app, tea.WithAltScreen())
+	p := tea.NewProgram(app)
 	_, err = p.Run()
 	return err
 }

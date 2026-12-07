@@ -1,204 +1,136 @@
 package style
 
-import "github.com/charmbracelet/lipgloss"
+import "charm.land/lipgloss/v2"
 
-var (
-	colorPrimary = lipgloss.AdaptiveColor{Dark: "#7DCFFF", Light: "#0066CC"}
-	colorMuted   = lipgloss.AdaptiveColor{Dark: "#565F89", Light: "#8C909E"}
-	colorText    = lipgloss.AdaptiveColor{Dark: "#C0CAF5", Light: "#1A1A2E"}
-	colorBg      = lipgloss.AdaptiveColor{Dark: "#1A1B26", Light: "#FAFAFA"}
-	colorBorder  = lipgloss.AdaptiveColor{Dark: "#3B4261", Light: "#D0D5E3"}
-	colorKey     = lipgloss.AdaptiveColor{Dark: "#BB9AF7", Light: "#6A5ACD"}
-	colorRefBy   = lipgloss.AdaptiveColor{Dark: "#9ECE6A", Light: "#3A6E00"}
-)
+// Theme holds every style the TUI renders with. Lip Gloss v2 dropped
+// AdaptiveColor: a style is now a plain value with no terminal behind it, so
+// the light/dark choice has to be made explicitly and carried to each view.
+//
+// Views hold a *Theme rather than a copy. The App owns the one instance and
+// re-applies it in place when the terminal reports its background colour, so
+// every view re-renders in the new palette without a broadcast message.
+type Theme struct {
+	HeaderTitle lipgloss.Style
+	HeaderMeta  lipgloss.Style
+	HeaderFill  lipgloss.Style
 
-// headerBase is the shared foundation for all three header segment styles.
-var headerBase = lipgloss.NewStyle().
-	Background(colorPrimary).
-	Padding(0, 1)
+	Content    lipgloss.Style
+	StatusBar  lipgloss.Style
+	StatusKey  lipgloss.Style
+	StatusDesc lipgloss.Style
+	Separator  lipgloss.Style
 
-// HeaderTitle is the app name portion of the header.
-var HeaderTitle = headerBase.Bold(true).Foreground(colorBg)
+	RowSelected          lipgloss.Style
+	RowNormal            lipgloss.Style
+	RowHighlight         lipgloss.Style
+	ColHeader            lipgloss.Style
+	ColHeaderActive      lipgloss.Style
+	FKColHeader          lipgloss.Style
+	FKColHeaderActive    lipgloss.Style
+	RefByColHeader       lipgloss.Style
+	RefByColHeaderActive lipgloss.Style
+	NullValue            lipgloss.Style
+	CursorCell           lipgloss.Style
+	FKCell               lipgloss.Style
+	DrillSep             lipgloss.Style
 
-// HeaderMeta is the connection info portion of the header.
-var HeaderMeta = headerBase.Foreground(colorBg)
+	PanelActive          lipgloss.Style
+	PanelInactive        lipgloss.Style
+	PanelTitleActive     lipgloss.Style
+	PanelTitleInactive   lipgloss.Style
+	BorderStrokeActive   lipgloss.Style
+	BorderStrokeInactive lipgloss.Style
 
-// HeaderFill is the background fill between the title and meta segments.
-var HeaderFill = lipgloss.NewStyle().Background(colorPrimary)
+	Error            lipgloss.Style
+	Muted            lipgloss.Style
+	QueryLabel       lipgloss.Style
+	Progress         lipgloss.Style
+	StatusConnected  lipgloss.Style
+	GotoMatch        lipgloss.Style
+	SearchHighlight  lipgloss.Style
+	PerspectiveBadge lipgloss.Style
 
-// Content is the main area that panels live inside.
-var Content = lipgloss.NewStyle().
-	Foreground(colorText)
+	FilterPill         lipgloss.Style
+	FilterPillSelected lipgloss.Style
+	FilterBar          lipgloss.Style
+	FilterBarHeld      lipgloss.Style
+	FilterBarFlash     lipgloss.Style
+	ExportBar          lipgloss.Style
+}
 
-// StatusBar is the bottom help bar.
-var StatusBar = lipgloss.NewStyle().
-	Foreground(colorMuted).
-	Background(colorBorder).
-	Padding(0, 1)
+// New builds a theme for the given terminal background.
+func New(isDark bool) *Theme {
+	t := &Theme{}
+	t.Apply(isDark)
+	return t
+}
 
-// StatusKey highlights a keybinding label.
-var StatusKey = lipgloss.NewStyle().
-	Foreground(colorKey).
-	Bold(true)
+// Apply re-themes in place. Callers that hold the pointer see the new palette
+// on their next render.
+func (t *Theme) Apply(isDark bool) {
+	ld := lipgloss.LightDark(isDark)
 
-// StatusDesc is the description text next to a key.
-var StatusDesc = lipgloss.NewStyle().
-	Foreground(colorMuted)
+	primary := ld(lipgloss.Color("#0066CC"), lipgloss.Color("#7DCFFF"))
+	muted := ld(lipgloss.Color("#8C909E"), lipgloss.Color("#565F89"))
+	text := ld(lipgloss.Color("#1A1A2E"), lipgloss.Color("#C0CAF5"))
+	bg := ld(lipgloss.Color("#FAFAFA"), lipgloss.Color("#1A1B26"))
+	border := ld(lipgloss.Color("#D0D5E3"), lipgloss.Color("#3B4261"))
+	key := ld(lipgloss.Color("#6A5ACD"), lipgloss.Color("#BB9AF7"))
+	refBy := ld(lipgloss.Color("#3A6E00"), lipgloss.Color("#9ECE6A"))
 
-// Separator is a thin divider between header / content / status.
-var Separator = lipgloss.NewStyle().
-	Foreground(colorBorder)
+	headerBase := lipgloss.NewStyle().Background(primary).Padding(0, 1)
 
-// RowSelected is the highlighted row in a list.
-var RowSelected = lipgloss.NewStyle().
-	Background(colorPrimary).
-	Foreground(colorBg).
-	Bold(true)
+	t.HeaderTitle = headerBase.Bold(true).Foreground(bg)
+	t.HeaderMeta = headerBase.Foreground(bg)
+	t.HeaderFill = lipgloss.NewStyle().Background(primary)
 
-// RowNormal is an unselected list row.
-var RowNormal = lipgloss.NewStyle().
-	Foreground(colorText)
+	t.Content = lipgloss.NewStyle().Foreground(text)
+	t.StatusBar = lipgloss.NewStyle().Foreground(muted).Background(border).Padding(0, 1)
+	t.StatusKey = lipgloss.NewStyle().Foreground(key).Bold(true)
+	t.StatusDesc = lipgloss.NewStyle().Foreground(muted)
+	t.Separator = lipgloss.NewStyle().Foreground(border)
 
-// ColHeader styles column name cells in the row browser header.
-var ColHeader = lipgloss.NewStyle().
-	Foreground(colorPrimary).
-	Bold(true)
+	t.RowSelected = lipgloss.NewStyle().Background(primary).Foreground(bg).Bold(true)
+	t.RowNormal = lipgloss.NewStyle().Foreground(text)
+	t.RowHighlight = lipgloss.NewStyle().Background(border).Foreground(text)
+	t.ColHeader = lipgloss.NewStyle().Foreground(primary).Bold(true)
+	t.ColHeaderActive = lipgloss.NewStyle().Foreground(primary).Bold(true).Underline(true)
+	t.FKColHeader = lipgloss.NewStyle().Foreground(key).Bold(true)
+	t.FKColHeaderActive = lipgloss.NewStyle().Foreground(key).Bold(true).Underline(true)
+	t.RefByColHeader = lipgloss.NewStyle().Foreground(refBy).Bold(true)
+	t.RefByColHeaderActive = lipgloss.NewStyle().Foreground(refBy).Bold(true).Underline(true)
+	t.NullValue = lipgloss.NewStyle().Foreground(muted).Italic(true)
+	t.CursorCell = lipgloss.NewStyle().Background(primary).Foreground(bg).Bold(true)
+	t.FKCell = lipgloss.NewStyle().Background(key).Foreground(bg).Bold(true)
+	t.DrillSep = lipgloss.NewStyle().Foreground(primary).Bold(true)
 
-// ColHeaderActive styles the first visible column (the sort target) to make it visually distinct.
-var ColHeaderActive = lipgloss.NewStyle().
-	Foreground(colorPrimary).
-	Bold(true).
-	Underline(true)
+	t.PanelActive = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(primary)
+	t.PanelInactive = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border)
+	t.PanelTitleActive = lipgloss.NewStyle().Foreground(primary).Bold(true)
+	t.PanelTitleInactive = lipgloss.NewStyle().Foreground(muted)
+	t.BorderStrokeActive = lipgloss.NewStyle().Foreground(primary)
+	t.BorderStrokeInactive = lipgloss.NewStyle().Foreground(border)
 
-// NullValue styles NULL cell values.
-var NullValue = lipgloss.NewStyle().
-	Foreground(colorMuted).
-	Italic(true)
+	t.Error = lipgloss.NewStyle().Foreground(lipgloss.Color("#F7768E"))
+	t.Muted = lipgloss.NewStyle().Foreground(muted)
+	t.QueryLabel = lipgloss.NewStyle().Foreground(muted).Italic(true)
+	t.Progress = lipgloss.NewStyle().Foreground(primary)
+	t.StatusConnected = lipgloss.NewStyle().Foreground(primary)
+	t.GotoMatch = lipgloss.NewStyle().Foreground(key).Bold(true)
+	t.SearchHighlight = lipgloss.NewStyle().Foreground(key).Bold(true)
+	t.PerspectiveBadge = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#007A6E"), lipgloss.Color("#73DACA"))).Italic(true)
 
-// Error styles inline error messages.
-var Error = lipgloss.NewStyle().Foreground(lipgloss.Color("#F7768E"))
-
-var FilterPill = lipgloss.NewStyle().
-	Foreground(colorBg).
-	Background(colorKey).
-	Padding(0, 1)
-
-var FilterPillSelected = lipgloss.NewStyle().
-	Foreground(colorBg).
-	Background(colorPrimary).
-	Bold(true).
-	Padding(0, 1)
-
-var FilterBar = lipgloss.NewStyle().
-	Foreground(colorText).
-	Background(colorBorder).
-	Padding(0, 1)
-
-var ExportBar = lipgloss.NewStyle().
-	Foreground(colorText).
-	Background(colorBorder).
-	Padding(0, 1)
-
-var Progress = lipgloss.NewStyle().Foreground(colorPrimary)
-
-// FKColHeader styles FK column name cells - different color to show they are navigable.
-var FKColHeader = lipgloss.NewStyle().
-	Foreground(colorKey).
-	Bold(true)
-
-// FKColHeaderActive styles the active (cursor) FK column header.
-var FKColHeaderActive = lipgloss.NewStyle().
-	Foreground(colorKey).
-	Bold(true).
-	Underline(true)
-
-// RefByColHeader styles column headers for columns referenced by at least one inbound FK.
-var RefByColHeader = lipgloss.NewStyle().
-	Foreground(colorRefBy).
-	Bold(true)
-
-// RefByColHeaderActive styles the active (cursor) referenced-by column header.
-var RefByColHeaderActive = lipgloss.NewStyle().
-	Foreground(colorRefBy).
-	Bold(true).
-	Underline(true)
-
-// RowHighlight is a subtle background applied to all non-cursor cells in the selected row.
-var RowHighlight = lipgloss.NewStyle().
-	Background(colorBorder).
-	Foreground(colorText)
-
-// CursorCell is the exact cursor position (selected row + selected column).
-var CursorCell = lipgloss.NewStyle().
-	Background(colorPrimary).
-	Foreground(colorBg).
-	Bold(true)
-
-// FKCell styles the FK cursor cell (cursor row + FK column) — drillable.
-var FKCell = lipgloss.NewStyle().
-	Background(colorKey).
-	Foreground(colorBg).
-	Bold(true)
-
-// DrillSep styles the separator line between drill-down levels.
-var DrillSep = lipgloss.NewStyle().
-	Foreground(colorPrimary).
-	Bold(true)
-
-// PanelActive is the border style for the focused pane.
-var PanelActive = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(colorPrimary)
-
-// PanelInactive is the border style for unfocused panes.
-var PanelInactive = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(colorBorder)
-
-// PanelTitleActive styles the title embedded in the border of a focused pane.
-var PanelTitleActive = lipgloss.NewStyle().
-	Foreground(colorPrimary).
-	Bold(true)
-
-// PanelTitleInactive styles the title embedded in the border of an unfocused pane.
-var PanelTitleInactive = lipgloss.NewStyle().
-	Foreground(colorMuted)
-
-// BorderStrokeActive colors border characters for active panels.
-var BorderStrokeActive = lipgloss.NewStyle().Foreground(colorPrimary)
-
-// BorderStrokeInactive colors border characters for inactive panels.
-var BorderStrokeInactive = lipgloss.NewStyle().Foreground(colorBorder)
-
-// Muted renders dimmed helper text.
-var Muted = lipgloss.NewStyle().Foreground(colorMuted)
-
-// QueryLabel is the dim suffix shown next to custom SQL datasets in the table list.
-var QueryLabel = lipgloss.NewStyle().Foreground(colorMuted).Italic(true)
-
-// StatusConnected styles the "connected" indicator in the datasource list.
-var StatusConnected = lipgloss.NewStyle().Foreground(colorPrimary)
-
-// GotoMatch styles characters in the goto dialog that matched the search query.
-var GotoMatch = lipgloss.NewStyle().Foreground(colorKey).Bold(true)
-
-// SearchHighlight styles matching substrings in the table list inline filter.
-var SearchHighlight = lipgloss.NewStyle().Foreground(colorKey).Bold(true)
-
-// FilterBarHeld styles the read-only held-filter footer in the tables pane.
-var FilterBarHeld = lipgloss.NewStyle().
-	Foreground(lipgloss.AdaptiveColor{Dark: "#1A1B26", Light: "#1A1B26"}).
-	Background(lipgloss.AdaptiveColor{Dark: "#E0AF68", Light: "#B8670A"}).
-	Padding(0, 1)
-
-// FilterBarFlash styles the held-filter footer during its 400ms attention flash.
-var FilterBarFlash = lipgloss.NewStyle().
-	Foreground(lipgloss.AdaptiveColor{Dark: "#1A1B26", Light: "#1A1B26"}).
-	Background(lipgloss.AdaptiveColor{Dark: "#FF9E64", Light: "#FF9E64"}).
-	Bold(true).
-	Padding(0, 1)
-
-// PerspectiveBadge styles the [P] badge in the table list.
-var PerspectiveBadge = lipgloss.NewStyle().
-	Foreground(lipgloss.AdaptiveColor{Dark: "#73DACA", Light: "#007A6E"}).
-	Italic(true)
+	t.FilterPill = lipgloss.NewStyle().Foreground(bg).Background(key).Padding(0, 1)
+	t.FilterPillSelected = lipgloss.NewStyle().Foreground(bg).Background(primary).Bold(true).Padding(0, 1)
+	t.FilterBar = lipgloss.NewStyle().Foreground(text).Background(border).Padding(0, 1)
+	t.FilterBarHeld = lipgloss.NewStyle().
+		Foreground(lipgloss.Color("#1A1B26")).
+		Background(ld(lipgloss.Color("#B8670A"), lipgloss.Color("#E0AF68"))).
+		Padding(0, 1)
+	t.FilterBarFlash = lipgloss.NewStyle().
+		Foreground(lipgloss.Color("#1A1B26")).
+		Background(lipgloss.Color("#FF9E64")).
+		Bold(true).
+		Padding(0, 1)
+	t.ExportBar = lipgloss.NewStyle().Foreground(text).Background(border).Padding(0, 1)
+}

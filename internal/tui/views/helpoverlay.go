@@ -3,8 +3,8 @@ package views
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/lipgloss/v2"
 
 	tkeys "github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -12,14 +12,15 @@ import (
 
 // HelpOverlayView renders the full-screen keybinding reference overlay.
 type HelpOverlayView struct {
-	keys        tkeys.Map
-	width       int
-	height      int
+	theme  *style.Theme
+	keys   tkeys.Map
+	width  int
+	height int
 }
 
 // NewHelpOverlayView constructs a HelpOverlayView with the given key map.
-func NewHelpOverlayView(k tkeys.Map) HelpOverlayView {
-	return HelpOverlayView{keys: k}
+func NewHelpOverlayView(t *style.Theme, k tkeys.Map) HelpOverlayView {
+	return HelpOverlayView{theme: t, keys: k}
 }
 
 // SetSize updates the view dimensions.
@@ -101,25 +102,25 @@ func (v *HelpOverlayView) View() string {
 
 	var sb strings.Builder
 	sb.WriteString("\n ")
-	sb.WriteString(style.ColHeader.Render("Keybindings"))
+	sb.WriteString(v.theme.ColHeader.Render("Keybindings"))
 	sb.WriteString("\n\n")
 
 	for _, g := range groups {
 		sb.WriteString(" ")
-		sb.WriteString(style.ColHeader.Render(g.title))
+		sb.WriteString(v.theme.ColHeader.Render(g.title))
 		sb.WriteString("\n")
 
 		for i := 0; i < len(g.bindings); i += 2 {
-			sb.WriteString(renderHelpBinding(g.bindings[i], colW))
+			sb.WriteString(renderHelpBinding(v.theme, g.bindings[i], colW))
 			if i+1 < len(g.bindings) {
-				sb.WriteString(renderHelpBinding(g.bindings[i+1], colW))
+				sb.WriteString(renderHelpBinding(v.theme, g.bindings[i+1], colW))
 			}
 			sb.WriteString("\n")
 		}
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString(style.Muted.Render("  ? or esc   close"))
+	sb.WriteString(v.theme.Muted.Render("  ? or esc   close"))
 
 	return lipgloss.NewStyle().
 		Width(v.width).
@@ -128,9 +129,9 @@ func (v *HelpOverlayView) View() string {
 }
 
 // renderHelpBinding renders a single binding padded to colW terminal columns.
-func renderHelpBinding(b key.Binding, colW int) string {
+func renderHelpBinding(t *style.Theme, b key.Binding, colW int) string {
 	h := b.Help()
-	entry := "   " + style.StatusKey.Render(h.Key) + "  " + style.StatusDesc.Render(h.Desc)
+	entry := "   " + t.StatusKey.Render(h.Key) + "  " + t.StatusDesc.Render(h.Desc)
 	w := lipgloss.Width(entry)
 	if w < colW {
 		entry += strings.Repeat(" ", colW-w)

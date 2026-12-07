@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -15,6 +15,7 @@ import (
 
 // QueryLogView renders the full-screen query log panel.
 type QueryLogView struct {
+	theme      *style.Theme
 	queryLog   *db.QueryLog
 	cursor     int
 	width      int
@@ -24,8 +25,9 @@ type QueryLogView struct {
 }
 
 // NewQueryLogView returns a QueryLogView backed by the given log.
-func NewQueryLogView(ql *db.QueryLog) QueryLogView {
+func NewQueryLogView(t *style.Theme, ql *db.QueryLog) QueryLogView {
 	return QueryLogView{
+		theme:    t,
 		queryLog: ql,
 		spinChar: "⠸",
 	}
@@ -34,7 +36,7 @@ func NewQueryLogView(ql *db.QueryLog) QueryLogView {
 // Update handles keyboard navigation within the query log.
 func (v QueryLogView) Update(msg tea.Msg) (QueryLogView, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		_, history := v.queryLog.Snapshot()
 		filtered := filterHistory(history, v.showSystem)
 		switch {
@@ -81,7 +83,7 @@ func (v QueryLogView) View() string {
 	usedLines := 0
 
 	// --- Running section ---
-	sb.WriteString(style.ColHeader.Render(fmt.Sprintf("Running (%d)", len(running))))
+	sb.WriteString(v.theme.ColHeader.Render(fmt.Sprintf("Running (%d)", len(running))))
 	sb.WriteString("\n")
 	usedLines++
 	if len(running) == 0 {
@@ -90,7 +92,7 @@ func (v QueryLogView) View() string {
 	} else {
 		for _, e := range running {
 			elapsed := formatDuration(e.Duration)
-			kind := kindBadge(e.Kind)
+			kind := kindBadge(v.theme, e.Kind)
 			line := fmt.Sprintf("  %s %-30s %s   %s",
 				v.spinChar,
 				truncate(e.Label, 30),
@@ -112,7 +114,7 @@ func (v QueryLogView) View() string {
 	} else {
 		filterLabel = "  [user only — s: show all]"
 	}
-	sb.WriteString(style.ColHeader.Render("History  (newest first)" + filterLabel))
+	sb.WriteString(v.theme.ColHeader.Render("History  (newest first)" + filterLabel))
 	sb.WriteString("\n")
 	usedLines++
 
@@ -153,7 +155,7 @@ func (v QueryLogView) View() string {
 		for i := scrollOffset; i < end; i++ {
 			e := history[i]
 			ts := e.StartedAt.Format("15:04:05")
-			kind := kindBadge(e.Kind)
+			kind := kindBadge(v.theme, e.Kind)
 
 			var durField, rowField string
 			if e.Error != nil {
@@ -172,11 +174,11 @@ func (v QueryLogView) View() string {
 				kind,
 			)
 			if i == v.cursor {
-				line = style.RowSelected.Render(line)
+				line = v.theme.RowSelected.Render(line)
 			} else if e.Error != nil {
-				line = style.Error.Render(line)
+				line = v.theme.Error.Render(line)
 			} else {
-				line = style.RowNormal.Render(line)
+				line = v.theme.RowNormal.Render(line)
 			}
 			sb.WriteString(line + "\n")
 		}
@@ -191,25 +193,25 @@ func (v QueryLogView) View() string {
 			selected.StartedAt.Format("15:04:05"),
 			formatDuration(selected.Duration),
 		)
-		sb.WriteString(style.StatusDesc.Render(atLine))
+		sb.WriteString(v.theme.StatusDesc.Render(atLine))
 		sb.WriteString("\n")
 
 		if selected.Error != nil {
-			sb.WriteString(style.StatusKey.Render("Error: "))
+			sb.WriteString(v.theme.StatusKey.Render("Error: "))
 			maxW := v.width - 7
 			if maxW < 20 {
 				maxW = 20
 			}
-			sb.WriteString(style.Error.Render(truncate(selected.Error.Error(), maxW)))
+			sb.WriteString(v.theme.Error.Render(truncate(selected.Error.Error(), maxW)))
 			sb.WriteString("\n")
 		}
 		if selected.SQL != "" {
-			sb.WriteString(style.StatusKey.Render("SQL: "))
+			sb.WriteString(v.theme.StatusKey.Render("SQL: "))
 			maxW := v.width - 5
 			if maxW < 20 {
 				maxW = 20
 			}
-			sb.WriteString(style.StatusDesc.Render(truncate(selected.SQL, maxW)))
+			sb.WriteString(v.theme.StatusDesc.Render(truncate(selected.SQL, maxW)))
 			sb.WriteString("\n")
 		}
 	}
@@ -268,12 +270,12 @@ func formatInt(n int64) string {
 	return result
 }
 
-func kindBadge(k db.QueryKind) string {
+func kindBadge(t *style.Theme, k db.QueryKind) string {
 	switch k {
 	case db.QueryKindSystem:
-		return style.StatusDesc.Render("system")
+		return t.StatusDesc.Render("system")
 	default:
-		return style.StatusKey.Render("user")
+		return t.StatusKey.Render("user")
 	}
 }
 

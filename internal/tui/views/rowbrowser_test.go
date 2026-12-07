@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // makeResult builds a QueryResult for tests. HasMore is derived from page < totalPages.
@@ -25,9 +26,8 @@ func makeResult(page, totalPages int, _ int64, cols []db.Column, rows []map[stri
 	}
 }
 
-
 func newModel(ds dataset.Dataset) views.RowBrowserModel {
-	return views.NewRowBrowserModel(keys.Default(), nil, nil, ds, nil, nil)
+	return views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, nil, nil)
 }
 
 func TestRowBrowserModel_StartsLoading(t *testing.T) {
@@ -100,7 +100,7 @@ func TestRowBrowserModel_NextPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press ]
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ']', Text: "]"})
 	if !m.IsLoading() {
 		t.Error("expected loading state after next page key")
 	}
@@ -127,7 +127,7 @@ func TestRowBrowserModel_PrevPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press [
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '[', Text: "["})
 	if !m.IsLoading() {
 		t.Error("expected loading state after prev page key")
 	}
@@ -142,7 +142,7 @@ func TestRowBrowserModel_NextPageAtLastPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press ] on last page — should not trigger loading
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ']', Text: "]"})
 	if m.IsLoading() {
 		t.Error("should not load when already on last page (HasMore=false)")
 	}
@@ -156,7 +156,7 @@ func TestRowBrowserModel_PrevPageAtFirstPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press [ on first page — should not trigger loading
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '[', Text: "["})
 	if m.IsLoading() {
 		t.Error("should not load when already on first page")
 	}
@@ -173,18 +173,18 @@ func TestRowBrowserModel_HorizontalScroll(t *testing.T) {
 		m := newModel(ds)
 		m, _ = m.Update(views.RowsLoadedMsg(result))
 
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 		if m.ColCursor() != 1 || m.ColOffset() != 1 {
 			t.Errorf("after right: cursor=%d offset=%d, want cursor=1 offset=1", m.ColCursor(), m.ColOffset())
 		}
 
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 		if m.ColCursor() != 0 || m.ColOffset() != 0 {
 			t.Errorf("after left: cursor=%d offset=%d, want cursor=0 offset=0", m.ColCursor(), m.ColOffset())
 		}
 
 		// Cannot go left past 0.
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 		if m.ColCursor() != 0 || m.ColOffset() != 0 {
 			t.Errorf("past left boundary: cursor=%d offset=%d, want cursor=0 offset=0", m.ColCursor(), m.ColOffset())
 		}
@@ -196,17 +196,17 @@ func TestRowBrowserModel_HorizontalScroll(t *testing.T) {
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
 		m, _ = m.Update(views.RowsLoadedMsg(result))
 
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 		if m.ColCursor() != 1 || m.ColOffset() != 0 {
 			t.Errorf("right in wide: cursor=%d offset=%d, want cursor=1 offset=0", m.ColCursor(), m.ColOffset())
 		}
 
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 		if m.ColCursor() != 2 || m.ColOffset() != 0 {
 			t.Errorf("right again in wide: cursor=%d offset=%d, want cursor=2 offset=0", m.ColCursor(), m.ColOffset())
 		}
 
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 		if m.ColCursor() != 1 || m.ColOffset() != 0 {
 			t.Errorf("left in wide: cursor=%d offset=%d, want cursor=1 offset=0", m.ColCursor(), m.ColOffset())
 		}
@@ -295,7 +295,7 @@ func TestRowBrowserModel_StatusLine_FindingLastPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press G — sets "Finding last page..." status.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
 	sl := m.StatusLine()
 	if !strings.Contains(sl, "Finding last page") {
 		t.Errorf("StatusLine %q should show 'Finding last page...' after G", sl)
@@ -316,7 +316,7 @@ func TestRowBrowserModel_View(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if v == "" {
 		t.Error("expected non-empty view")
 	}
@@ -344,7 +344,7 @@ func TestRowBrowserModel_PageSizeInput_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
 	if !m.IsPageSizeInputOpen() {
 		t.Error("expected page size input open after 'P'")
 	}
@@ -356,8 +356,8 @@ func TestRowBrowserModel_PageSizeInput_EscCloses(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.IsPageSizeInputOpen() {
 		t.Error("expected page size input closed after Esc")
 	}
@@ -366,18 +366,18 @@ func TestRowBrowserModel_PageSizeInput_EscCloses(t *testing.T) {
 func TestRowBrowserModel_PageSizeInput_ValidValue_TriggersLoad(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	reg := views.NewPageSizeRegistry(50)
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, reg, nil)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, reg, nil)
 	result := makeResult(1, 3, 0, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
 	// Clear pre-filled value ("50") then type new value.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	for _, r := range "25" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.IsPageSizeInputOpen() {
 		t.Error("page size input should be closed after valid Enter")
@@ -393,7 +393,7 @@ func TestRowBrowserModel_PageSizeInput_PreservesPosition(t *testing.T) {
 	// Shrink to 25: new page = 110/25+1 = 5, cursor in page = 110%25 = 10.
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	reg := views.NewPageSizeRegistry(50)
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, reg, nil)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, reg, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 
 	// Page 3 with 50 rows, HasMore=true.
@@ -406,20 +406,20 @@ func TestRowBrowserModel_PageSizeInput_PreservesPosition(t *testing.T) {
 
 	// Move cursor to row 10.
 	for range 10 {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if m.RowCursor() != 10 {
 		t.Fatalf("pre-condition: cursor should be at row 10, got %d", m.RowCursor())
 	}
 
 	// Open page-size input, clear "50", type "25", Enter.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	for _, r := range "25" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Simulate the new load arriving on page 5 (with 25 rows).
 	newRows := make([]map[string]any, 25)
@@ -450,17 +450,17 @@ func TestRowBrowserModel_PageSizeInput_InvalidValue_ShowsError(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
 	// Clear the pre-filled value ("50") and type "0" (invalid).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'0'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '0', Text: "0"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if !m.IsPageSizeInputOpen() {
 		t.Error("page size input should remain open after invalid value")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "must be between") {
 		t.Errorf("view should show error message, got: %q", v)
 	}
@@ -469,14 +469,14 @@ func TestRowBrowserModel_PageSizeInput_InvalidValue_ShowsError(t *testing.T) {
 func TestRowBrowserModel_PageSizeInput_NonDigitDropped(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	reg := views.NewPageSizeRegistry(50)
-	m := views.NewRowBrowserModel(keys.Default(), nil, nil, ds, reg, nil)
+	m := views.NewRowBrowserModel(testTheme(), keys.Default(), nil, nil, ds, reg, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
 	// Type 'a' — should be silently dropped.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if !m.IsPageSizeInputOpen() {
 		t.Error("page size input must remain open after non-digit")
 	}
@@ -489,8 +489,8 @@ func TestRowBrowserModel_PageSizeInput_ViewRendered(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Page size:") {
 		t.Errorf("view should show 'Page size:' bar when P pressed, got:\n%s", v)
 	}
@@ -506,7 +506,7 @@ func TestRowBrowserModel_FirstPage_g(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press g — should load page 1.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
 	if !m.IsLoading() {
 		t.Error("expected loading after 'g' (first page)")
 	}
@@ -519,7 +519,7 @@ func TestRowBrowserModel_FirstPage_Home(t *testing.T) {
 	result := makeResult(3, 5, 0, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyHome})
 	if !m.IsLoading() {
 		t.Error("expected loading after Home key (first page)")
 	}
@@ -532,7 +532,7 @@ func TestRowBrowserModel_LastPage_G_SetsStatus(t *testing.T) {
 	result := makeResult(1, 5, 0, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
 	sl := m.StatusLine()
 	if !strings.Contains(sl, "Finding last page") {
 		t.Errorf("after G, status should show 'Finding last page...', got: %q", sl)
@@ -547,7 +547,7 @@ func TestRowBrowserModel_FilterModal_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if !m.IsFilterModalOpen() {
 		t.Error("expected filter modal open after 'q'")
 	}
@@ -559,8 +559,8 @@ func TestRowBrowserModel_FilterModal_Cancel(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.IsFilterModalOpen() {
 		t.Error("expected filter modal closed after esc")
 	}
@@ -572,9 +572,9 @@ func TestRowBrowserModel_FilterModal_Apply(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	// Apply with Ctrl+J closes modal
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	if m.IsFilterModalOpen() {
 		t.Error("expected filter modal closed after Ctrl+J")
 	}
@@ -588,7 +588,7 @@ func TestRowBrowserModel_LocalSearch_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	if !m.IsLocalSearchInputActive() {
 		t.Error("expected local search input active after '/'")
 	}
@@ -600,8 +600,8 @@ func TestRowBrowserModel_LocalSearch_CloseWithEsc(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.IsLocalSearchInputActive() {
 		t.Error("expected local search input closed after esc")
 	}
@@ -622,13 +622,13 @@ func TestRowBrowserModel_LocalSearch_FilteredView(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Open search and type "alice"
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "alice" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// Matching rows visible
 	if !strings.Contains(v, "Alice") {
 		t.Error("filtered view should show Alice")
@@ -642,8 +642,8 @@ func TestRowBrowserModel_LocalSearch_FilteredView(t *testing.T) {
 	}
 
 	// arrow keys navigate matches — no crash and input stays closed
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 
 	if m.IsLocalSearchInputActive() {
 		t.Error("search input should be closed after Enter")
@@ -660,11 +660,11 @@ func TestRowBrowserModel_LocalSearch_FlashOnCommit(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "alice" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if cmd == nil {
 		t.Fatal("Enter with active query must return a tick cmd for the flash")
@@ -687,11 +687,11 @@ func TestRowBrowserModel_LocalSearch_OnFocusGained_Flashes(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Open, type, commit (hold the search).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "foo" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// Expire the commit flash so state is calm.
 	m, _ = m.Update(views.LocalSearchFlashExpiredMsgForTest())
 
@@ -723,16 +723,16 @@ func TestRowBrowserModel_LocalSearch_HeldBarVisible(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "alice" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.IsLocalSearchInputActive() {
 		t.Fatal("expected search input closed after Enter")
 	}
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, `"alice"`) {
 		t.Errorf("held search bar must show quoted query, got:\n%s", v)
 	}
@@ -759,27 +759,27 @@ func TestRowBrowserModel_LocalSearch_ArrowNavigation(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// commit a search that matches two rows
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "alice" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// initial cursor is at match 0 — Alice is selected, Alice2 also visible
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "Alice") {
 		t.Error("first match (Alice) must be visible initially")
 	}
 
 	// Down should advance to match 1
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	v = m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	v = style.Plain(m.View())
 	if !strings.Contains(v, "Alice2") {
 		t.Error("second match (Alice2) must be visible after Down")
 	}
 
 	// Up should go back to match 0 — no crash
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.IsLocalSearchInputActive() {
 		t.Error("search input must stay closed during arrow navigation")
 	}
@@ -792,11 +792,11 @@ func TestRowBrowserModel_StatusLine_LocalSearchHeld(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	for _, r := range "alice" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	sl := m.StatusLine()
 	if strings.Contains(sl, "search:") {
@@ -816,7 +816,7 @@ func TestRowBrowserModel_QuickFilter_Open(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'='}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '=', Text: "="})
 	if !m.IsFilterModalOpen() {
 		t.Error("expected filter modal open after '='")
 	}
@@ -835,7 +835,7 @@ func TestRowBrowserModel_Sort_Cycle(t *testing.T) {
 
 	// colCursor=0 → sort on "id"
 	// First s: ASC
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	s := m.ActiveSort()
 	if len(s) == 0 || s[0].Column != "id" || s[0].Desc {
 		t.Errorf("expected sort id ASC, got %v", s)
@@ -843,7 +843,7 @@ func TestRowBrowserModel_Sort_Cycle(t *testing.T) {
 
 	// Second s: DESC
 	m, _ = m.Update(views.RowsLoadedMsg(result)) // loaded first to unblock
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	s = m.ActiveSort()
 	if len(s) == 0 || s[0].Column != "id" || !s[0].Desc {
 		t.Errorf("expected sort id DESC, got %v", s)
@@ -851,7 +851,7 @@ func TestRowBrowserModel_Sort_Cycle(t *testing.T) {
 
 	// Third s: clear sort
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	s = m.ActiveSort()
 	if len(s) != 0 {
 		t.Errorf("expected no sort, got %v", s)
@@ -868,8 +868,8 @@ func TestRowBrowserModel_Sort_ViewIndicator(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
-	v := m.View()
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "↑") {
 		t.Error("expected ↑ indicator in view after sort ASC")
 	}
@@ -884,9 +884,9 @@ func TestRowBrowserModel_Sort_PillVisible(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "price") || !strings.Contains(v, "↑") {
 		t.Errorf("View missing sort pill (price ↑), got:\n%s", v)
 	}
@@ -905,7 +905,7 @@ func TestRowBrowserModel_Sort_ClearsTotalOnChange(t *testing.T) {
 	}
 
 	// Sort change must clear the discovered total.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	if _, ok := m.TotalPages(); ok {
 		t.Error("TotalPages should be cleared after sort change")
 	}
@@ -919,13 +919,13 @@ func TestRowBrowserModel_ExportMenu_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
 	if !m.ExportMenuActive() {
 		t.Error("expected export menu active after 'e'")
 	}
 
 	// Esc closes it
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.ExportMenuActive() {
 		t.Error("expected export menu closed after esc")
 	}
@@ -941,7 +941,7 @@ func TestRowBrowserModel_NeedsBackKey(t *testing.T) {
 		t.Error("NeedsBackKey should be false in normal mode")
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if !m.NeedsBackKey() {
 		t.Error("NeedsBackKey should be true when filter modal is open")
 	}
@@ -953,7 +953,7 @@ func TestRowBrowserModel_NeedsBackKey_PageSizeInput(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'N'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
 	if !m.NeedsBackKey() {
 		t.Error("NeedsBackKey should be true when page size input is open")
 	}
@@ -977,13 +977,13 @@ func TestRowBrowserModel_RowCursor_Down(t *testing.T) {
 		t.Errorf("expected row cursor 0 initially, got %d", m.RowCursor())
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.RowCursor() != 1 {
 		t.Errorf("expected row cursor 1 after down, got %d", m.RowCursor())
 	}
 
 	// Cannot go past last row
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.RowCursor() != 1 {
 		t.Errorf("expected row cursor still 1 at boundary, got %d", m.RowCursor())
 	}
@@ -997,15 +997,15 @@ func TestRowBrowserModel_RowCursor_Up(t *testing.T) {
 		[]map[string]any{{"id": int64(1)}, {"id": int64(2)}},
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.RowCursor() != 0 {
 		t.Errorf("expected row cursor 0 after up, got %d", m.RowCursor())
 	}
 
 	// Cannot go above 0
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.RowCursor() != 0 {
 		t.Errorf("expected row cursor still 0 at boundary, got %d", m.RowCursor())
 	}
@@ -1041,10 +1041,10 @@ func TestRowBrowserModel_DrillDown_OnFKCell(t *testing.T) {
 	}))
 
 	// Navigate to customer_id column
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
 	// Press Enter to drill down
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if !m.IsLoading() {
 		t.Error("expected loading state after drill-down")
@@ -1067,7 +1067,7 @@ func TestRowBrowserModel_DrillDown_OnNonFKCell(t *testing.T) {
 	}))
 
 	// colCursor=0 (id column) — not an FK
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.DrillDepth() != 0 {
 		t.Errorf("expected drill depth 0, got %d", m.DrillDepth())
@@ -1089,8 +1089,8 @@ func TestRowBrowserModel_DrillDown_NullFKCell(t *testing.T) {
 		{Column: "customer_id", ReferencedTable: "customers", ReferencedColumn: "id"},
 	}))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.DrillDepth() != 0 {
 		t.Error("should not drill into null FK cell")
@@ -1110,14 +1110,14 @@ func TestRowBrowserModel_PopDrillStack(t *testing.T) {
 	}))
 
 	// Drill down
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.DrillDepth() != 1 {
 		t.Fatalf("setup: expected drill depth 1, got %d", m.DrillDepth())
 	}
 
 	// Press Esc to pop
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 
 	if m.DrillDepth() != 0 {
 		t.Errorf("expected drill depth 0 after esc, got %d", m.DrillDepth())
@@ -1139,8 +1139,8 @@ func TestRowBrowserModel_NeedsBackKey_WithDrillStack(t *testing.T) {
 		{Column: "customer_id", ReferencedTable: "customers", ReferencedColumn: "id"},
 	}))
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if !m.NeedsBackKey() {
 		t.Error("NeedsBackKey should be true when drill stack is non-empty")
@@ -1162,8 +1162,8 @@ func TestRowBrowserModel_DrillStack_Rendering(t *testing.T) {
 	}))
 
 	// Drill down
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Load child rows
 	childResult := makeResult(1, 1, 1,
@@ -1172,7 +1172,7 @@ func TestRowBrowserModel_DrillStack_Rendering(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(childResult))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "orders") {
 		t.Error("view should contain parent table name 'orders'")
 	}
@@ -1199,8 +1199,8 @@ func TestRowBrowserModel_DrillDown_MultiLevel(t *testing.T) {
 	}))
 
 	// First drill
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	customerResult := makeResult(1, 1, 1,
 		[]db.Column{{Name: "id"}, {Name: "address_id"}},
@@ -1216,19 +1216,19 @@ func TestRowBrowserModel_DrillDown_MultiLevel(t *testing.T) {
 	}
 
 	// Second drill
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.DrillDepth() != 2 {
 		t.Errorf("expected drill depth 2, got %d", m.DrillDepth())
 	}
 
 	// Pop twice
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 1 {
 		t.Errorf("after first pop, expected depth 1, got %d", m.DrillDepth())
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.DrillDepth() != 0 {
 		t.Errorf("after second pop, expected depth 0, got %d", m.DrillDepth())
 	}
@@ -1249,8 +1249,8 @@ func TestRowBrowserModel_DrillDown_CompositeFKGraceful(t *testing.T) {
 	}))
 
 	// Navigate to product_id column
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if m.DrillDepth() != 1 {
 		t.Errorf("expected drill depth 1, got %d", m.DrillDepth())
@@ -1278,17 +1278,17 @@ func TestAC_HD01_MultiSortHeaderSuperscripts(t *testing.T) {
 	// Instead, directly set state through the test-visible row browser Update path:
 	// First press s on "name" (cursor=0) → single sort name ASC.
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // name ASC
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // name ASC
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Move cursor to "id" and press s → should open sort manager with name+id.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight}) // cursor → id
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // opens overlay
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})   // cursor → id
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // opens overlay
 	// Confirm sort manager (press enter).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "↑¹") {
 		t.Errorf("expected ↑¹ marker on name, got:\n%s", v)
 	}
@@ -1308,7 +1308,7 @@ func TestAC_HD02_NoSortNoSuperscripts(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	for _, marker := range []string{"↑¹", "↓¹", "↑²", "↓²"} {
 		if strings.Contains(v, marker) {
 			t.Errorf("expected no superscript %q when no sort, got:\n%s", marker, v)
@@ -1328,10 +1328,10 @@ func TestAC_HD03_UnsortedColumnsNoMarker(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Sort only on "name".
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // name ASC
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // name ASC
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// "id" and "email" columns should have no sort markers.
 	if strings.Contains(v, "↑²") || strings.Contains(v, "↓²") {
 		t.Errorf("expected no ↑²/↓² on unsorted columns, got:\n%s", v)
@@ -1352,14 +1352,14 @@ func TestAC_PL01_MultiSortPillBothColumns(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Sort on name ASC, then move to created_at and open manager → pre-added.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // name ASC
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // name ASC
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight}) // cursor → created_at
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // opens manager with name+created_at
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})   // cursor → created_at
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // opens manager with name+created_at
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "name") {
 		t.Errorf("expected 'name' in sort pill, got:\n%s", v)
 	}
@@ -1382,7 +1382,7 @@ func TestAC_PL02_NoSortNoPill(t *testing.T) {
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	// No sort arrow glyphs should appear in pill area.
 	if strings.Contains(v, "↑¹") || strings.Contains(v, "↓¹") {
 		t.Errorf("expected no sort pill when sort is nil, got:\n%s", v)
@@ -1399,10 +1399,10 @@ func TestAC_PL03_SingleSortPillNoSeparator(t *testing.T) {
 		[]map[string]any{{"name": "Alice"}},
 	)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}}) // name ASC
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"}) // name ASC
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "name") {
 		t.Errorf("expected 'name' in sort pill, got:\n%s", v)
 	}
@@ -1430,13 +1430,13 @@ func TestRowBrowserModel_FirstPage_g_OnPage1_SnapsCursorToZero(t *testing.T) {
 
 	// Walk down a few rows.
 	for i := 0; i < 5; i++ {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if m.RowCursor() != 5 {
 		t.Fatalf("pre-condition: rowCursor should be 5, got %d", m.RowCursor())
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
 	if m.IsLoading() {
 		t.Errorf("g on page 1 should not trigger a page load")
 	}
@@ -1479,13 +1479,13 @@ func TestRowBrowserModel_LastPage_G_ShortCircuitOnLastPage(t *testing.T) {
 	// The count flow placed the cursor on the last row. Walk it back to row 0
 	// so we can verify the short-circuit moves it.
 	for m.RowCursor() > 0 {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	}
 	if m.RowCursor() != 0 {
 		t.Fatalf("pre-condition: rowCursor should be 0, got %d", m.RowCursor())
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
 
 	if m.IsLoading() {
 		t.Errorf("G on the known-last page should not trigger a load")
@@ -1512,7 +1512,7 @@ func TestRowBrowserModel_LastPage_G_LandsOnLastRow(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(page1))
 
 	// G triggers COUNT (no short-circuit because totals aren't exact yet).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
 
 	// Simulate the COUNT response — totalPages 3.
 	tp := 3

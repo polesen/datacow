@@ -7,11 +7,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/tui/keys"
@@ -42,6 +42,7 @@ const (
 
 // CellViewerModel is a full-screen overlay that shows the full contents of one cell.
 type CellViewerModel struct {
+	theme      *style.Theme
 	tableName  string
 	pkValues   []string
 	pkDisplay  string
@@ -62,12 +63,13 @@ type CellViewerModel struct {
 }
 
 // NewCellViewerModel constructs a CellViewerModel from an OpenCellViewerMsg.
-func NewCellViewerModel(k keys.Map, msg OpenCellViewerMsg) CellViewerModel {
+func NewCellViewerModel(t *style.Theme, k keys.Map, msg OpenCellViewerMsg) CellViewerModel {
 	ti := textinput.New()
 	ti.Prompt = "Save as: "
 	ti.CharLimit = 200
 
 	return CellViewerModel{
+		theme:       t,
 		tableName:   msg.TableName,
 		pkValues:    msg.PKValues,
 		pkDisplay:   msg.PKDisplay,
@@ -103,7 +105,7 @@ func (m CellViewerModel) Update(msg tea.Msg) (CellViewerModel, tea.Cmd) {
 		m.height = msg.Height
 		m = m.rebuildLines()
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 	return m, nil
@@ -112,7 +114,7 @@ func (m CellViewerModel) Update(msg tea.Msg) (CellViewerModel, tea.Cmd) {
 func (m CellViewerModel) rebuildLines() CellViewerModel {
 	iw := m.innerWidth()
 	promptW := runewidth.StringWidth(m.saveInput.Prompt)
-	m.saveInput.Width = max(10, iw-promptW-2)
+	m.saveInput.SetWidth(max(10, iw-promptW-2))
 	m.displayLines = wrapText(m.displayText, m.contentWidth())
 	maxScroll := max(0, len(m.displayLines)-m.contentLineCount())
 	if m.scrollOffset > maxScroll {
@@ -121,7 +123,7 @@ func (m CellViewerModel) rebuildLines() CellViewerModel {
 	return m
 }
 
-func (m CellViewerModel) handleKey(msg tea.KeyMsg) (CellViewerModel, tea.Cmd) {
+func (m CellViewerModel) handleKey(msg tea.KeyPressMsg) (CellViewerModel, tea.Cmd) {
 	if m.saveState == cvSavePrompting {
 		return m.handleSaveInputKey(msg)
 	}
@@ -164,8 +166,8 @@ func (m CellViewerModel) handleKey(msg tea.KeyMsg) (CellViewerModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m CellViewerModel) handleSaveInputKey(msg tea.KeyMsg) (CellViewerModel, tea.Cmd) {
-	switch msg.Type {
+func (m CellViewerModel) handleSaveInputKey(msg tea.KeyPressMsg) (CellViewerModel, tea.Cmd) {
+	switch msg.Code {
 	case tea.KeyEnter:
 		filename := strings.TrimSpace(m.saveInput.Value())
 		if filename == "" {
@@ -251,7 +253,7 @@ func (m CellViewerModel) View() string {
 	contentH := m.contentLineCount()
 
 	// Title bar (1 line inside border).
-	title := style.PanelTitleActive.Width(iw).Render(m.HeaderTitle())
+	title := m.theme.PanelTitleActive.Width(iw).Render(m.HeaderTitle())
 
 	// Content lines.
 	lines := m.lines()
@@ -277,13 +279,13 @@ func (m CellViewerModel) View() string {
 	contentBlock := sb.String()
 
 	// Footer bar (1 line inside border).
-	footer := style.FilterBar.Width(iw).Render(m.footerContent())
+	footer := m.theme.FilterBar.Width(iw).Render(m.footerContent())
 
 	// inner = title (1) + content (ih-2) + footer (1) = ih lines total.
 	inner := lipgloss.JoinVertical(lipgloss.Left, title, contentBlock, footer)
 
 	// Wrap in border: outer size = (iw+2) × (ih+2) = m.width × m.height.
-	return style.PanelActive.Width(iw).Height(ih).Render(inner)
+	return m.theme.PanelActive.Width(iw).Height(ih).Render(inner)
 }
 
 func (m CellViewerModel) footerContent() string {
@@ -291,17 +293,17 @@ func (m CellViewerModel) footerContent() string {
 	case cvSavePrompting:
 		return m.saveInput.View()
 	case cvSaveDone:
-		return style.Progress.Render(m.saveMsg)
+		return m.theme.Progress.Render(m.saveMsg)
 	case cvSaveError:
-		return style.Error.Render(m.saveMsg)
+		return m.theme.Error.Render(m.saveMsg)
 	default:
-		return style.StatusKey.Render("s") + style.StatusDesc.Render(" save") +
+		return m.theme.StatusKey.Render("s") + m.theme.StatusDesc.Render(" save") +
 			"   " +
-			style.StatusKey.Render("c") + style.StatusDesc.Render(" copy") +
+			m.theme.StatusKey.Render("c") + m.theme.StatusDesc.Render(" copy") +
 			"   " +
-			style.StatusKey.Render("↑↓") + style.StatusDesc.Render(" scroll") +
+			m.theme.StatusKey.Render("↑↓") + m.theme.StatusDesc.Render(" scroll") +
 			"   " +
-			style.StatusKey.Render("esc") + style.StatusDesc.Render(" close")
+			m.theme.StatusKey.Render("esc") + m.theme.StatusDesc.Render(" close")
 	}
 }
 

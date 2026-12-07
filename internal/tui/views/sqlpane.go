@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
@@ -14,6 +14,7 @@ import (
 
 // SQLPaneModel renders recent query history in a compact bottom strip.
 type SQLPaneModel struct {
+	theme    *style.Theme
 	queryLog *db.QueryLog
 	cursor   int
 	focused  bool
@@ -23,8 +24,8 @@ type SQLPaneModel struct {
 }
 
 // NewSQLPaneModel returns a SQLPaneModel backed by the given log.
-func NewSQLPaneModel(k keys.Map, ql *db.QueryLog) SQLPaneModel {
-	return SQLPaneModel{keys: k, queryLog: ql}
+func NewSQLPaneModel(t *style.Theme, k keys.Map, ql *db.QueryLog) SQLPaneModel {
+	return SQLPaneModel{theme: t, keys: k, queryLog: ql}
 }
 
 // SetFocused returns a copy with the focused flag set. Used at render time.
@@ -39,7 +40,7 @@ func (m SQLPaneModel) Update(msg tea.Msg) (SQLPaneModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		_, history := m.queryLog.Snapshot()
 		switch {
 		case key.Matches(msg, m.keys.Up):
@@ -85,7 +86,7 @@ func (m SQLPaneModel) View() string {
 			truncate(e.Label, 12),
 			truncate(e.SQL, sqlW),
 		)
-		lines = append(lines, style.StatusKey.Render(line))
+		lines = append(lines, m.theme.StatusKey.Render(line))
 	}
 
 	// Oldest-first: iterate from the end of history (oldest) to index 0 (newest),
@@ -104,18 +105,18 @@ func (m SQLPaneModel) View() string {
 			truncate(e.SQL, sqlW),
 		)
 		if m.focused && displayPos == m.cursor {
-			lines = append(lines, style.RowSelected.Width(m.width).Render(line))
+			lines = append(lines, m.theme.RowSelected.Width(m.width).Render(line))
 		} else if e.Error != nil {
-			lines = append(lines, style.Error.Render(line))
+			lines = append(lines, m.theme.Error.Render(line))
 		} else {
-			lines = append(lines, style.StatusDesc.Render(line))
+			lines = append(lines, m.theme.StatusDesc.Render(line))
 		}
 	}
 
 	if len(lines) == 0 {
-		lines = append(lines, style.Muted.Render("  (no queries yet)"))
+		lines = append(lines, m.theme.Muted.Render("  (no queries yet)"))
 	}
 
 	content := strings.Join(lines, "\n")
-	return style.Content.Width(m.width).Height(m.height).Render(content)
+	return m.theme.Content.Width(m.width).Height(m.height).Render(content)
 }

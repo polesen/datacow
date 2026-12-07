@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/config"
@@ -49,6 +49,7 @@ type DatasourceErrorMsg struct {
 
 // DatasourceListModel renders a list of configured datasources with connection status.
 type DatasourceListModel struct {
+	theme       *style.Theme
 	datasources []config.DatasourceConfig
 	statuses    map[string]ConnStatus
 	errors      map[string]error
@@ -59,8 +60,9 @@ type DatasourceListModel struct {
 }
 
 // NewDatasourceListModel creates a model with all datasources initially disconnected.
-func NewDatasourceListModel(k keys.Map, datasources []config.DatasourceConfig) DatasourceListModel {
+func NewDatasourceListModel(t *style.Theme, k keys.Map, datasources []config.DatasourceConfig) DatasourceListModel {
 	return DatasourceListModel{
+		theme:       t,
 		datasources: datasources,
 		statuses:    make(map[string]ConnStatus),
 		errors:      make(map[string]error),
@@ -74,7 +76,7 @@ func (m DatasourceListModel) Update(msg tea.Msg) (DatasourceListModel, tea.Cmd) 
 		m.width = msg.Width
 		m.height = msg.Height
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keys.Up):
 			if m.cursor > 0 {
@@ -146,15 +148,15 @@ func (m DatasourceListModel) View() string {
 
 		if i == m.cursor {
 			row := "  " + runewidth.FillRight(name, nameWidth) + strings.Repeat(" ", pad) + statusStr
-			lines = append(lines, style.RowSelected.Width(m.width).Render(row))
+			lines = append(lines, m.theme.RowSelected.Width(m.width).Render(row))
 		} else {
 			styled := m.statusStyled(ds.Name)
 			row := fmt.Sprintf("  %-*s%s%s", nameWidth, name, strings.Repeat(" ", pad), styled)
-			lines = append(lines, style.RowNormal.Width(m.width).Render(row))
+			lines = append(lines, m.theme.RowNormal.Width(m.width).Render(row))
 		}
 	}
 
-	return style.Content.Width(m.width).Height(m.height).Render(
+	return m.theme.Content.Width(m.width).Height(m.height).Render(
 		strings.Join(lines, "\n"),
 	)
 }
@@ -176,10 +178,10 @@ func (m DatasourceListModel) statusStyled(name string) string {
 	text := m.statusText(name)
 	switch m.statuses[name] {
 	case StatusConnected:
-		return style.StatusConnected.Render(text)
+		return m.theme.StatusConnected.Render(text)
 	case StatusError:
-		return style.Error.Render(text)
+		return m.theme.Error.Render(text)
 	default:
-		return style.Muted.Render(text)
+		return m.theme.Muted.Render(text)
 	}
 }

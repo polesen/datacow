@@ -1,5 +1,14 @@
 # Draft: Lipgloss v2 Upgrade
 
+> **Shipped.** Bubble Tea, Lip Gloss, Bubbles and teatest are on v2. Two things in
+> this draft did not survive contact: `Style.BorderTitle` does not exist in
+> Lip Gloss v2 (checked the whole v2.1.1 module tree and main's README), so
+> `renderPanel()` stays; and v2 made `Style` a pure value that always renders
+> truecolor, which is what broke the tests, not the colour API. The real payoff
+> was the diff renderer plus `tea.View`, `tea.WithColorProfile` and
+> `tea.WithWindowSize`, which made deterministic frame capture possible — see
+> `internal/tui/frames`.
+
 ## Motivation
 
 Lipgloss v2 (currently `v2.0.0-beta.2`, import path `charm.land/lipgloss/v2`) adds native

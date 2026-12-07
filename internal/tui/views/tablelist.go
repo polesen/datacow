@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/dataset"
@@ -79,6 +79,7 @@ type filterMatch struct {
 type filterFlashExpiredMsg struct{}
 
 type TableListModel struct {
+	theme           *style.Theme
 	datasets        []dataset.Dataset
 	tree            []treeNode
 	cursor          int
@@ -102,13 +103,14 @@ type TableListModel struct {
 
 // NewTableListModel creates a TableListModel in the initial loading state.
 // resolver, executor, client, and cache may be nil for testing.
-func NewTableListModel(k keys.Map, resolver *dataset.Resolver, executor *dataset.Executor, client db.Client, cache *schema.Cache) TableListModel {
+func NewTableListModel(t *style.Theme, k keys.Map, resolver *dataset.Resolver, executor *dataset.Executor, client db.Client, cache *schema.Cache) TableListModel {
 	ti := textinput.New()
 	ti.Placeholder = "filter tables…"
 	ti.Prompt = "/"
 	ti.CharLimit = 100
 	return TableListModel{
-		spinner:     newSpinner(),
+		theme:       t,
+		spinner:     newSpinner(t),
 		loading:     true,
 		keys:        k,
 		resolver:    resolver,
@@ -179,7 +181,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.filterInput.Width = max(1, m.width-2) // -2 for the "/" prompt
+		m.filterInput.SetWidth(max(1, m.width-2)) // -2 for the "/" prompt
 		m = m.ensureCursorVisible()
 		return m, nil
 
@@ -233,7 +235,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		m.filterFlashing = false
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		if m.loading || m.err != nil {
 			return m, nil
 		}
@@ -244,7 +246,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 			case key.Matches(msg, m.keys.Back):
 				m = m.clearFilter()
 				return m, nil
-			case msg.Type == tea.KeyEnter:
+			case msg.Code == tea.KeyEnter:
 				m.filterInputOpen = false
 				m.filterInput.Blur()
 				if m.filterQuery != "" {
@@ -272,14 +274,14 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 					}
 				}
 				return m, nil
-			case msg.Type == tea.KeyHome:
+			case msg.Code == tea.KeyHome:
 				visible := m.visibleDatasetIndices()
 				if len(visible) > 0 {
 					m.cursor = visible[0]
 					m = m.ensureCursorVisible()
 				}
 				return m, nil
-			case msg.Type == tea.KeyEnd:
+			case msg.Code == tea.KeyEnd:
 				visible := m.visibleDatasetIndices()
 				if len(visible) > 0 {
 					m.cursor = visible[len(visible)-1]
@@ -906,22 +908,22 @@ func (m TableListModel) View() string {
 		if m.filterInputOpen {
 			hint := ""
 			if m.schemaCache == nil || !m.schemaCache.Ready() {
-				hint = style.Muted.Render("  (schema loading — name match only)")
+				hint = m.theme.Muted.Render("  (schema loading — name match only)")
 			}
-			footer = style.FilterBar.Width(m.width).Render(m.filterInput.View() + hint)
+			footer = m.theme.FilterBar.Width(m.width).Render(m.filterInput.View() + hint)
 		} else {
 			matches := m.computeFilter()
 			barText := fmt.Sprintf("/ %q  %d/%d  ·  / edit  ·  esc clear", m.filterQuery, len(matches), len(m.datasets))
-			barStyle := style.FilterBarHeld
+			barStyle := m.theme.FilterBarHeld
 			if m.filterFlashing {
-				barStyle = style.FilterBarFlash
+				barStyle = m.theme.FilterBarFlash
 			}
 			footer = barStyle.Width(m.width).Render(barText)
 		}
 	}
 
 	if m.loading {
-		content := style.Content.Width(m.width).Height(listHeight).Render(
+		content := m.theme.Content.Width(m.width).Height(listHeight).Render(
 			m.spinner.View() + " Connecting...",
 		)
 		if footer != "" {
@@ -931,8 +933,8 @@ func (m TableListModel) View() string {
 	}
 
 	if m.err != nil {
-		content := style.Content.Width(m.width).Height(listHeight).Render(
-			style.Error.Render("Error: " + m.err.Error()),
+		content := m.theme.Content.Width(m.width).Height(listHeight).Render(
+			m.theme.Error.Render("Error: " + m.err.Error()),
 		)
 		if footer != "" {
 			return content + "\n" + footer
@@ -941,7 +943,7 @@ func (m TableListModel) View() string {
 	}
 
 	if len(m.datasets) == 0 {
-		content := style.Content.Width(m.width).Height(listHeight).Render("No tables found.")
+		content := m.theme.Content.Width(m.width).Height(listHeight).Render("No tables found.")
 		if footer != "" {
 			return content + "\n" + footer
 		}
@@ -962,7 +964,7 @@ func (m TableListModel) View() string {
 		switch {
 		case ln.placeholder:
 			msg := fmt.Sprintf("No tables match %q", m.filterQuery)
-			rendered = append(rendered, style.RowNormal.Width(m.width).Render(msg))
+			rendered = append(rendered, m.theme.RowNormal.Width(m.width).Render(msg))
 		case ln.isHeader:
 			rendered = append(rendered, m.renderHeaderRow(ln.datasetIdx))
 		default:
@@ -970,7 +972,7 @@ func (m TableListModel) View() string {
 		}
 	}
 
-	content := style.Content.Width(m.width).Height(listHeight).Render(
+	content := m.theme.Content.Width(m.width).Height(listHeight).Render(
 		strings.Join(rendered, "\n"),
 	)
 	if footer != "" {
@@ -1016,8 +1018,8 @@ func (m TableListModel) renderHeaderRow(i int) string {
 		var namePart string
 		if badge != "" {
 			availNameW := max(nameWidth-badgeW, 1)
-			namePart = highlightSubstrRunes(name, m.filterQuery, style.SearchHighlight, availNameW)
-			label := " " + style.QueryLabel.Render(badge)
+			namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, availNameW)
+			label := " " + m.theme.QueryLabel.Render(badge)
 			line := caret + namePart + label
 			w := lipgloss.Width(line)
 			if w < m.width {
@@ -1025,7 +1027,7 @@ func (m TableListModel) renderHeaderRow(i int) string {
 			}
 			return line
 		}
-		namePart = highlightSubstrRunes(name, m.filterQuery, style.SearchHighlight, nameWidth)
+		namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, nameWidth)
 		line := caret + namePart
 		w := lipgloss.Width(line)
 		if w < m.width {
@@ -1037,7 +1039,7 @@ func (m TableListModel) renderHeaderRow(i int) string {
 	var line string
 	if badge != "" {
 		availNameW := max(nameWidth-badgeW, 1)
-		label := " " + style.QueryLabel.Render(badge)
+		label := " " + m.theme.QueryLabel.Render(badge)
 		if selected {
 			label = " " + badge
 		}
@@ -1047,9 +1049,9 @@ func (m TableListModel) renderHeaderRow(i int) string {
 	}
 
 	if selected {
-		return style.RowSelected.Width(m.width).Render(line)
+		return m.theme.RowSelected.Width(m.width).Render(line)
 	}
-	return style.RowNormal.Width(m.width).Render(line)
+	return m.theme.RowNormal.Width(m.width).Render(line)
 }
 
 // renderPerspectiveRow renders a KindPerspective dataset row with ⊙ prefix and [P] badge.
@@ -1065,8 +1067,8 @@ func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset) string {
 	selected := i == m.cursor
 
 	if !selected && m.filterQuery != "" {
-		namePart := highlightSubstrRunes(name, m.filterQuery, style.SearchHighlight, available)
-		badgePart := " " + style.PerspectiveBadge.Render(badge)
+		namePart := highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, available)
+		badgePart := " " + m.theme.PerspectiveBadge.Render(badge)
 		line := indent + namePart + badgePart
 		w := lipgloss.Width(line)
 		if w < m.width {
@@ -1080,19 +1082,19 @@ func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset) string {
 	if selected {
 		badgePart = " " + badge
 	} else {
-		badgePart = " " + style.PerspectiveBadge.Render(badge)
+		badgePart = " " + m.theme.PerspectiveBadge.Render(badge)
 	}
 	line := indent + namePart + badgePart
 	if selected {
-		return style.RowSelected.Width(m.width).Render(line)
+		return m.theme.RowSelected.Width(m.width).Render(line)
 	}
-	return style.RowNormal.Width(m.width).Render(line)
+	return m.theme.RowNormal.Width(m.width).Render(line)
 }
 
 // renderSubRow renders one expanded sub-row, with substring highlighting when a filter is active.
 func (m TableListModel) renderSubRow(sub string) string {
 	if m.filterQuery != "" {
-		highlighted := highlightSubstrRunes(sub, m.filterQuery, style.SearchHighlight, m.width)
+		highlighted := highlightSubstrRunes(sub, m.filterQuery, m.theme.SearchHighlight, m.width)
 		w := lipgloss.Width(highlighted)
 		if w < m.width {
 			highlighted += strings.Repeat(" ", m.width-w)
@@ -1100,7 +1102,7 @@ func (m TableListModel) renderSubRow(sub string) string {
 		return highlighted
 	}
 	sub = runewidth.Truncate(sub, m.width, "")
-	return style.RowNormal.Width(m.width).Render(sub)
+	return m.theme.RowNormal.Width(m.width).Render(sub)
 }
 
 // highlightSubstrRunes returns a string of exactly maxW visible characters with the first

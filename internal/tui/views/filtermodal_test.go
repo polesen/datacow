@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -27,7 +28,7 @@ func testDS() dataset.Dataset {
 }
 
 func newModal(filters []dataset.Filter) views.FilterModalModel {
-	return views.NewFilterModal(testDS(), testCols(), filters)
+	return views.NewFilterModal(testTheme(), testDS(), testCols(), filters)
 }
 
 // --- Tests ---
@@ -50,7 +51,7 @@ func TestFilterModal_OpenWithExistingFilters(t *testing.T) {
 
 func TestFilterModal_ApplyViaCtrlJ(t *testing.T) {
 	m := newModal(nil)
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	m2, _ := m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	if !m2.IsApplied() {
 		t.Error("expected IsApplied() after Ctrl+J")
 	}
@@ -65,14 +66,14 @@ func TestFilterModal_ApplyViaEnterAfterAddingFilter(t *testing.T) {
 
 	// Type column "id", Tab to Op, Tab to Value, type "42", Enter to add filter.
 	for _, r := range "id" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	for _, r := range "42" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // adds filter, returns to column field
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // adds filter, returns to column field
 
 	if len(m.Filters()) != 1 {
 		t.Fatalf("expected 1 filter after entry, got %d", len(m.Filters()))
@@ -82,7 +83,7 @@ func TestFilterModal_ApplyViaEnterAfterAddingFilter(t *testing.T) {
 	}
 
 	// Second Enter in the empty column field should apply the modal.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.IsApplied() {
 		t.Error("expected IsApplied() after Enter with empty column and no filter selected")
 	}
@@ -90,7 +91,7 @@ func TestFilterModal_ApplyViaEnterAfterAddingFilter(t *testing.T) {
 
 func TestFilterModal_CancelViaEsc(t *testing.T) {
 	m := newModal(nil)
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if !m2.IsCancelled() {
 		t.Error("expected IsCancelled() after Esc")
 	}
@@ -104,18 +105,18 @@ func TestFilterModal_AddFilter_ValidColumn(t *testing.T) {
 
 	// Type column name "id"
 	for _, r := range "id" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	// Tab to Op
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	// Tab to Value
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	// Type "42"
 	for _, r := range "42" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	// Enter to submit
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	filters := m.Filters()
 	if len(filters) != 1 {
@@ -133,21 +134,21 @@ func TestFilterModal_AddFilter_UnknownColumn_ShowsError(t *testing.T) {
 	m := newModal(nil)
 
 	for _, r := range "nonexistent_col" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	for _, r := range "foo" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if len(m.Filters()) != 0 {
 		t.Errorf("expected 0 filters after invalid column, got %d", len(m.Filters()))
 	}
 
 	m.SetWidth(80)
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "unknown") {
 		t.Errorf("expected validation error in view, got: %s", v)
 	}
@@ -159,7 +160,7 @@ func TestFilterModal_DeleteFilter(t *testing.T) {
 	}
 	m := newModal(existing)
 	// Column input is empty and focused, 'd' deletes the selected filter
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
 
 	if len(m.Filters()) != 0 {
 		t.Errorf("expected 0 filters after delete, got %d", len(m.Filters()))
@@ -173,19 +174,19 @@ func TestFilterModal_EditFilter_LoadsIntoForm(t *testing.T) {
 	m := newModal(existing)
 
 	// Enter with listCursor=0 and empty column field → load filter
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	// Advance to Value and replace
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab}) // Column → Op
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab}) // Op → Value
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // Column → Op
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // Op → Value
 	// Clear and type new value
 	for i := 0; i < 5; i++ {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	for _, r := range "999" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	filters := m.Filters()
 	if len(filters) != 1 {
@@ -201,15 +202,15 @@ func TestFilterModal_OpCyclesForTextType(t *testing.T) {
 
 	// "name" is a text column → ops: = like
 	for _, r := range "name" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab}) // to Op
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // to Op
 
 	// Right cycles op
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab}) // to Value
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // to Value
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	filters := m.Filters()
 	if len(filters) == 1 && filters[0].Operator != "like" {
@@ -221,19 +222,19 @@ func TestFilterModal_IntegerRejectsLetters(t *testing.T) {
 	m := newModal(nil)
 
 	for _, r := range "id" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 
 	// Letters should be rejected (including 'd', which previously bypassed the guard)
 	for _, r := range "ad" {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	// Type a digit — should be accepted
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'5'}})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '5', Text: "5"})
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	filters := m.Filters()
 	if len(filters) == 1 {
 		val := filters[0].Value.(string)
@@ -244,10 +245,10 @@ func TestFilterModal_IntegerRejectsLetters(t *testing.T) {
 }
 
 func TestFilterModal_QuickFilter_Prefilled(t *testing.T) {
-	m := views.NewFilterModalQuickFilter(testDS(), testCols(), nil, "status", "'active'")
+	m := views.NewFilterModalQuickFilter(testTheme(), testDS(), testCols(), nil, "status", "'active'")
 
 	m.SetWidth(80)
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "status") {
 		t.Error("view should contain column name 'status'")
 	}
@@ -259,7 +260,7 @@ func TestFilterModal_QuickFilter_Prefilled(t *testing.T) {
 func TestFilterModal_View_Sections(t *testing.T) {
 	m := newModal(nil)
 	m.SetWidth(80)
-	v := m.View()
+	v := style.Plain(m.View())
 
 	for _, want := range []string{"Query Filter", "Active filters", "Edit / add filter"} {
 		if !strings.Contains(v, want) {

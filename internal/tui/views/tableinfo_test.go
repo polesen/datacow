@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
 
@@ -58,10 +59,10 @@ func TestFormatEstimate(t *testing.T) {
 }
 
 func TestTableInfoModel_View_Loading(t *testing.T) {
-	m := views.NewTableInfoModel()
+	m := views.NewTableInfoModel(testTheme())
 	m.SetSize(80, 24)
 	m.SetSpinChar("·")
-	v := m.View()
+	v := style.Plain(m.View())
 	if v == "" {
 		t.Fatal("expected non-empty view while loading")
 	}
@@ -71,26 +72,26 @@ func TestTableInfoModel_View_Loading(t *testing.T) {
 }
 
 func TestTableInfoModel_View_NotAvailable(t *testing.T) {
-	m := views.NewTableInfoModel()
+	m := views.NewTableInfoModel(testTheme())
 	m.SetSize(80, 24)
 	stub := &stubClient{}
 	cmd := m.Load(stub, "orders")
 	msg := cmd()
 	m, _ = m.Update(msg)
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "statistics not available") {
 		t.Errorf("expected not-available message in view, got:\n%s", v)
 	}
 }
 
 func TestTableInfoModel_View_CloseHint(t *testing.T) {
-	m := views.NewTableInfoModel()
+	m := views.NewTableInfoModel(testTheme())
 	m.SetSize(80, 24)
 	stub := &stubClient{}
 	cmd := m.Load(stub, "orders")
 	msg := cmd()
 	m, _ = m.Update(msg)
-	v := m.View()
+	v := style.Plain(m.View())
 	if !strings.Contains(v, "i or esc") {
 		t.Errorf("expected close hint in view, got:\n%s", v)
 	}

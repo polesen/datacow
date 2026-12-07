@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/dataset"
@@ -25,6 +25,7 @@ const (
 // FilterModalModel is the query filter modal dialog.
 // It manages a working copy of the filter list, editable before applying.
 type FilterModalModel struct {
+	theme *style.Theme
 	// context (set on open, read-only)
 	ds      dataset.Dataset
 	columns []db.Column
@@ -44,7 +45,7 @@ type FilterModalModel struct {
 	boolValue   bool // for boolean columns
 
 	// column context (updated whenever columnInput changes)
-	selColIdx int          // index in m.columns; -1 if not matched
+	selColIdx int // index in m.columns; -1 if not matched
 	typeCat   typeCategory
 
 	// feedback
@@ -58,31 +59,32 @@ type FilterModalModel struct {
 }
 
 // NewFilterModal creates a FilterModalModel pre-populated with the given filters.
-func NewFilterModal(
+func NewFilterModal(t *style.Theme,
 	ds dataset.Dataset,
 	columns []db.Column,
 	filters []dataset.Filter,
 ) FilterModalModel {
 	col := textinput.New()
 	col.Placeholder = "column name"
-	col.Width = 16
+	col.SetWidth(16)
 
 	val := textinput.New()
 	val.Placeholder = "value"
-	val.Width = 30
+	val.SetWidth(30)
 
 	m := FilterModalModel{
-		ds:      ds,
-		columns: columns,
-		filters: make([]dataset.Filter, len(filters)),
-		listCursor:    -1,
-		editingIdx:    -1,
-		activeField:   fieldColumn,
-		columnInput:   col,
-		dropIdx:       -1,
-		selColIdx:     -1,
-		typeCat:       typeCatText,
-		valueInput:    val,
+		theme:       t,
+		ds:          ds,
+		columns:     columns,
+		filters:     make([]dataset.Filter, len(filters)),
+		listCursor:  -1,
+		editingIdx:  -1,
+		activeField: fieldColumn,
+		columnInput: col,
+		dropIdx:     -1,
+		selColIdx:   -1,
+		typeCat:     typeCatText,
+		valueInput:  val,
 	}
 	copy(m.filters, filters)
 	if len(m.filters) > 0 {
@@ -95,13 +97,13 @@ func NewFilterModal(
 
 // NewFilterModalQuickFilter creates a modal with the Column and Value form fields
 // pre-filled for a quick filter from the selected cell.
-func NewFilterModalQuickFilter(
+func NewFilterModalQuickFilter(t *style.Theme,
 	ds dataset.Dataset,
 	columns []db.Column,
 	filters []dataset.Filter,
 	colName, value string,
 ) FilterModalModel {
-	m := NewFilterModal(ds, columns, filters)
+	m := NewFilterModal(t, ds, columns, filters)
 	m.columnInput.SetValue(colName)
 	m.selColIdx = m.findColumnIdx(colName)
 	if m.selColIdx >= 0 {
@@ -122,7 +124,7 @@ func (m *FilterModalModel) SetWidth(w int) {
 	m.width = w
 	// keep value input sized to fill the remaining row: 4(prompt)+16(col)+2+8(op)+2 = 32
 	if valW := w - 4 - 32 - 4; valW > 10 {
-		m.valueInput.Width = valW
+		m.valueInput.SetWidth(valW)
 	}
 }
 
@@ -142,7 +144,7 @@ func (m FilterModalModel) Filters() []dataset.Filter {
 // Update processes messages for the filter modal.
 func (m FilterModalModel) Update(msg tea.Msg) (FilterModalModel, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -160,18 +162,18 @@ func (m FilterModalModel) Update(msg tea.Msg) (FilterModalModel, tea.Cmd) {
 	}
 }
 
-func (m FilterModalModel) handleKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd) {
+func (m FilterModalModel) handleKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
 	// Global keys: apply (ctrl+enter / ctrl+j) and cancel (esc)
 	switch {
-	case msg.Type == tea.KeyCtrlJ || msg.String() == "ctrl+enter":
+	case msg.String() == "ctrl+j" || msg.String() == "ctrl+enter":
 		m.applied = true
 		return m, nil
-	case msg.Type == tea.KeyEsc:
+	case msg.Code == tea.KeyEsc:
 		m.cancelled = true
 		return m, nil
-	case msg.Type == tea.KeyTab:
+	case msg.Code == tea.KeyTab:
 		return m.nextField(), nil
-	case msg.Type == tea.KeyShiftTab:
+	case msg.String() == "shift+tab":
 		return m.prevField(), nil
 	}
 
@@ -187,9 +189,9 @@ func (m FilterModalModel) handleKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd) 
 	return m, nil
 }
 
-func (m FilterModalModel) handleColumnKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd) {
+func (m FilterModalModel) handleColumnKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
 	switch {
-	case msg.Type == tea.KeyDown:
+	case msg.Code == tea.KeyDown:
 		if len(m.colDropdown) > 0 {
 			if m.dropIdx < len(m.colDropdown)-1 {
 				m.dropIdx++
@@ -202,7 +204,7 @@ func (m FilterModalModel) handleColumnKey(msg tea.KeyMsg) (FilterModalModel, tea
 		}
 		return m, nil
 
-	case msg.Type == tea.KeyUp:
+	case msg.Code == tea.KeyUp:
 		if len(m.colDropdown) > 0 {
 			if m.dropIdx > 0 {
 				m.dropIdx--
@@ -217,7 +219,7 @@ func (m FilterModalModel) handleColumnKey(msg tea.KeyMsg) (FilterModalModel, tea
 		}
 		return m, nil
 
-	case msg.Type == tea.KeyEnter:
+	case msg.Code == tea.KeyEnter:
 		if m.dropIdx >= 0 && m.dropIdx < len(m.colDropdown) {
 			return m.acceptDropdownSelection(), nil
 		}
@@ -245,7 +247,7 @@ func (m FilterModalModel) handleColumnKey(msg tea.KeyMsg) (FilterModalModel, tea
 		}
 		return m, nil
 
-	case msg.String() == "d" || msg.Type == tea.KeyDelete || msg.Type == tea.KeyBackspace:
+	case msg.String() == "d" || msg.Code == tea.KeyDelete || msg.Code == tea.KeyBackspace:
 		// d deletes selected filter — but only when column input is empty
 		if m.columnInput.Value() == "" {
 			return m.deleteSelectedFilter(), nil
@@ -264,22 +266,22 @@ func (m FilterModalModel) handleColumnKey(msg tea.KeyMsg) (FilterModalModel, tea
 	return m, cmd
 }
 
-func (m FilterModalModel) handleOpKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd) {
+func (m FilterModalModel) handleOpKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
 	ops := allowedOps(m.typeCat)
 	switch {
-	case msg.Type == tea.KeyLeft || msg.String() == " ":
+	case msg.Code == tea.KeyLeft || msg.String() == "space":
 		if m.opIdx > 0 {
 			m.opIdx--
 		} else {
 			m.opIdx = len(ops) - 1
 		}
-	case msg.Type == tea.KeyRight:
+	case msg.Code == tea.KeyRight:
 		m.opIdx = (m.opIdx + 1) % len(ops)
-	case msg.Type == tea.KeyDown:
+	case msg.Code == tea.KeyDown:
 		if m.listCursor < len(m.filters)-1 {
 			m.listCursor++
 		}
-	case msg.Type == tea.KeyUp:
+	case msg.Code == tea.KeyUp:
 		if m.listCursor > 0 {
 			m.listCursor--
 		}
@@ -293,7 +295,7 @@ func (m FilterModalModel) handleOpKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd
 		}
 	case msg.String() == "d":
 		return m.deleteSelectedFilter(), nil
-	case msg.Type == tea.KeyEnter:
+	case msg.Code == tea.KeyEnter:
 		if m.listCursor >= 0 && m.listCursor < len(m.filters) {
 			return m.loadSelectedFilter(), nil
 		}
@@ -301,8 +303,8 @@ func (m FilterModalModel) handleOpKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd
 	return m, nil
 }
 
-func (m FilterModalModel) handleValueKey(msg tea.KeyMsg) (FilterModalModel, tea.Cmd) {
-	switch msg.Type {
+func (m FilterModalModel) handleValueKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	switch msg.Code {
 	case tea.KeyEnter:
 		return m.submitForm(), nil
 
@@ -320,8 +322,8 @@ func (m FilterModalModel) handleValueKey(msg tea.KeyMsg) (FilterModalModel, tea.
 	}
 
 	// Type-aware input filtering
-	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
-		r := msg.Runes[0]
+	if rs := []rune(msg.Text); len(rs) == 1 {
+		r := rs[0]
 		if m.typeCat == typeCatBoolean {
 			// Toggle true/false on any keystroke
 			m.boolValue = !m.boolValue
@@ -592,7 +594,7 @@ func (m FilterModalModel) View() string {
 	lines = append(lines, "")
 	lines = append(lines, " Active filters:")
 	if len(m.filters) == 0 {
-		lines = append(lines, style.Muted.Render("   (none)"))
+		lines = append(lines, m.theme.Muted.Render("   (none)"))
 	} else {
 		for i, f := range m.filters {
 			cursor := "  "
@@ -601,7 +603,7 @@ func (m FilterModalModel) View() string {
 			}
 			label := fmt.Sprintf("   %d %s%s", i+1, cursor, formatFilterLabel(f))
 			if i == m.listCursor {
-				lines = append(lines, style.RowHighlight.Render(label))
+				lines = append(lines, m.theme.RowHighlight.Render(label))
 			} else {
 				lines = append(lines, label)
 			}
@@ -623,7 +625,7 @@ func (m FilterModalModel) View() string {
 	} else {
 		v := m.columnInput.Value()
 		if v == "" {
-			colSeg = style.Muted.Render(runewidth.FillRight("column…", 16))
+			colSeg = m.theme.Muted.Render(runewidth.FillRight("column…", 16))
 		} else {
 			colSeg = runewidth.FillRight(runewidth.Truncate(v, 16, "…"), 16)
 		}
@@ -637,7 +639,7 @@ func (m FilterModalModel) View() string {
 	}
 	var opSeg string
 	if opFocused {
-		opSeg = style.CursorCell.Render(" " + opText + " ▾ ")
+		opSeg = m.theme.CursorCell.Render(" " + opText + " ▾ ")
 	} else {
 		opSeg = opText + " ▾"
 	}
@@ -650,7 +652,7 @@ func (m FilterModalModel) View() string {
 			boolStr = "true"
 		}
 		if valFocused {
-			valSeg = style.CursorCell.Render(" " + boolStr + " ")
+			valSeg = m.theme.CursorCell.Render(" " + boolStr + " ")
 		} else {
 			valSeg = boolStr
 		}
@@ -659,7 +661,7 @@ func (m FilterModalModel) View() string {
 	} else {
 		v := m.valueInput.Value()
 		if v == "" {
-			valSeg = style.Muted.Render("value…")
+			valSeg = m.theme.Muted.Render("value…")
 		} else {
 			valSeg = v
 		}
@@ -676,21 +678,21 @@ func (m FilterModalModel) View() string {
 		for i := 0; i < maxShow; i++ {
 			name := m.colDropdown[i]
 			if i == m.dropIdx {
-				lines = append(lines, style.CursorCell.Render("    ▶ "+name))
+				lines = append(lines, m.theme.CursorCell.Render("    ▶ "+name))
 			} else {
-				lines = append(lines, style.Muted.Render("      "+name))
+				lines = append(lines, m.theme.Muted.Render("      "+name))
 			}
 		}
 	}
 
 	// Validation error
 	if m.valErr != "" {
-		lines = append(lines, style.Error.Render(" "+m.valErr))
+		lines = append(lines, m.theme.Error.Render(" "+m.valErr))
 	}
 
 	// --- Help ---
 	lines = append(lines, "")
-	lines = append(lines, renderModalSep("Help", innerW))
+	lines = append(lines, renderModalSep(m.theme, "Help", innerW))
 
 	if m.selColIdx >= 0 {
 		col := m.columns[m.selColIdx]
@@ -700,27 +702,26 @@ func (m FilterModalModel) View() string {
 		}
 		ops := allowedOps(m.typeCat)
 		helpLine := fmt.Sprintf(" %s: %s %s · ops: %s", col.Name, col.Type, nullable, strings.Join(ops, " "))
-		lines = append(lines, style.Muted.Render(helpLine))
+		lines = append(lines, m.theme.Muted.Render(helpLine))
 	}
-	lines = append(lines, style.Muted.Render(" "+typeTip(m.typeCat)))
+	lines = append(lines, m.theme.Muted.Render(" "+typeTip(m.typeCat)))
 
 	// --- Footer ---
 	lines = append(lines, "")
-	lines = append(lines, style.Muted.Render(" Tab col→op→val  ←→/Space cycle op  Enter add · Enter again apply"))
-	lines = append(lines, style.Muted.Render(" ↑↓/jk select  Enter edit  d delete  Esc cancel"))
+	lines = append(lines, m.theme.Muted.Render(" Tab col→op→val  ←→/Space cycle op  Enter add · Enter again apply"))
+	lines = append(lines, m.theme.Muted.Render(" ↑↓/jk select  Enter edit  d delete  Esc cancel"))
 
-	return renderModalBox("Query Filter · "+m.ds.Name, lines, innerW)
+	return renderModalBox(m.theme, "Query Filter · "+m.ds.Name, lines, innerW)
 }
 
-
 // renderModalSep renders a horizontal separator with a title.
-func renderModalSep(title string, innerW int) string {
+func renderModalSep(t *style.Theme, title string, innerW int) string {
 	right := strings.Repeat("─", max2(0, innerW-len(title)-4))
-	return style.Separator.Render(" ─ " + title + " " + right)
+	return t.Separator.Render(" ─ " + title + " " + right)
 }
 
 // renderModalBox wraps lines in a bordered box with a title on the top edge.
-func renderModalBox(title string, lines []string, innerW int) string {
+func renderModalBox(t *style.Theme, title string, lines []string, innerW int) string {
 	titleStr := " " + title + " "
 	titleW := lipgloss.Width(titleStr)
 	dashLen := innerW - titleW - 1
@@ -728,11 +729,11 @@ func renderModalBox(title string, lines []string, innerW int) string {
 		dashLen = 0
 	}
 
-	top := style.BorderStrokeActive.Render("┌─") +
-		style.PanelTitleActive.Render(titleStr) +
-		style.BorderStrokeActive.Render(strings.Repeat("─", dashLen)+"┐")
+	top := t.BorderStrokeActive.Render("┌─") +
+		t.PanelTitleActive.Render(titleStr) +
+		t.BorderStrokeActive.Render(strings.Repeat("─", dashLen)+"┐")
 
-	bottom := style.BorderStrokeActive.Render("└" + strings.Repeat("─", innerW+2) + "┘")
+	bottom := t.BorderStrokeActive.Render("└" + strings.Repeat("─", innerW+2) + "┘")
 
 	var body []string
 	for _, line := range lines {
@@ -741,7 +742,7 @@ func renderModalBox(title string, lines []string, innerW int) string {
 		if pad < 0 {
 			pad = 0
 		}
-		body = append(body, style.BorderStrokeActive.Render("│")+line+strings.Repeat(" ", pad)+style.BorderStrokeActive.Render("│"))
+		body = append(body, t.BorderStrokeActive.Render("│")+line+strings.Repeat(" ", pad)+t.BorderStrokeActive.Render("│"))
 	}
 
 	all := make([]string, 0, len(body)+2)

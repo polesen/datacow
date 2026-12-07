@@ -3,7 +3,7 @@ package views
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -173,6 +173,7 @@ const colPickerMaxVisible = 16
 // ColumnPickerModel is a floating overlay that lets users choose which columns
 // are visible and in what order.
 type ColumnPickerModel struct {
+	theme     *style.Theme
 	original  []ColumnSelection // schema order, used for reset
 	current   []ColumnSelection // working copy (may be reordered)
 	cursor    int
@@ -185,12 +186,13 @@ type ColumnPickerModel struct {
 
 // NewColumnPickerModel creates a ColumnPickerModel from the current selection.
 // original is the schema-order list (for reset); current is the active selection.
-func NewColumnPickerModel(original, current []ColumnSelection, w, h int) ColumnPickerModel {
+func NewColumnPickerModel(t *style.Theme, original, current []ColumnSelection, w, h int) ColumnPickerModel {
 	cur := make([]ColumnSelection, len(current))
 	copy(cur, current)
 	orig := make([]ColumnSelection, len(original))
 	copy(orig, original)
 	return ColumnPickerModel{
+		theme:    t,
 		original: orig,
 		current:  cur,
 		width:    w,
@@ -226,7 +228,7 @@ func (m ColumnPickerModel) handleKey(key string) ColumnPickerModel {
 		}
 		m.errMsg = ""
 
-	case " ":
+	case "space":
 		if m.cursor < len(m.current) {
 			m.current[m.cursor].Visible = !m.current[m.cursor].Visible
 		}
@@ -304,10 +306,10 @@ func (m ColumnPickerModel) View() string {
 	innerW := panelW - 2
 
 	b := lipgloss.RoundedBorder()
-	bs := style.BorderStrokeActive
+	bs := m.theme.BorderStrokeActive
 
 	// Title line.
-	titleText := style.PanelTitleActive.Render(" Columns ")
+	titleText := m.theme.PanelTitleActive.Render(" Columns ")
 	titleW := lipgloss.Width(titleText)
 	leftDashes := 1
 	rightDashes := innerW - titleW - leftDashes
@@ -321,12 +323,12 @@ func (m ColumnPickerModel) View() string {
 	// Hint line 1.
 	hint1 := " Space toggle · J/K reorder"
 	hint1 = padToWidth(hint1, innerW)
-	hintLine1 := bs.Render(b.Left) + style.Muted.Render(hint1) + bs.Render(b.Right)
+	hintLine1 := bs.Render(b.Left) + m.theme.Muted.Render(hint1) + bs.Render(b.Right)
 
 	// Hint line 2.
 	hint2 := " a all · d none · r reset · ↵ confirm"
 	hint2 = padToWidth(hint2, innerW)
-	hintLine2 := bs.Render(b.Left) + style.Muted.Render(hint2) + bs.Render(b.Right)
+	hintLine2 := bs.Render(b.Left) + m.theme.Muted.Render(hint2) + bs.Render(b.Right)
 
 	// Divider.
 	divider := bs.Render(b.MiddleLeft + strings.Repeat(b.Top, innerW) + b.MiddleRight)
@@ -365,7 +367,7 @@ func (m ColumnPickerModel) View() string {
 		line := " " + check + " " + name
 		line = padToWidth(line, innerW)
 		if i == m.cursor {
-			line = style.RowSelected.Width(innerW).Render(line)
+			line = m.theme.RowSelected.Width(innerW).Render(line)
 		}
 		bodyLines = append(bodyLines, wrapRow(b, bs, line, innerW))
 	}
@@ -374,7 +376,7 @@ func (m ColumnPickerModel) View() string {
 	var errLine string
 	if m.errMsg != "" {
 		errText := padToWidth(" "+m.errMsg, innerW)
-		errLine = bs.Render(b.Left) + style.Error.Render(errText) + bs.Render(b.Right)
+		errLine = bs.Render(b.Left) + m.theme.Error.Render(errText) + bs.Render(b.Right)
 	}
 
 	bottomLine := bs.Render(b.BottomLeft + strings.Repeat(b.Bottom, innerW) + b.BottomRight)
