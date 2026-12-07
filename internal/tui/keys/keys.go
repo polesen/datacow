@@ -30,17 +30,17 @@ type Map struct {
 	PrevPage        key.Binding
 	FirstPage       key.Binding
 	LastPage        key.Binding
-	PageSize         key.Binding
-	ViewCell         key.Binding
-	Goto             key.Binding
-	Refresh          key.Binding
-	TableInfo        key.Binding
-	DrillFwd         key.Binding
-	DrillReverse     key.Binding
-	ColumnPicker     key.Binding
-	SavePerspective  key.Binding
-	SortManager      key.Binding
-	EditSQL          key.Binding
+	PageSize        key.Binding
+	ViewCell        key.Binding
+	Goto            key.Binding
+	Refresh         key.Binding
+	TableInfo       key.Binding
+	DrillFwd        key.Binding
+	DrillReverse    key.Binding
+	ColumnPicker    key.Binding
+	SavePerspective key.Binding
+	SortManager     key.Binding
+	EditSQL         key.Binding
 }
 
 // Default returns the default keybindings.
