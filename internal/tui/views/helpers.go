@@ -6,10 +6,64 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/tui/style"
 )
+
+// newInput builds a text input that leaves the cursor to the terminal.
+func newInput() textinput.Model {
+	ti := textinput.New()
+	ti.SetVirtualCursor(false)
+	return ti
+}
+
+func newTextarea() textarea.Model {
+	ta := textarea.New()
+	ta.SetVirtualCursor(false)
+	return ta
+}
+
+// OffsetCursor returns a copy of c shifted by dx, dy, or nil when c is nil.
+func OffsetCursor(c *tea.Cursor, dx, dy int) *tea.Cursor {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	out.X += dx
+	out.Y += dy
+	return &out
+}
+
+// centerGap is the leading space lipgloss.Place leaves when it centres content
+// of contentSize inside a frame of frameSize.
+func centerGap(frameSize, contentSize int) int {
+	if gap := frameSize - contentSize; gap > 0 {
+		return gap / 2
+	}
+	return 0
+}
+
+// centerGapInBlock is the leading space lipgloss.JoinVertical(Center) leaves
+// when it centres a line of contentSize inside a block of blockSize.
+func centerGapInBlock(blockSize, contentSize int) int {
+	if gap := blockSize - contentSize; gap > 0 {
+		return (gap + 1) / 2
+	}
+	return 0
+}
+
+// centeredPanelWidth is the width of a dialog's input line, which is a border
+// on each side around the wider of the inner width and the input itself. A
+// focused placeholder can be wider than the panel, and the line then sets the
+// block width lipgloss centres.
+func centeredPanelWidth(panelW int, inputView string) int {
+	return 2 + max(panelW-2, lipgloss.Width(inputView))
+}
 
 // formatFilterLabel formats a filter as a human-readable string, e.g.
 // "status = 'active'" or "price > 100".

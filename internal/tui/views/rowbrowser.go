@@ -197,7 +197,7 @@ func NewRowBrowserModel(t *style.Theme, k keys.Map, executor *dataset.Executor, 
 
 // NewRowBrowserModelWithColumns creates a RowBrowserModel with an explicit column registry.
 func NewRowBrowserModelWithColumns(t *style.Theme, k keys.Map, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, pageSizes *PageSizeRegistry, schemaCache *schema.Cache, columns *ColumnRegistry) RowBrowserModel {
-	ti := textinput.New()
+	ti := newInput()
 	ti.CharLimit = 5
 	ti.SetWidth(8)
 	m := RowBrowserModel{
@@ -1696,6 +1696,29 @@ func (m RowBrowserModel) StatusLine() string {
 
 // --- View ---
 
+// InputCursor is relative to View(). Overlays start at the frame origin, so
+// their cursors pass through unchanged.
+func (m RowBrowserModel) InputCursor() *tea.Cursor {
+	if m.width == 0 {
+		return nil
+	}
+	switch m.mode {
+	case modeFilterModal:
+		return m.filterModal.InputCursor()
+	case modeRefByPicker:
+		return m.refByPicker.InputCursor()
+	case modeSavePerspective:
+		return m.savePerspective.InputCursor()
+	}
+	if m.mode == modePageSizeInput {
+		return OffsetCursor(m.pageSizeInput.Cursor(), 1+len("Page size: "), m.height-1)
+	}
+	if m.localSearch.InputActive() {
+		return OffsetCursor(m.localSearch.InputCursor(), 1, m.height-1)
+	}
+	return nil
+}
+
 func (m RowBrowserModel) View() string {
 	if m.width == 0 {
 		return ""
@@ -1790,8 +1813,15 @@ func (m RowBrowserModel) View() string {
 	// data row. Instead: render sections into Height(m.height-1) (which forces
 	// lipgloss to pad the empty space), then concatenate the bar — same pattern as
 	// tablelist.go.
+	// An explicit prompt wins over a held-search status; both can be true.
 	var bottomBar string
 	switch {
+	case m.mode == modePageSizeInput:
+		psContent := "Page size: " + m.pageSizeInput.View()
+		if m.pageSizeError != "" {
+			psContent += "  (" + m.pageSizeError + ")"
+		}
+		bottomBar = m.theme.FilterBar.Width(m.width).Render(psContent)
 	case m.localSearch.IsActive() && !m.localSearch.InputActive():
 		barText := m.localSearch.StatusText() + "  ·  ↑/↓ navigate  ·  esc clear"
 		barStyle := m.theme.FilterBarHeld
@@ -1813,12 +1843,6 @@ func (m RowBrowserModel) View() string {
 		bottomBar = m.theme.ExportBar.Width(m.width).Render(
 			m.theme.Progress.Render(m.exportProgressText()),
 		)
-	case m.mode == modePageSizeInput:
-		psContent := "Page size: " + m.pageSizeInput.View()
-		if m.pageSizeError != "" {
-			psContent += "  (" + m.pageSizeError + ")"
-		}
-		bottomBar = m.theme.FilterBar.Width(m.width).Render(psContent)
 	}
 
 	mainHeight := m.height

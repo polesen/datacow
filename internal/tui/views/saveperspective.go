@@ -21,7 +21,7 @@ type SavePerspectiveModel struct {
 
 // NewSavePerspectiveModel creates a fresh overlay with the text input focused.
 func NewSavePerspectiveModel(t *style.Theme) SavePerspectiveModel {
-	ti := textinput.New()
+	ti := newInput()
 	ti.Placeholder = "perspective name"
 	ti.CharLimit = 80
 	ti.SetWidth(30)
@@ -76,6 +76,10 @@ func (m SavePerspectiveModel) Update(msg tea.Msg) (SavePerspectiveModel, tea.Cmd
 
 // Name returns the trimmed name value.
 func (m SavePerspectiveModel) Name() string { return strings.TrimSpace(m.input.Value()) }
+
+func (m SavePerspectiveModel) InputCursor() *tea.Cursor {
+	return OffsetCursor(m.input.Cursor(), 2+len("Name: "), 2)
+}
 
 // IsConfirmed reports whether the user pressed Enter with a valid name.
 func (m SavePerspectiveModel) IsConfirmed() bool { return m.confirmed }

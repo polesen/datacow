@@ -44,7 +44,7 @@ func NewRefByPickerModel(t *style.Theme, entries []schema.InboundFK, srcTable, s
 		return sorted[i].FromColumn < sorted[j].FromColumn
 	})
 
-	ti := textinput.New()
+	ti := newInput()
 	ti.Placeholder = "filter…"
 	ti.Prompt = "> "
 	ti.CharLimit = 100
@@ -146,6 +146,32 @@ func (m RefByPickerModel) Update(msg tea.Msg) (RefByPickerModel, tea.Cmd) {
 	return m, tiCmd
 }
 
+const refByFooter = "esc close  ↵ select  ↑↓ move"
+
+// InputCursor sits on the panel's third line, centred with it.
+func (m RefByPickerModel) InputCursor() *tea.Cursor {
+	if m.width == 0 || m.height == 0 {
+		return nil
+	}
+	panelW := m.panelW()
+	lineW := centeredPanelWidth(panelW, m.input.View())
+	blockW := max(panelW, lipgloss.Width(refByFooter), lineW)
+	x := centerGap(m.width, blockW) + centerGapInBlock(blockW, lineW) + 1
+	y := centerGap(m.height, m.panelHeight()+1) + 2
+	return OffsetCursor(m.input.Cursor(), x, y)
+}
+
+func (m RefByPickerModel) panelHeight() int {
+	return 5 + m.bodyLineCount()
+}
+
+func (m RefByPickerModel) bodyLineCount() int {
+	if len(m.filtered) == 0 {
+		return 1
+	}
+	return min(len(m.filtered), refByMaxVisible)
+}
+
 // View renders the floating picker centered within its allocated dimensions.
 func (m RefByPickerModel) View() string {
 	if m.width == 0 || m.height == 0 {
@@ -208,7 +234,7 @@ func (m RefByPickerModel) View() string {
 
 	bottomLine := bs.Render(b.BottomLeft + strings.Repeat(b.Bottom, innerW) + b.BottomRight)
 
-	footer := m.theme.Muted.Render("esc close  ↵ select  ↑↓ move")
+	footer := m.theme.Muted.Render(refByFooter)
 
 	parts := make([]string, 0, 4+len(bodyLines)+1)
 	parts = append(parts, topLine, srcLine, inputLine, divider)

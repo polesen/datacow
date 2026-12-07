@@ -16,8 +16,8 @@ import (
 )
 
 // newEmulator builds an emulator sized w×h and drains its read side, where it
-// answers terminal queries (cursor position, background colour). Nothing
-// consumes those replies here, so a write could block once the pipe fills.
+// answers terminal queries (cursor position, background colour). Nothing reads
+// those replies, and the pipe is unbuffered, so the first reply write would block.
 func newEmulator(width, height int) *cvt.Emulator {
 	e := cvt.NewEmulator(width, height)
 	go func() { _, _ = io.Copy(io.Discard, e) }()

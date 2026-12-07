@@ -64,7 +64,7 @@ type CellViewerModel struct {
 
 // NewCellViewerModel constructs a CellViewerModel from an OpenCellViewerMsg.
 func NewCellViewerModel(t *style.Theme, k keys.Map, msg OpenCellViewerMsg) CellViewerModel {
-	ti := textinput.New()
+	ti := newInput()
 	ti.Prompt = "Save as: "
 	ti.CharLimit = 200
 
@@ -229,6 +229,14 @@ func (m CellViewerModel) HeaderTitle() string {
 		return m.tableName + " · " + m.pkDisplay + " · " + m.columnName + " (" + m.columnType + ")"
 	}
 	return m.tableName + " · " + m.columnName + " (" + m.columnType + ")"
+}
+
+// InputCursor sits on the last inner line, behind the border and FilterBar padding.
+func (m CellViewerModel) InputCursor() *tea.Cursor {
+	if m.saveState != cvSavePrompting || m.width == 0 {
+		return nil
+	}
+	return OffsetCursor(m.saveInput.Cursor(), 2, m.height-2)
 }
 
 // lines returns pre-computed wrapped lines, computing on demand if not yet built.
