@@ -1,0 +1,319 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+var _ Client = (*sqliteClient)(nil)
+
+// ErrSQLiteMemory rejects in-memory databases. The driver opens one database
+// per pooled connection, and the executor runs COUNT and data queries
+// concurrently, so an in-memory database would silently answer from two
+// different databases. A file path has no such split.
+var ErrSQLiteMemory = errors.New("sqlite: in-memory databases are not supported; use a file path")
+
+// sqlitePragmas applies to every pooled connection. A PRAGMA executed once
+// after opening would only reach the first connection.
+const sqlitePragmas = "_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+
+type sqliteClient struct {
+	db *sql.DB
+}
+
+func newSQLiteClient(raw string) (Client, error) {
+	dsn, err := sqliteDSN(raw)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	return &sqliteClient{db: db}, nil
+}
+
+// sqliteDSN accepts sqlite:path, sqlite://path, a native file: URI, or a path
+// ending in a SQLite extension, and returns a file: URI carrying the pragmas.
+func sqliteDSN(raw string) (string, error) {
+	spec := raw
+	native := strings.HasPrefix(spec, "file:")
+	if !native {
+		spec = strings.TrimPrefix(spec, "sqlite:")
+		spec = strings.TrimPrefix(spec, "//")
+		native = strings.HasPrefix(spec, "file:")
+	}
+	if spec == "" {
+		return "", errors.New("sqlite: empty path")
+	}
+
+	if native {
+		if isSQLiteMemoryURI(spec) {
+			return "", ErrSQLiteMemory
+		}
+		path, err := sqliteURIPath(spec)
+		if err != nil {
+			return "", fmt.Errorf("sqlite: %w", err)
+		}
+		if !strings.Contains(spec, "mode=rwc") {
+			if err := statSQLiteFile(path); err != nil {
+				return "", err
+			}
+		}
+		sep := "?"
+		if strings.Contains(spec, "?") {
+			sep = "&"
+		}
+		return spec + sep + sqlitePragmas, nil
+	}
+
+	if spec == ":memory:" {
+		return "", ErrSQLiteMemory
+	}
+	if err := statSQLiteFile(spec); err != nil {
+		return "", err
+	}
+	return sqliteFileURI(spec) + "?" + sqlitePragmas, nil
+}
+
+// sqliteFileURI builds a file: URI without turning a relative path into a host.
+func sqliteFileURI(path string) string {
+	p := filepath.ToSlash(path)
+	if len(p) >= 2 && p[1] == ':' {
+		p = "/" + p // Windows drive letter
+	}
+	escaped := (&url.URL{Path: p}).EscapedPath()
+	if strings.HasPrefix(p, "/") {
+		return "file://" + escaped
+	}
+	return "file:" + escaped
+}
+
+func sqliteURIPath(uri string) (string, error) {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return "", err
+	}
+	p := u.Opaque
+	if p == "" {
+		p = u.Path
+	}
+	return url.PathUnescape(p)
+}
+
+func isSQLiteMemoryURI(uri string) bool {
+	if strings.Contains(uri, "mode=memory") {
+		return true
+	}
+	p, err := sqliteURIPath(uri)
+	return err == nil && p == ":memory:"
+}
+
+func statSQLiteFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("sqlite: no such file: %s", path)
+		}
+		return fmt.Errorf("sqlite: %w", err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("sqlite: not a file: %s", path)
+	}
+	return nil
+}
+
+func (c *sqliteClient) Ping(ctx context.Context) error {
+	return c.db.PingContext(ctx)
+}
+
+// ListTables reads pragma_table_list, which separates real tables from the
+// shadow tables FTS5 creates and omits the internal sqlite_* objects.
+func (c *sqliteClient) ListTables(ctx context.Context) ([]TableEntry, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT name, type
+		FROM pragma_table_list
+		WHERE schema = 'main'
+		  AND type IN ('table', 'view', 'virtual')
+		  AND name NOT LIKE 'sqlite_%'
+		ORDER BY name
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list tables: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var entries []TableEntry
+	for rows.Next() {
+		var name, kind string
+		if err := rows.Scan(&name, &kind); err != nil {
+			return nil, err
+		}
+		t := KindTable
+		if kind == "view" {
+			t = KindView
+		}
+		entries = append(entries, TableEntry{Name: name, Kind: t})
+	}
+	return entries, rows.Err()
+}
+
+func (c *sqliteClient) Describe(ctx context.Context, table string) ([]Column, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT name, type, "notnull", pk
+		FROM pragma_table_info(?)
+		ORDER BY cid
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("describe %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var columns []Column
+	for rows.Next() {
+		var col Column
+		var notNull, pk int
+		if err := rows.Scan(&col.Name, &col.Type, &notNull, &pk); err != nil {
+			return nil, err
+		}
+		// A rowid alias reports notnull=0 but a primary key is never NULL.
+		col.Nullable = notNull == 0 && pk == 0
+		columns = append(columns, col)
+	}
+	return columns, rows.Err()
+}
+
+func (c *sqliteClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT "from", "table", "to"
+		FROM pragma_foreign_key_list(?)
+		ORDER BY id, seq
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("foreign keys %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var fks []ForeignKey
+	for rows.Next() {
+		var fk ForeignKey
+		if err := rows.Scan(&fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+			return nil, err
+		}
+		fks = append(fks, fk)
+	}
+	return fks, rows.Err()
+}
+
+func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT name, "unique"
+		FROM pragma_index_list(?)
+		ORDER BY name
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("indexes %s: %w", table, err)
+	}
+
+	type partial struct {
+		name   string
+		unique bool
+	}
+	var parts []partial
+	for rows.Next() {
+		var p partial
+		if err := rows.Scan(&p.name, &p.unique); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		parts = append(parts, p)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]Index, 0, len(parts))
+	for _, p := range parts {
+		cols, err := c.indexColumns(ctx, p.name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Index{Name: p.name, Columns: cols, Unique: p.unique})
+	}
+	return out, nil
+}
+
+func (c *sqliteClient) indexColumns(ctx context.Context, name string) ([]string, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT name
+		FROM pragma_index_info(?)
+		ORDER BY seqno
+	`, name)
+	if err != nil {
+		return nil, fmt.Errorf("index columns %s: %w", name, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var cols []string
+	for rows.Next() {
+		// An expression index reports a NULL column name.
+		var col sql.NullString
+		if err := rows.Scan(&col); err != nil {
+			return nil, err
+		}
+		if col.Valid {
+			cols = append(cols, col.String)
+		}
+	}
+	return cols, rows.Err()
+}
+
+func (c *sqliteClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
+	rows, err := c.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+
+	var result []map[string]any
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		row := make(map[string]any, len(cols))
+		for i, col := range cols {
+			row[col] = vals[i]
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
+
+func (c *sqliteClient) Placeholder(_ int) string { return "?" }
+
+func (c *sqliteClient) Dialect() Dialect { return DialectSQLite }
+
+func (c *sqliteClient) Close() error {
+	return c.db.Close()
+}
