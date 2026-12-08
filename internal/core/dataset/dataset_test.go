@@ -2,11 +2,14 @@ package dataset_test
 
 import (
 	"context"
+	"database/sql"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
+	_ "modernc.org/sqlite"
 )
 
 // helper: connect to Postgres or skip
@@ -99,6 +102,46 @@ func setupMySQL(t *testing.T, client db.Client) {
 	t.Cleanup(func() {
 		client.Query(ctx, "DROP TABLE IF EXISTS ds_products") //nolint:errcheck
 	})
+}
+
+// sqliteClient seeds through a writable handle; the executor's client is
+// query_only.
+func sqliteClient(t *testing.T) db.Client {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "dataset.db")
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open writable: %v", err)
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE ds_products (
+			id    INTEGER PRIMARY KEY,
+			name  TEXT NOT NULL,
+			price NUMERIC NOT NULL,
+			tag   TEXT
+		)`,
+		"INSERT INTO ds_products (name, price, tag) VALUES ('Apple', 1.50, 'fruit')",
+		"INSERT INTO ds_products (name, price, tag) VALUES ('Banana', 0.75, 'fruit')",
+		"INSERT INTO ds_products (name, price, tag) VALUES ('Carrot', 0.50, 'veggie')",
+		"INSERT INTO ds_products (name, price, tag) VALUES ('Daikon', 1.00, 'veggie')",
+		"INSERT INTO ds_products (name, price, tag) VALUES ('Elderberry', 3.00, 'fruit')",
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			_ = raw.Close()
+			t.Fatalf("setup %q: %v", stmt[:20], err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close writable: %v", err)
+	}
+
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client
 }
 
 // runResolverTests contains the resolver sub-tests shared between Postgres and MySQL.
@@ -622,4 +665,12 @@ func TestMySQL_Executor(t *testing.T) {
 	client := myClient(t)
 	setupMySQL(t, client)
 	runExecutorTests(t, client)
+}
+
+func TestSQLite_Resolver(t *testing.T) {
+	runResolverTests(t, sqliteClient(t))
+}
+
+func TestSQLite_Executor(t *testing.T) {
+	runExecutorTests(t, sqliteClient(t))
 }

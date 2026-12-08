@@ -3,12 +3,14 @@ package db
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
-// Connect auto-detects the driver from the DSN prefix and returns a Client.
-// Supported prefixes: postgres://, postgresql://, mysql://
-// Also accepts native MySQL DSNs (user:pass@tcp(host:port)/db).
+// Connect auto-detects the driver from the DSN and returns a Client.
+// Supported forms: postgres://, postgresql://, mysql://, native MySQL DSNs
+// (user:pass@tcp(host:port)/db), sqlite: and sqlite:// paths, native file: URIs,
+// and bare paths ending in .db, .sqlite or .sqlite3.
 func Connect(dsn string) (Client, error) {
 	switch {
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
@@ -21,9 +23,19 @@ func Connect(dsn string) (Client, error) {
 		return newMySQLClient(native)
 	case strings.Contains(dsn, "@tcp("):
 		return newMySQLClient(dsn)
+	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
+		return newSQLiteClient(dsn)
 	default:
-		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, or native mysql DSN", dsn)
+		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", dsn)
 	}
+}
+
+func isSQLitePath(dsn string) bool {
+	switch strings.ToLower(filepath.Ext(dsn)) {
+	case ".db", ".sqlite", ".sqlite3":
+		return true
+	}
+	return false
 }
 
 // mysqlURLToNative converts a mysql:// URL to the go-sql-driver/mysql native format.

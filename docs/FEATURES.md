@@ -14,6 +14,13 @@ coverage lives. A user-visible change should update the row it touches.
 | Zero-config connect | `datacow --connection-string=...` | Table list populated, footer shows `filter tables` | `internal/tui/app_test.go` |
 | Bad DSN | — | Error screen with a readable message, not a stack trace | `internal/tui/app_test.go` |
 | Config datasource | `datacow --config=...` | Datasource picker or auto-connect when exactly one is configured | `cmd/main.go`, `internal/tui/app_test.go` |
+| SQLite file | `datacow --connection-string=sqlite:///path/app.db` | Table list populated from the file; footer shows `filter tables` | `internal/core/db/connect_test.go`, `internal/tui/e2e_test.go` |
+
+SQLite accepts `sqlite:`, `sqlite://`, a native `file:` URI, or a path ending in
+`.db`, `.sqlite` or `.sqlite3`. A missing file is an error, not a new database.
+In-memory databases are rejected because each pooled connection would open its
+own database. The connection is `query_only`, and table info reports that
+statistics are not available.
 
 ## Table list (pane 1)
 
@@ -78,6 +85,10 @@ text, so the PR's Verification section can quote the screen a user would see.
 5. Return to the tables pane, press `/`, type `al`, and see `/al` with the
    terminal cursor directly after it.
 6. Quit with `Q`.
+
+The same flow runs against a SQLite file with
+`DATACOW_VERIFY_DSN=sqlite://.tmp/datacow_sample.db`; `scripts/verify-tui.sh`
+seeds the file with `make seed-sqlite` when it is missing.
 
 For a change that touches another flow, add a step to `TestE2E_SmokeFlow` and
 quote the observed frame in the PR.

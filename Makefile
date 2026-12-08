@@ -12,7 +12,7 @@ TEST_POSTGRES_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5432/datacow?ss
 TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
 export TEST_POSTGRES_DSN TEST_MYSQL_DSN
 
-.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui wait-for-db seed clean
+.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui wait-for-db seed seed-sqlite clean
 
 build:
 	go build -o $(BINARY) $(CMD)
@@ -69,7 +69,17 @@ seed: wait-for-db
 	@echo "Loading MySQL sample data into datacow_sample..."
 	@MYSQL_PWD=root mysql -h $(MYSQL_HOST) -u root -e "DROP DATABASE IF EXISTS datacow_sample; CREATE DATABASE datacow_sample; GRANT ALL ON datacow_sample.* TO 'datacow'@'%';"
 	@MYSQL_PWD=datacow mysql -h $(MYSQL_HOST) -u datacow datacow_sample < scripts/init-mysql.sql
+	@$(MAKE) --no-print-directory seed-sqlite
 	@echo "Sample databases ready."
+
+seed-sqlite:
+	@echo "Generating sample SQL for SQLite..."
+	@mkdir -p .tmp
+	@PYTHONPATH= $(PYTHON) scripts/generate-sample-db.py sqlite > scripts/init-sqlite.sql
+	@echo "Loading SQLite sample data into .tmp/datacow_sample.db..."
+	@rm -f .tmp/datacow_sample.db
+	@$(PYTHON) -c 'import sqlite3; db = sqlite3.connect(".tmp/datacow_sample.db"); db.executescript(open("scripts/init-sqlite.sql").read()); db.commit(); db.close()'
+	@echo "SQLite sample ready: .tmp/datacow_sample.db"
 
 clean:
 	rm -f $(BINARY)

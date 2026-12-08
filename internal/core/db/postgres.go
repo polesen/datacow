@@ -172,6 +172,35 @@ func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]Forei
 	return fks, rows.Err()
 }
 
+func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT kcu.column_name
+		FROM information_schema.table_constraints AS tc
+		JOIN information_schema.key_column_usage AS kcu
+			ON tc.constraint_name = kcu.constraint_name
+			AND tc.table_schema    = kcu.table_schema
+			AND tc.table_name      = kcu.table_name
+		WHERE tc.constraint_type = 'PRIMARY KEY'
+		  AND tc.table_schema    = 'public'
+		  AND tc.table_name      = $1
+		ORDER BY kcu.ordinal_position
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("primary key %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var cols []string
+	for rows.Next() {
+		var col string
+		if err := rows.Scan(&col); err != nil {
+			return nil, err
+		}
+		cols = append(cols, col)
+	}
+	return cols, rows.Err()
+}
+
 func (c *postgresClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
 	rows, err := c.db.QueryContext(ctx, query, args...)
 	if err != nil {

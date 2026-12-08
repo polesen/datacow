@@ -103,9 +103,9 @@ All configuration is done manually via YAML files — no admin UI required to ge
 **Must support (v1):**
 - PostgreSQL
 - MySQL
+- SQLite
 
 **Should support:**
-- SQLite
 - Microsoft SQL Server
 - Oracle
 
@@ -150,7 +150,7 @@ The TUI does *not* go through the HTTP API — this keeps it fast, zero-dependen
 
 **Scope:**
 - TUI only (no web app, no HTTP server)
-- Connect to PostgreSQL or MySQL via connection string
+- Connect to PostgreSQL, MySQL or SQLite via connection string
 - Auto-discover all tables
 - Navigate into a table and see its data, paged and readable
 - Basic sorting and filtering

@@ -99,6 +99,7 @@ func TestPresentationLayersDoNotImportDatabaseDrivers(t *testing.T) {
 		"database/sql",
 		"github.com/jackc/pgx",
 		"github.com/go-sql-driver/mysql",
+		"modernc.org/sqlite",
 	}
 	for _, dir := range []string{"internal/tui", "internal/api"} {
 		for _, path := range goFiles(t, dir) {

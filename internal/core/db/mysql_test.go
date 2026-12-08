@@ -33,150 +33,62 @@ func TestMySQL_Ping(t *testing.T) {
 	}
 }
 
-func TestMySQL_SchemaIntrospection(t *testing.T) {
+func TestMySQL_Conformance(t *testing.T) {
+	runClientConformance(t, mysqlConformanceFixture(t))
+}
+
+func mysqlConformanceFixture(t *testing.T) conformanceFixture {
+	t.Helper()
 	client := mysqlClient(t)
 	ctx := context.Background()
 
-	if _, err := queryExec(ctx, client, "DROP TABLE IF EXISTS dc_orders"); err != nil {
-		t.Fatalf("drop dc_orders: %v", err)
-	}
-	if _, err := queryExec(ctx, client, "DROP TABLE IF EXISTS dc_customers"); err != nil {
-		t.Fatalf("drop dc_customers: %v", err)
-	}
-	if _, err := queryExec(ctx, client, `
-		CREATE TABLE dc_customers (
-			id   INT AUTO_INCREMENT PRIMARY KEY,
-			name VARCHAR(255) NOT NULL,
+	for _, stmt := range []string{
+		"DROP VIEW IF EXISTS dc_active_customers",
+		"DROP TABLE IF EXISTS dc_orders",
+		"DROP TABLE IF EXISTS dc_pair",
+		"DROP TABLE IF EXISTS dc_customers",
+		"DROP TABLE IF EXISTS dc_probe",
+		`CREATE TABLE dc_customers (
+			id    INT AUTO_INCREMENT PRIMARY KEY,
+			name  VARCHAR(255) NOT NULL,
 			email VARCHAR(255)
-		)
-	`); err != nil {
-		t.Fatalf("create dc_customers: %v", err)
-	}
-	if _, err := queryExec(ctx, client, `
-		CREATE TABLE dc_orders (
+		)`,
+		`CREATE TABLE dc_orders (
 			id          INT AUTO_INCREMENT PRIMARY KEY,
 			customer_id INT NOT NULL,
 			amount      DECIMAL(10,2) NOT NULL,
 			CONSTRAINT fk_customer FOREIGN KEY (customer_id) REFERENCES dc_customers(id)
-		)
-	`); err != nil {
-		t.Fatalf("create dc_orders: %v", err)
+		)`,
+		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
+		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
+		"CREATE TABLE dc_pair (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (a, b))",
+		"CREATE TABLE dc_probe (i BIGINT, f DOUBLE, s TEXT, b BLOB, n TEXT, t DATETIME)",
+		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
+		`INSERT INTO dc_probe (i, f, s, b, n, t)
+		 VALUES (7, 1.5, 'hello', X'6279746573', NULL, '2026-01-02 03:04:05')`,
+	} {
+		if _, err := queryExec(ctx, client, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
 	}
+
 	t.Cleanup(func() {
-		queryExec(ctx, client, "DROP TABLE IF EXISTS dc_orders")    //nolint:errcheck
-		queryExec(ctx, client, "DROP TABLE IF EXISTS dc_customers") //nolint:errcheck
-	})
-
-	t.Run("ListTables", func(t *testing.T) {
-		entries, err := client.ListTables(ctx)
-		if err != nil {
-			t.Fatalf("ListTables: %v", err)
-		}
-		names := tableEntryNames(entries)
-		assertContains(t, names, "dc_customers")
-		assertContains(t, names, "dc_orders")
-		got := findTableEntry(entries, "dc_customers")
-		if got == nil || got.Kind != db.KindTable {
-			t.Errorf("dc_customers: got %+v, want KindTable", got)
+		for _, stmt := range []string{
+			"DROP VIEW IF EXISTS dc_active_customers",
+			"DROP TABLE IF EXISTS dc_orders",
+			"DROP TABLE IF EXISTS dc_pair",
+			"DROP TABLE IF EXISTS dc_customers",
+			"DROP TABLE IF EXISTS dc_probe",
+		} {
+			queryExec(ctx, client, stmt) //nolint:errcheck
 		}
 	})
 
-	t.Run("ListTables_View", func(t *testing.T) {
-		if _, err := queryExec(ctx, client, "DROP VIEW IF EXISTS dc_active_customers"); err != nil {
-			t.Fatalf("drop view: %v", err)
-		}
-		if _, err := queryExec(ctx, client, "CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers"); err != nil {
-			t.Fatalf("create view: %v", err)
-		}
-		t.Cleanup(func() {
-			queryExec(ctx, client, "DROP VIEW IF EXISTS dc_active_customers") //nolint:errcheck
-		})
-		entries, err := client.ListTables(ctx)
-		if err != nil {
-			t.Fatalf("ListTables: %v", err)
-		}
-		got := findTableEntry(entries, "dc_active_customers")
-		if got == nil || got.Kind != db.KindView {
-			t.Errorf("dc_active_customers: got %+v, want KindView", got)
-		}
-	})
-
-	t.Run("Indexes", func(t *testing.T) {
-		if _, err := queryExec(ctx, client, "CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)"); err != nil {
-			t.Fatalf("create index: %v", err)
-		}
-		t.Cleanup(func() {
-			queryExec(ctx, client, "DROP INDEX dc_customers_email_idx ON dc_customers") //nolint:errcheck
-		})
-		idx, err := client.Indexes(ctx, "dc_customers")
-		if err != nil {
-			t.Fatalf("Indexes: %v", err)
-		}
-		var found *db.Index
-		for i := range idx {
-			if idx[i].Name == "dc_customers_email_idx" {
-				found = &idx[i]
-			}
-		}
-		if found == nil {
-			t.Fatalf("dc_customers_email_idx not in %+v", idx)
-		}
-		if !found.Unique {
-			t.Error("expected unique index")
-		}
-		if len(found.Columns) != 1 || found.Columns[0] != "email" {
-			t.Errorf("columns: got %v, want [email]", found.Columns)
-		}
-	})
-
-	t.Run("Describe", func(t *testing.T) {
-		cols, err := client.Describe(ctx, "dc_customers")
-		if err != nil {
-			t.Fatalf("Describe: %v", err)
-		}
-		if len(cols) != 3 {
-			t.Fatalf("expected 3 columns, got %d", len(cols))
-		}
-		assertColumn(t, cols[0], "id", false)
-		assertColumn(t, cols[1], "name", false)
-		assertColumn(t, cols[2], "email", true)
-	})
-
-	t.Run("ForeignKeys", func(t *testing.T) {
-		fks, err := client.ForeignKeys(ctx, "dc_orders")
-		if err != nil {
-			t.Fatalf("ForeignKeys: %v", err)
-		}
-		if len(fks) != 1 {
-			t.Fatalf("expected 1 FK, got %d", len(fks))
-		}
-		if fks[0].Column != "customer_id" {
-			t.Errorf("FK column: got %q, want %q", fks[0].Column, "customer_id")
-		}
-		if fks[0].ReferencedTable != "dc_customers" {
-			t.Errorf("FK referenced table: got %q, want %q", fks[0].ReferencedTable, "dc_customers")
-		}
-		if fks[0].ReferencedColumn != "id" {
-			t.Errorf("FK referenced column: got %q, want %q", fks[0].ReferencedColumn, "id")
-		}
-	})
-
-	t.Run("Query", func(t *testing.T) {
-		if _, err := queryExec(ctx, client, "INSERT INTO dc_customers (name, email) VALUES ('Alice', 'alice@example.com')"); err != nil {
-			t.Fatalf("insert: %v", err)
-		}
-		rows, err := client.Query(ctx, "SELECT name, email FROM dc_customers WHERE name = ?", "Alice")
-		if err != nil {
-			t.Fatalf("Query: %v", err)
-		}
-		if len(rows) != 1 {
-			t.Fatalf("expected 1 row, got %d", len(rows))
-		}
-		name, _ := rows[0]["name"].([]byte)
-		if string(name) != "Alice" {
-			t.Errorf("name: got %v, want Alice", rows[0]["name"])
-		}
-	})
+	return conformanceFixture{
+		client:       client,
+		dialect:      db.DialectMySQL,
+		placeholders: [3]string{"?", "?", "?"},
+	}
 }
 
 func TestMySQL_TableStats(t *testing.T) {

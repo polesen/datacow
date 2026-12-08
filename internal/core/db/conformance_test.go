@@ -1,0 +1,206 @@
+package db_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/polesen/datacow/internal/core/db"
+)
+
+// conformanceFixture is a database that already holds the conformance schema.
+// The suite only reads, so a client whose connections are read-only can take
+// part.
+type conformanceFixture struct {
+	client       db.Client
+	dialect      db.Dialect
+	placeholders [3]string
+}
+
+func runClientConformance(t *testing.T, f conformanceFixture) {
+	t.Helper()
+	ctx := context.Background()
+	client := f.client
+
+	t.Run("Dialect", func(t *testing.T) {
+		if got := client.Dialect(); got != f.dialect {
+			t.Errorf("Dialect() = %q, want %q", got, f.dialect)
+		}
+	})
+
+	t.Run("ListTables", func(t *testing.T) {
+		entries, err := client.ListTables(ctx)
+		if err != nil {
+			t.Fatalf("ListTables: %v", err)
+		}
+		names := tableEntryNames(entries)
+		assertContains(t, names, "dc_customers")
+		assertContains(t, names, "dc_orders")
+		got := findTableEntry(entries, "dc_customers")
+		if got == nil || got.Kind != db.KindTable {
+			t.Errorf("dc_customers: got %+v, want KindTable", got)
+		}
+	})
+
+	t.Run("ListTables_View", func(t *testing.T) {
+		entries, err := client.ListTables(ctx)
+		if err != nil {
+			t.Fatalf("ListTables: %v", err)
+		}
+		got := findTableEntry(entries, "dc_active_customers")
+		if got == nil || got.Kind != db.KindView {
+			t.Errorf("dc_active_customers: got %+v, want KindView", got)
+		}
+	})
+
+	t.Run("Indexes", func(t *testing.T) {
+		idx, err := client.Indexes(ctx, "dc_customers")
+		if err != nil {
+			t.Fatalf("Indexes: %v", err)
+		}
+		var found *db.Index
+		for i := range idx {
+			if idx[i].Name == "dc_customers_email_idx" {
+				found = &idx[i]
+			}
+		}
+		if found == nil {
+			t.Fatalf("dc_customers_email_idx not in %+v", idx)
+		}
+		if !found.Unique {
+			t.Error("expected unique index")
+		}
+		if len(found.Columns) != 1 || found.Columns[0] != "email" {
+			t.Errorf("columns: got %v, want [email]", found.Columns)
+		}
+	})
+
+	t.Run("Describe", func(t *testing.T) {
+		cols, err := client.Describe(ctx, "dc_customers")
+		if err != nil {
+			t.Fatalf("Describe: %v", err)
+		}
+		if len(cols) != 3 {
+			t.Fatalf("expected 3 columns, got %d", len(cols))
+		}
+		assertColumn(t, cols[0], "id", false)
+		assertColumn(t, cols[1], "name", false)
+		assertColumn(t, cols[2], "email", true)
+		for _, c := range cols {
+			if c.Type == "" {
+				t.Errorf("column %q has an empty type", c.Name)
+			}
+		}
+	})
+
+	t.Run("ForeignKeys", func(t *testing.T) {
+		fks, err := client.ForeignKeys(ctx, "dc_orders")
+		if err != nil {
+			t.Fatalf("ForeignKeys: %v", err)
+		}
+		if len(fks) != 1 {
+			t.Fatalf("expected 1 FK, got %d", len(fks))
+		}
+		if fks[0].Column != "customer_id" {
+			t.Errorf("FK column: got %q, want %q", fks[0].Column, "customer_id")
+		}
+		if fks[0].ReferencedTable != "dc_customers" {
+			t.Errorf("FK referenced table: got %q, want %q", fks[0].ReferencedTable, "dc_customers")
+		}
+		if fks[0].ReferencedColumn != "id" {
+			t.Errorf("FK referenced column: got %q, want %q", fks[0].ReferencedColumn, "id")
+		}
+	})
+
+	t.Run("PrimaryKeyColumns", func(t *testing.T) {
+		for table, want := range map[string][]string{
+			"dc_customers": {"id"},
+			"dc_pair":      {"a", "b"},
+		} {
+			got, err := client.PrimaryKeyColumns(ctx, table)
+			if err != nil {
+				t.Fatalf("PrimaryKeyColumns(%s): %v", table, err)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("PrimaryKeyColumns(%s) = %v, want %v", table, got, want)
+			}
+		}
+	})
+
+	t.Run("Placeholder", func(t *testing.T) {
+		for i, want := range f.placeholders {
+			if got := client.Placeholder(i + 1); got != want {
+				t.Errorf("Placeholder(%d) = %q, want %q", i+1, got, want)
+			}
+		}
+	})
+
+	t.Run("Query", func(t *testing.T) {
+		rows, err := client.Query(ctx, "SELECT name, email FROM dc_customers WHERE name = "+client.Placeholder(1), "Alice")
+		if err != nil {
+			t.Fatalf("Query: %v", err)
+		}
+		if len(rows) != 1 {
+			t.Fatalf("expected 1 row, got %d", len(rows))
+		}
+		if got := valueString(rows[0]["name"]); got != "Alice" {
+			t.Errorf("name: got %v, want Alice", rows[0]["name"])
+		}
+		if rows[0]["email"] != nil {
+			t.Errorf("email: got %v, want nil", rows[0]["email"])
+		}
+	})
+
+	t.Run("Query_Empty", func(t *testing.T) {
+		rows, err := client.Query(ctx, "SELECT name FROM dc_customers WHERE name = "+client.Placeholder(1), "Nobody")
+		if err != nil {
+			t.Fatalf("Query: %v", err)
+		}
+		if len(rows) != 0 {
+			t.Errorf("expected no rows, got %d", len(rows))
+		}
+	})
+
+	t.Run("Query_Types", func(t *testing.T) {
+		rows, err := client.Query(ctx, "SELECT i, f, s, b, n, t FROM dc_probe")
+		if err != nil {
+			t.Fatalf("Query: %v", err)
+		}
+		if len(rows) != 1 {
+			t.Fatalf("expected 1 row, got %d", len(rows))
+		}
+		row := rows[0]
+		if got, ok := row["i"].(int64); !ok || got != 7 {
+			t.Errorf("i: got %T %v, want int64 7", row["i"], row["i"])
+		}
+		if got, ok := row["f"].(float64); !ok || got != 1.5 {
+			t.Errorf("f: got %T %v, want float64 1.5", row["f"], row["f"])
+		}
+		if got := valueString(row["s"]); got != "hello" {
+			t.Errorf("s: got %T %v, want hello", row["s"], row["s"])
+		}
+		if got, ok := row["b"].([]byte); !ok || string(got) != "bytes" {
+			t.Errorf("b: got %T %v, want []byte bytes", row["b"], row["b"])
+		}
+		if row["n"] != nil {
+			t.Errorf("n: got %v, want nil", row["n"])
+		}
+		if _, ok := row["t"].(time.Time); !ok {
+			t.Errorf("t: got %T %v, want time.Time", row["t"], row["t"])
+		}
+	})
+}
+
+// Postgres returns string for text; MySQL returns []byte for VARCHAR and TEXT.
+func valueString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	default:
+		return fmt.Sprint(v)
+	}
+}

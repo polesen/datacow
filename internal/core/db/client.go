@@ -35,6 +35,10 @@ type Client interface {
 	// Indexes returns all indexes on a table.
 	Indexes(ctx context.Context, table string) ([]Index, error)
 
+	// PrimaryKeyColumns returns the primary-key columns in key order, or nil
+	// when the table has no primary key.
+	PrimaryKeyColumns(ctx context.Context, table string) ([]string, error)
+
 	// Query executes a SQL SELECT and returns rows as generic maps.
 	Query(ctx context.Context, sql string, args ...any) ([]map[string]any, error)
 
