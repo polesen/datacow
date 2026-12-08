@@ -25,10 +25,10 @@ git diff --name-only origin/main...HEAD
 
 | # | Trigger | Check | Source |
 |---|---|---|---|
-| 1 | `internal/core/db/connect.go`, DSN parsing, a new driver | Postgres and MySQL DSNs, `sslmode`, special characters in the password, IPv6, context cancellation, `Ping`, `Close`, and readable errors | 000002, 000018 |
-| 2 | `internal/core/db/*.go` `Query` / `Describe` / `ForeignKeys` / `Indexes` | `NULL`, `[]byte`, `time.Time`, numeric and duplicate-column values, empty result, `rows.Err`, both drivers | 000002, 000013 |
+| 1 | `internal/core/db/connect.go`, DSN parsing, a new driver | Postgres, MySQL and SQLite DSNs, `sslmode`, special characters in the password, IPv6, a missing SQLite file, in-memory rejection, context cancellation, `Ping`, `Close`, and readable errors | 000002, 000018, 000035 |
+| 2 | `internal/core/db/*.go` `Query` / `Describe` / `ForeignKeys` / `Indexes` | `NULL`, `[]byte`, `time.Time`, numeric and duplicate-column values, empty result, `rows.Err`, every driver | 000002, 000013 |
 | 3 | `internal/core/dataset/executor.go`, `QueryOptions` | Filter values are parameters, identifiers are whitelisted, operators are the closed set, page/page-size defaults, offset/limit arithmetic, `SkipCount`/`OnlyCount`, count/data concurrency | 000003, 000026, 000031 |
-| 4 | `internal/core/schema` | Cache refresh, zero tables, permission denied, views, FK/index errors, Postgres/MySQL differences | 000012, 000015 |
+| 4 | `internal/core/schema` | Cache refresh, zero tables, permission denied, views, FK/index errors, driver differences, virtual tables | 000012, 000015, 000035 |
 | 5 | `internal/core/config` | Atomic save, missing file, unknown fields, invalid dataset, YAML round-trip, zero-config fallback, `UpdateDatasetSQL`, `AppendPerspective` idempotency | 000010, 000030, 000032 |
 | 6 | `internal/core/export` | CSV quoting/round-trip, formula-like prefixes (`=`, `+`, `-`, `@`) — decide whether to preserve or neutralise them and assert the choice, Excel cell limits, `nil`/`[]byte`, cancellation, partial file on error, more than 500 rows | 000007, 000013, 000017 |
 | 7 | `internal/core/dataset/resolver.go` | Table/view discovery, YAML dataset names, duplicate names, SQL vs table, perspectives, multi-datasource, no tables | 000003, 000010, 000011, 000030 |
@@ -39,7 +39,7 @@ git diff --name-only origin/main...HEAD
 | 12 | Cell viewer and save-to-file | Long/binary values, empty cell, cancel, save path, file permissions | 000013, 000017 |
 | 13 | SQL editor and dataset config | Bad SQL error, save to config, completions, cancel, no mutation of other datasets | 000032 |
 | 14 | Multi-datasource picker | Multiple datasources, connection error, switch, dataset reload, active label | 000011 |
-| 15 | `.github/workflows` | actionlint, least privilege, pinned actions, no secrets in logs, Postgres/MySQL services, race step | CI and release workflow |
+| 15 | `.github/workflows` | actionlint, least privilege, pinned actions, no secrets in logs, Postgres/MySQL services (SQLite needs none), race step | CI and release workflow |
 | 16 | `go.mod` / `go.sum` | `go mod tidy`, a line in the PR justifying any new dependency, license/vulnerability check, no hand edits to `go.sum` | supply chain |
 | 17 | `opencode.jsonc`, `.claude/settings.json` | Deny rules still cover secrets, `go.sum`, force-push, `main`, and `gh pr merge`; no overmatching; `make doctor` passes | setup migration |
 | 18 | User-facing docs, README, `--help`, error messages | README key table matches `keys.go`, `docs/FEATURES.md` is current, no stale `make preflight` or `/done` commands | setup migration |

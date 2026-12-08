@@ -153,10 +153,12 @@ Candidates: Svelte/SvelteKit (lightweight, fast HMR), React + Vite.
 
 ## Database Drivers
 
-Must support (v1): PostgreSQL, MySQL
-Should support: SQLite, MSSQL, Oracle
+Must support (v1): PostgreSQL, MySQL, SQLite
+Should support: MSSQL, Oracle
 
-All drivers implement the same `core/db.Client` interface. Adding a new DB = new file in `/internal/core/db/`.
+All drivers implement the same `core/db.Client` interface. Adding a new DB = a driver
+file in `/internal/core/db/`, its `PrimaryKeyColumns` catalog query, a fixture in the
+shared conformance suite, and the docs that list supported vendors.
 
 ## Development Setup
 
@@ -165,7 +167,7 @@ Everything runs on the host. There is no devcontainer.
 ```bash
 make doctor                                    # check tools; prints install hints
 docker compose -f docker-compose.dev.yml up -d # test Postgres + MySQL
-make seed                                      # generate and load sample DBs
+make seed                                      # sample DBs; includes .tmp/datacow_sample.db
 
 make run ARGS='--connection-string="postgres://datacow:datacow@127.0.0.1:5432/datacow_sample"'
 make test                                      # gotestsum

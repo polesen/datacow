@@ -35,7 +35,7 @@ brew install polesen/tap/datacow
 - **Schema explorer** — browse the full schema tree (tables, columns, types)
 - **Multi-datasource** — switch between multiple databases in one session
 - **Custom datasets** — define named views as saved SQL queries via YAML config
-- **PostgreSQL and MySQL** — full support for both; SQLite, MSSQL, Oracle planned
+- **PostgreSQL, MySQL and SQLite** — full support for all three; MSSQL, Oracle planned
 
 ---
 
@@ -46,6 +46,7 @@ brew install polesen/tap/datacow
 ```bash
 datacow --connection-string="postgres://user:pass@localhost/mydb"
 datacow --connection-string="mysql://user:pass@localhost/mydb"
+datacow --connection-string="sqlite:///path/to/app.db"
 ```
 
 All tables and views are auto-discovered as datasets. No configuration required.
@@ -59,11 +60,13 @@ datasources:
     connection_string: postgres://user:pass@prod-host/mydb
   - name: analytics
     connection_string: mysql://user:pass@analytics-host/reports
+  - name: local
+    connection_string: sqlite:///Users/you/app.db
 
 datasets:
   - name: recent_orders
     datasource: production
-    query: "SELECT * FROM orders WHERE created_at > now() - interval '7 days'"
+    sql: "SELECT * FROM orders WHERE created_at > now() - interval '7 days'"
 ```
 
 ```bash
@@ -144,6 +147,7 @@ make seed                                    # load sample databases
 make test                                    # gotestsum
 make test-race                               # with the race detector
 make run ARGS='--connection-string="postgres://datacow:datacow@127.0.0.1:5432/datacow_sample"'
+make run ARGS='--connection-string="sqlite://.tmp/datacow_sample.db"'
 make build
 ```
 
@@ -186,9 +190,9 @@ The TUI does not go through an HTTP API — it uses the core library directly. T
 
 ## Status
 
-Early development. Core TUI is functional and usable against PostgreSQL and MySQL. No stable release yet.
+Early development. Core TUI is functional and usable against PostgreSQL, MySQL and SQLite. No stable release yet.
 
-**Implemented:** TUI, PostgreSQL + MySQL drivers, filter/sort/export, FK drill-down, query log, cell viewer, schema explorer, multi-datasource, YAML config + custom datasets.
+**Implemented:** TUI, PostgreSQL + MySQL + SQLite drivers, filter/sort/export, FK drill-down, query log, cell viewer, schema explorer, multi-datasource, YAML config + custom datasets.
 
 **Planned:** HTTP API, web app, natural language filtering via LLM.
 

@@ -6,6 +6,7 @@ package db_test
 //   DI01: postgresClient.Dialect() returns DialectPostgres → TestAC_DI01_PostgresDialect
 //   DI02: mysqlClient.Dialect() returns DialectMySQL       → TestAC_DI02_MySQLDialect
 //   DI03: both clients still implement db.Client            → TestAC_DI03_BothClientsImplementInterface
+//   DI04: sqliteClient.Dialect() returns DialectSQLite       → TestAC_DI04_SQLiteDialect
 
 import (
 	"testing"
@@ -39,4 +40,16 @@ func TestAC_DI03_BothClientsImplementInterface(t *testing.T) {
 	// satisfy the interface the package will not build.
 	_ = postgresClient
 	_ = mysqlClient
+}
+
+// DI04 — sqliteClient.Dialect() returns DialectSQLite.
+func TestAC_DI04_SQLiteDialect(t *testing.T) {
+	c, err := db.Connect("sqlite://" + writableSQLite(t))
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = c.Close() }()
+	if got := c.Dialect(); got != db.DialectSQLite {
+		t.Errorf("sqliteClient.Dialect() = %q; want %q", got, db.DialectSQLite)
+	}
 }

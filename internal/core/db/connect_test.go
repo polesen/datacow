@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,7 +154,7 @@ func TestConnect_UnsupportedDSN(t *testing.T) {
 
 func TestConnect_SQLiteFileURIWithParams(t *testing.T) {
 	path := writableSQLite(t)
-	client, err := db.Connect(fmt.Sprintf("file:%s?mode=ro", path))
+	client, err := db.Connect("file:" + path + "?mode=ro")
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
