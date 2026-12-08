@@ -1,6 +1,8 @@
 package db
 
 import (
+	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -13,24 +15,44 @@ const (
 	QueryKindSystem                  // schema introspection / datacow-internal
 )
 
-// QueryEntry records a single query invocation.
+// QueryStatement is one SQL statement the driver sent for a QueryLog entry.
+type QueryStatement struct {
+	SQL      string
+	Args     []any
+	Duration time.Duration
+}
+
+// QueryEntry records one logged client call, which may run several SQL
+// statements (for example index discovery).
 type QueryEntry struct {
-	ID        int
-	Label     string
-	SQL       string
-	Kind      QueryKind
-	StartedAt time.Time
-	Duration  time.Duration // 0 = still running
-	RowCount  int64
-	Error     error
+	ID         int
+	Label      string
+	SQL        string // statements joined for display, e.g. the TUI preview
+	Datasource string
+	Statements []QueryStatement
+	Kind       QueryKind
+	StartedAt  time.Time
+	Duration   time.Duration // 0 = still running
+	RowCount   int64
+	Error      error
+
+	recorder *sqlRecorder // per-call SQL collector, nil once the entry ends
+}
+
+// QuerySink receives every completed QueryEntry. Record must not block the
+// query goroutine.
+type QuerySink interface {
+	Record(QueryEntry)
 }
 
 // QueryLog is a thread-safe ring buffer tracking in-flight and completed queries.
 type QueryLog struct {
-	mu      sync.RWMutex
-	nextID  int
-	running map[int]*QueryEntry // in-flight; Duration==0
-	history []QueryEntry        // completed, newest-first, cap 200
+	mu         sync.RWMutex
+	nextID     int
+	running    map[int]*QueryEntry // in-flight; Duration==0
+	history    []QueryEntry        // completed, newest-first, cap 200
+	datasource string
+	sink       QuerySink
 }
 
 // NewQueryLog returns an empty QueryLog.
@@ -40,35 +62,67 @@ func NewQueryLog() *QueryLog {
 	}
 }
 
-func (l *QueryLog) begin(label, sql string, kind QueryKind) int {
+// Configure tags subsequent entries with datasource and sends completed entries
+// to sink. A nil sink disables file logging.
+func (l *QueryLog) Configure(datasource string, sink QuerySink) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.datasource = datasource
+	l.sink = sink
+}
+
+// begin starts an entry and returns a context carrying the recorder the driver
+// helpers write per-statement SQL into.
+func (l *QueryLog) begin(ctx context.Context, label, sql string, kind QueryKind) (context.Context, int) {
+	rec := &sqlRecorder{}
+
+	l.mu.Lock()
 	id := l.nextID
 	l.nextID++
 	l.running[id] = &QueryEntry{
-		ID:        id,
-		Label:     label,
-		SQL:       sql,
-		Kind:      kind,
-		StartedAt: time.Now(),
+		ID:         id,
+		Label:      label,
+		SQL:        sql,
+		Datasource: l.datasource,
+		Kind:       kind,
+		StartedAt:  time.Now(),
+		recorder:   rec,
 	}
-	return id
+	l.mu.Unlock()
+
+	return context.WithValue(ctx, sqlRecorderKey{}, rec), id
 }
 
 func (l *QueryLog) end(id int, rowCount int64, err error) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	e, ok := l.running[id]
 	if !ok {
+		l.mu.Unlock()
 		return
 	}
 	delete(l.running, id)
 	e.Duration = time.Since(e.StartedAt)
 	e.RowCount = rowCount
 	e.Error = err
-	l.history = append([]QueryEntry{*e}, l.history...)
+	e.Statements = e.recorder.snapshot()
+	e.recorder = nil
+	if len(e.Statements) > 0 {
+		parts := make([]string, len(e.Statements))
+		for i, s := range e.Statements {
+			parts[i] = s.SQL
+		}
+		e.SQL = strings.Join(parts, "\n\n")
+	}
+	entry := *e
+	l.history = append([]QueryEntry{entry}, l.history...)
 	if len(l.history) > 200 {
 		l.history = l.history[:200]
+	}
+	sink := l.sink
+	l.mu.Unlock()
+
+	if sink != nil {
+		sink.Record(entry)
 	}
 }
 

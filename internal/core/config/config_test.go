@@ -145,6 +145,24 @@ func TestLoad_EmptyFile(t *testing.T) {
 	}
 }
 
+func TestLoad_QueryLog(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "datacow.yaml", `
+query_log: ~/.datacow/queries.jsonl
+
+datasources:
+  - name: production
+    connection_string: postgres://user:pass@prod/mydb
+`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.QueryLog != "~/.datacow/queries.jsonl" {
+		t.Errorf("query_log = %q, want ~/.datacow/queries.jsonl", cfg.QueryLog)
+	}
+}
+
 func TestDefaultPaths(t *testing.T) {
 	paths := config.DefaultPaths()
 	if len(paths) < 2 {

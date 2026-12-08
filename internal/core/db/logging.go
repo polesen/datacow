@@ -24,42 +24,45 @@ func (c *LoggingClient) Ping(ctx context.Context) error {
 }
 
 func (c *LoggingClient) ListTables(ctx context.Context) ([]TableEntry, error) {
-	id := c.log.begin("list tables", "", QueryKindSystem)
+	ctx, id := c.log.begin(ctx, "list tables", "", QueryKindSystem)
 	entries, err := c.inner.ListTables(ctx)
 	c.log.end(id, int64(len(entries)), err)
 	return entries, err
 }
 
 func (c *LoggingClient) Describe(ctx context.Context, table string) ([]Column, error) {
-	id := c.log.begin("describe "+table, "", QueryKindSystem)
+	ctx, id := c.log.begin(ctx, "describe "+table, "", QueryKindSystem)
 	cols, err := c.inner.Describe(ctx, table)
 	c.log.end(id, int64(len(cols)), err)
 	return cols, err
 }
 
 func (c *LoggingClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
-	id := c.log.begin("FK "+table, "", QueryKindSystem)
+	ctx, id := c.log.begin(ctx, "FK "+table, "", QueryKindSystem)
 	fks, err := c.inner.ForeignKeys(ctx, table)
 	c.log.end(id, int64(len(fks)), err)
 	return fks, err
 }
 
 func (c *LoggingClient) Indexes(ctx context.Context, table string) ([]Index, error) {
-	id := c.log.begin("indexes "+table, "", QueryKindSystem)
+	ctx, id := c.log.begin(ctx, "indexes "+table, "", QueryKindSystem)
 	idx, err := c.inner.Indexes(ctx, table)
 	c.log.end(id, int64(len(idx)), err)
 	return idx, err
 }
 
 func (c *LoggingClient) Query(ctx context.Context, sql string, args ...any) ([]map[string]any, error) {
-	id := c.log.begin("query", sql, kindFromSQL(sql))
+	ctx, id := c.log.begin(ctx, "query", sql, kindFromSQL(sql))
 	rows, err := c.inner.Query(ctx, sql, args...)
 	c.log.end(id, int64(len(rows)), err)
 	return rows, err
 }
 
 func (c *LoggingClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
-	return c.inner.PrimaryKeyColumns(ctx, table)
+	ctx, id := c.log.begin(ctx, "pk "+table, "", QueryKindSystem)
+	cols, err := c.inner.PrimaryKeyColumns(ctx, table)
+	c.log.end(id, int64(len(cols)), err)
+	return cols, err
 }
 
 func (c *LoggingClient) Placeholder(n int) string {
@@ -79,7 +82,7 @@ func (c *LoggingClient) TableStats(ctx context.Context, table string) (TableStat
 	if !ok {
 		return TableStats{}, fmt.Errorf("statistics not available for this database")
 	}
-	id := c.log.begin("info "+table, "", QueryKindSystem)
+	ctx, id := c.log.begin(ctx, "info "+table, "", QueryKindSystem)
 	stats, err := sp.TableStats(ctx, table)
 	c.log.end(id, 0, err)
 	return stats, err

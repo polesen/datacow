@@ -143,7 +143,7 @@ func (c *sqliteClient) Ping(ctx context.Context) error {
 // ListTables reads pragma_table_list, which separates real tables from the
 // shadow tables FTS5 creates.
 func (c *sqliteClient) ListTables(ctx context.Context) ([]TableEntry, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT name, type
 		FROM pragma_table_list
 		WHERE schema = 'main'
@@ -172,7 +172,7 @@ func (c *sqliteClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 }
 
 func (c *sqliteClient) Describe(ctx context.Context, table string) ([]Column, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT name, type, "notnull", pk
 		FROM pragma_table_info(?)
 		ORDER BY cid
@@ -197,7 +197,7 @@ func (c *sqliteClient) Describe(ctx context.Context, table string) ([]Column, er
 }
 
 func (c *sqliteClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT "from", "table", "to"
 		FROM pragma_foreign_key_list(?)
 		ORDER BY id, seq
@@ -219,7 +219,7 @@ func (c *sqliteClient) ForeignKeys(ctx context.Context, table string) ([]Foreign
 }
 
 func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT name, "unique"
 		FROM pragma_index_list(?)
 		ORDER BY name
@@ -259,7 +259,7 @@ func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, erro
 }
 
 func (c *sqliteClient) indexColumns(ctx context.Context, name string) ([]string, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT name
 		FROM pragma_index_info(?)
 		ORDER BY seqno
@@ -286,7 +286,7 @@ func (c *sqliteClient) indexColumns(ctx context.Context, name string) ([]string,
 // PrimaryKeyColumns reads pragma_table_info because INTEGER PRIMARY KEY has no
 // index row to inspect.
 func (c *sqliteClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT name
 		FROM pragma_table_info(?)
 		WHERE pk > 0
@@ -309,7 +309,7 @@ func (c *sqliteClient) PrimaryKeyColumns(ctx context.Context, table string) ([]s
 }
 
 func (c *sqliteClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
-	rows, err := c.db.QueryContext(ctx, query, args...)
+	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}

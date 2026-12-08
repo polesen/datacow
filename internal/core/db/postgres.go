@@ -43,7 +43,7 @@ func (c *postgresClient) Ping(ctx context.Context) error {
 }
 
 func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT table_name, table_type
 		FROM information_schema.tables
 		WHERE table_schema = 'public'
@@ -71,7 +71,7 @@ func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 }
 
 func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT
 			i.relname                       AS index_name,
 			ix.indisunique                  AS is_unique,
@@ -124,7 +124,7 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 }
 
 func (c *postgresClient) Describe(ctx context.Context, table string) ([]Column, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT column_name, data_type, is_nullable
 		FROM information_schema.columns
 		WHERE table_schema = 'public'
@@ -150,7 +150,7 @@ func (c *postgresClient) Describe(ctx context.Context, table string) ([]Column, 
 }
 
 func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT
 			kcu.column_name,
 			ccu.table_name  AS referenced_table,
@@ -184,7 +184,7 @@ func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]Forei
 }
 
 func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT kcu.column_name
 		FROM information_schema.table_constraints AS tc
 		JOIN information_schema.key_column_usage AS kcu
@@ -213,7 +213,7 @@ func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([
 }
 
 func (c *postgresClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
-	rows, err := c.db.QueryContext(ctx, query, args...)
+	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
@@ -254,7 +254,7 @@ func (c *postgresClient) Close() error {
 }
 
 func (c *postgresClient) TableStats(ctx context.Context, table string) (TableStats, error) {
-	row := c.db.QueryRowContext(ctx, `
+	row := queryRowContext(ctx, c.db, `
 		SELECT
 			c.reltuples::bigint                    AS row_estimate,
 			pg_total_relation_size(c.oid)          AS total_bytes,

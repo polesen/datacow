@@ -12,6 +12,7 @@ import (
 type Config struct {
 	Datasources []DatasourceConfig `yaml:"datasources"`
 	Datasets    []DatasetConfig    `yaml:"datasets"`
+	QueryLog    string             `yaml:"query_log,omitempty"`
 }
 
 type DatasourceConfig struct {

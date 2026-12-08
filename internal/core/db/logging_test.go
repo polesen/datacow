@@ -210,3 +210,95 @@ func TestLoggingClient_PassThrough(t *testing.T) {
 		t.Error("Ping should pass through")
 	}
 }
+
+// recordingStubClient records SQL through the ctx recorder, the way a real
+// driver does, so LoggingClient entries carry the statements.
+type recordingStubClient struct {
+	stubClient
+	listSQL  string
+	querySQL string
+}
+
+func (s *recordingStubClient) ListTables(ctx context.Context) ([]TableEntry, error) {
+	finish := recordQuery(ctx, s.listSQL, nil)
+	finish()
+	return s.tables, nil
+}
+
+func (s *recordingStubClient) Query(ctx context.Context, sql string, args ...any) ([]map[string]any, error) {
+	finish := recordQuery(ctx, sql, args)
+	finish()
+	return s.rows, nil
+}
+
+func TestLoggingClient_ListTablesCapturesSQL(t *testing.T) {
+	const listSQL = "SELECT table_name FROM pragma_table_list"
+	stub := &recordingStubClient{
+		stubClient: stubClient{tables: []TableEntry{{Name: "orders", Kind: KindTable}}},
+		listSQL:    listSQL,
+	}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	if _, err := lc.ListTables(context.Background()); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	e := history[0]
+	if e.SQL != listSQL {
+		t.Errorf("want SQL=%q, got %q", listSQL, e.SQL)
+	}
+	if len(e.Statements) != 1 || e.Statements[0].SQL != listSQL {
+		t.Errorf("want one recorded statement %q, got %+v", listSQL, e.Statements)
+	}
+}
+
+func TestLoggingClient_QueryWithArgsCapturesStatement(t *testing.T) {
+	const querySQL = "SELECT * FROM orders WHERE id = $1"
+	stub := &recordingStubClient{
+		stubClient: stubClient{rows: []map[string]any{{"id": 1}}},
+		querySQL:   querySQL,
+	}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	if _, err := lc.Query(context.Background(), querySQL, 1); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	e := history[0]
+	if len(e.Statements) != 1 {
+		t.Fatalf("want 1 statement, got %+v", e.Statements)
+	}
+	if len(e.Statements[0].Args) != 1 || e.Statements[0].Args[0] != 1 {
+		t.Errorf("want args [1], got %v", e.Statements[0].Args)
+	}
+}
+
+func TestLoggingClient_PrimaryKeyColumns(t *testing.T) {
+	ql := NewQueryLog()
+	lc := NewLoggingClient(&stubClient{}, ql)
+
+	if _, err := lc.PrimaryKeyColumns(context.Background(), "orders"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	if history[0].Label != "pk orders" {
+		t.Errorf("want label 'pk orders', got %q", history[0].Label)
+	}
+	if history[0].Kind != QueryKindSystem {
+		t.Errorf("want QueryKindSystem, got %v", history[0].Kind)
+	}
+}

@@ -55,6 +55,8 @@ All tables and views are auto-discovered as datasets. No configuration required.
 
 ```yaml
 # datacow.yaml
+query_log: ~/.datacow/queries.jsonl
+
 datasources:
   - name: production
     connection_string: postgres://user:pass@prod-host/mydb
@@ -72,6 +74,22 @@ datasets:
 ```bash
 datacow --config datacow.yaml
 ```
+
+### Query log file
+
+`datacow --query-log ~/.datacow/queries.jsonl` (or `query_log:` in the config
+file) appends one JSON line per completed database operation, mode `0600`. Each line
+records the timestamp, datasource, duration, row count, error, and the real SQL
+sent to the database, schema introspection included. A leading `~` is expanded.
+The log is append-only, so restarting datacow keeps the existing file. Read the
+system queries with `jq`:
+
+```bash
+jq -r 'select(.kind == "system") | .queries[].sql' ~/.datacow/queries.jsonl
+```
+
+Bound arguments are recorded, so the file can contain database values. The
+`0600` mode keeps it private to the account that ran datacow.
 
 ### Keybindings
 
