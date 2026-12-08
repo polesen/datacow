@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -25,6 +27,7 @@ func main() {
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
+	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 
 	serve := &cobra.Command{
 		Use:   "serve",
@@ -46,10 +49,28 @@ func main() {
 func runTUI(cmd *cobra.Command, args []string) error {
 	connStr, _ := cmd.Flags().GetString("connection-string") // error only if flag unregistered or wrong type, impossible here
 	configPath, _ := cmd.Flags().GetString("config")         // same
+	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 
 	cfg, loadedConfigPath, err := loadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+
+	if queryLogPath == "" {
+		queryLogPath = cfg.QueryLog
+	}
+	var queryLogSink db.QuerySink
+	if queryLogPath != "" {
+		if path, err := expandHome(queryLogPath); err != nil {
+			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
+		} else if sink, err := db.NewFileSink(path); err != nil {
+			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
+		} else {
+			queryLogSink = sink
+			// Best effort: the session is ending and there is no caller left
+			// to report a close error to.
+			defer func() { _ = sink.Close() }()
+		}
 	}
 
 	var (
@@ -88,6 +109,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		ActiveDatasource: activeDatasource,
 		Datasources:      cfg.Datasources,
 		ConfigPath:       loadedConfigPath,
+		QueryLogSink:     queryLogSink,
 	}
 
 	app := tui.New(tuiCfg, client, connErr)
@@ -96,6 +118,17 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	p := tea.NewProgram(app)
 	_, err = p.Run()
 	return err
+}
+
+func expandHome(path string) (string, error) {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, strings.TrimPrefix(path, "~")), nil
 }
 
 // loadConfig loads config from an explicit path or searches the default locations.

@@ -70,6 +70,9 @@ type Config struct {
 
 	// ConfigPath is the path of the config file that was loaded, or "" for zero-config mode.
 	ConfigPath string
+
+	// QueryLogSink receives every completed query when file query logging is on.
+	QueryLogSink db.QuerySink
 }
 
 // schemaCacheReadyMsg signals that the initial schema cache load completed.
@@ -169,6 +172,11 @@ func New(cfg Config, client db.Client, connErr error) *App {
 // Returns a tea.Cmd that starts the schema cache load in the background.
 func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	queryLog := db.NewQueryLog()
+	tag := name
+	if tag == "" {
+		tag = a.connLabel
+	}
+	queryLog.Configure(tag, a.cfg.QueryLogSink)
 	lc := db.NewLoggingClient(client, queryLog)
 	resolver := dataset.NewResolver(lc, a.cfg.ConfigDatasets, name)
 	executor := dataset.NewExecutor(lc)

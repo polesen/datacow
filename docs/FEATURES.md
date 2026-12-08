@@ -61,6 +61,7 @@ statistics are not available.
 |---|---|---|---|
 | Edit dataset SQL | `E` | SQL editor opens with completions; save updates config | `views/sqleditor_test.go` |
 | Toggle query log | `L` | Running and history entries; user vs internal filter | `app_test.go` |
+| Query log file | `--query-log`, `query_log:` | JSONL file appends one line per query with the real SQL | `querylog_file_acceptance_test.go` |
 
 ## Layout and system
 

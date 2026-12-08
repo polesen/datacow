@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -13,12 +14,12 @@ func TestQueryLog_RunningCount(t *testing.T) {
 		t.Fatalf("want 0, got %d", got)
 	}
 
-	id1 := ql.begin("query 1", "SELECT 1", QueryKindUser)
+	_, id1 := ql.begin(context.Background(), "query 1", "SELECT 1", QueryKindUser)
 	if got := ql.RunningCount(); got != 1 {
 		t.Fatalf("want 1, got %d", got)
 	}
 
-	id2 := ql.begin("query 2", "SELECT 2", QueryKindSystem)
+	_, id2 := ql.begin(context.Background(), "query 2", "SELECT 2", QueryKindSystem)
 	if got := ql.RunningCount(); got != 2 {
 		t.Fatalf("want 2, got %d", got)
 	}
@@ -41,7 +42,7 @@ func TestQueryLog_CurrentLabel(t *testing.T) {
 		t.Fatalf("want empty, got %q", got)
 	}
 
-	id := ql.begin("list tables", "", QueryKindSystem)
+	_, id := ql.begin(context.Background(), "list tables", "", QueryKindSystem)
 	label := ql.CurrentLabel()
 	if label == "" {
 		t.Fatal("want non-empty label while running")
@@ -56,8 +57,8 @@ func TestQueryLog_CurrentLabel(t *testing.T) {
 func TestQueryLog_Snapshot(t *testing.T) {
 	ql := NewQueryLog()
 
-	id1 := ql.begin("query", "SELECT * FROM orders", QueryKindUser)
-	id2 := ql.begin("list tables", "", QueryKindSystem)
+	_, id1 := ql.begin(context.Background(), "query", "SELECT * FROM orders", QueryKindUser)
+	_, id2 := ql.begin(context.Background(), "list tables", "", QueryKindSystem)
 
 	running, history := ql.Snapshot()
 	if len(running) != 2 {
@@ -94,7 +95,7 @@ func TestQueryLog_HistoryCap(t *testing.T) {
 	ql := NewQueryLog()
 
 	for i := range 210 {
-		id := ql.begin("query", "SELECT 1", QueryKindUser)
+		_, id := ql.begin(context.Background(), "query", "SELECT 1", QueryKindUser)
 		ql.end(id, int64(i), nil)
 	}
 
@@ -107,10 +108,10 @@ func TestQueryLog_HistoryCap(t *testing.T) {
 func TestQueryLog_HistoryNewestFirst(t *testing.T) {
 	ql := NewQueryLog()
 
-	id1 := ql.begin("first", "", QueryKindUser)
+	_, id1 := ql.begin(context.Background(), "first", "", QueryKindUser)
 	ql.end(id1, 0, nil)
 
-	id2 := ql.begin("second", "", QueryKindUser)
+	_, id2 := ql.begin(context.Background(), "second", "", QueryKindUser)
 	ql.end(id2, 0, nil)
 
 	_, history := ql.Snapshot()
@@ -135,7 +136,7 @@ func TestQueryLog_ThreadSafety(t *testing.T) {
 	for i := range goroutines {
 		go func(i int) {
 			defer wg.Done()
-			id := ql.begin("query", "SELECT 1", QueryKindUser)
+			_, id := ql.begin(context.Background(), "query", "SELECT 1", QueryKindUser)
 			time.Sleep(time.Millisecond)
 			ql.end(id, int64(i), nil)
 			_ = ql.RunningCount()
@@ -161,7 +162,7 @@ func TestQueryLog_QueryEntryFields(t *testing.T) {
 	ql := NewQueryLog()
 
 	before := time.Now()
-	id := ql.begin("list tables", "", QueryKindSystem)
+	_, id := ql.begin(context.Background(), "list tables", "", QueryKindSystem)
 	time.Sleep(2 * time.Millisecond)
 	ql.end(id, 7, nil)
 

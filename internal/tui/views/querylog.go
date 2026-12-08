@@ -211,7 +211,7 @@ func (v QueryLogView) View() string {
 			if maxW < 20 {
 				maxW = 20
 			}
-			sb.WriteString(v.theme.StatusDesc.Render(truncate(selected.SQL, maxW)))
+			sb.WriteString(v.theme.StatusDesc.Render(truncate(oneLine(selected.SQL), maxW)))
 			sb.WriteString("\n")
 		}
 	}
@@ -277,6 +277,12 @@ func kindBadge(t *style.Theme, k db.QueryKind) string {
 	default:
 		return t.StatusKey.Render("user")
 	}
+}
+
+// oneLine collapses whitespace so a multiline SQL preview stays on the single
+// line the layout reserves for it.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func truncate(s string, max int) string {

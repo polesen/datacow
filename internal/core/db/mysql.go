@@ -44,7 +44,7 @@ func (c *mysqlClient) Ping(ctx context.Context) error {
 }
 
 func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT TABLE_NAME, TABLE_TYPE
 		FROM information_schema.TABLES
 		WHERE TABLE_SCHEMA = DATABASE()
@@ -72,7 +72,7 @@ func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 }
 
 func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
 		FROM information_schema.STATISTICS
 		WHERE TABLE_SCHEMA = DATABASE()
@@ -116,7 +116,7 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 }
 
 func (c *mysqlClient) Describe(ctx context.Context, table string) ([]Column, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE
 		FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = DATABASE()
@@ -142,7 +142,7 @@ func (c *mysqlClient) Describe(ctx context.Context, table string) ([]Column, err
 }
 
 func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT
 			kcu.COLUMN_NAME,
 			kcu.REFERENCED_TABLE_NAME,
@@ -174,7 +174,7 @@ func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignK
 }
 
 func (c *mysqlClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
-	rows, err := c.db.QueryContext(ctx, `
+	rows, err := queryContext(ctx, c.db, `
 		SELECT COLUMN_NAME
 		FROM information_schema.KEY_COLUMN_USAGE
 		WHERE TABLE_SCHEMA   = DATABASE()
@@ -199,7 +199,7 @@ func (c *mysqlClient) PrimaryKeyColumns(ctx context.Context, table string) ([]st
 }
 
 func (c *mysqlClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
-	rows, err := c.db.QueryContext(ctx, query, args...)
+	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
@@ -240,7 +240,7 @@ func (c *mysqlClient) Close() error {
 }
 
 func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats, error) {
-	row := c.db.QueryRowContext(ctx, `
+	row := queryRowContext(ctx, c.db, `
 		SELECT
 			TABLE_ROWS,
 			DATA_LENGTH,

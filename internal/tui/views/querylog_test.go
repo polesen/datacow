@@ -128,6 +128,19 @@ func TestQueryLogView_ErrorPreviewShowsMessage(t *testing.T) {
 	}
 }
 
+func TestQueryLogView_MultilineSQLRendersOnePreviewLine(t *testing.T) {
+	ql := db.NewQueryLog()
+	addQuery(ql, "SELECT id\nFROM users\nWHERE active")
+
+	out := sizedQueryLogView(ql, 120, 20).View()
+	if !strings.Contains(out, "SELECT id FROM users WHERE active") {
+		t.Errorf("preview did not flatten multiline SQL:\n%s", out)
+	}
+	if strings.Contains(out, "\nFROM users") {
+		t.Errorf("multiline SQL leaked a second preview line:\n%s", out)
+	}
+}
+
 func TestQueryLogView_NormalEntryShowsSQL(t *testing.T) {
 	ql := db.NewQueryLog()
 	addQuery(ql, "SELECT id FROM orders")
