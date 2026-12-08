@@ -2,19 +2,33 @@ package db_test
 
 import (
 	"context"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/polesen/datacow/internal/core/db"
 )
 
 func postgresClient(t *testing.T) db.Client {
 	t.Helper()
+	return connectPostgres(t, db.Connect)
+}
+
+func postgresWritableClient(t *testing.T) db.Client {
+	t.Helper()
+	return connectPostgres(t, db.ConnectWritable)
+}
+
+func connectPostgres(t *testing.T, connect func(string) (db.Client, error)) db.Client {
+	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
-	client, err := db.Connect(dsn)
+	client, err := connect(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -33,13 +47,67 @@ func TestPostgres_Ping(t *testing.T) {
 	}
 }
 
+func TestPostgres_ReadOnly(t *testing.T) {
+	assertPostgresReadOnly(t, postgresClient(t))
+}
+
+func TestPostgres_ReadOnlyOverridesDSNOptions(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN not set")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse DSN: %v", err)
+	}
+	q := u.Query()
+	q.Set("options", "-c default_transaction_read_only=off")
+	// pgx follows libpq, which does not decode "+" as a space.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+
+	client, err := db.Connect(u.String())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	assertPostgresReadOnly(t, client)
+}
+
+func assertPostgresReadOnly(t *testing.T, client db.Client) {
+	t.Helper()
+	ctx := context.Background()
+
+	rows, err := client.Query(ctx, "SELECT 1 AS n")
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("read: got %v, want one row", rows)
+	}
+
+	table := "dc_readonly_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	_, err = client.Query(ctx, "CREATE TABLE "+table+" (id INT)")
+	if err == nil {
+		t.Cleanup(func() {
+			writer := postgresWritableClient(t)
+			writer.Query(ctx, "DROP TABLE IF EXISTS "+table) //nolint:errcheck
+		})
+		t.Fatal("CREATE TABLE succeeded on a read-only connection")
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "read only") && !strings.Contains(msg, "read-only") {
+		t.Errorf("error = %q, want a read-only rejection", err)
+	}
+}
+
 func TestPostgres_Conformance(t *testing.T) {
 	runClientConformance(t, postgresConformanceFixture(t))
 }
 
 func postgresConformanceFixture(t *testing.T) conformanceFixture {
 	t.Helper()
-	client := postgresClient(t)
+	writer := postgresWritableClient(t)
 	ctx := context.Background()
 
 	for _, stmt := range []string{
@@ -66,7 +134,7 @@ func postgresConformanceFixture(t *testing.T) conformanceFixture {
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
 		 VALUES (7, 1.5, 'hello', '\x6279746573', NULL, '2026-01-02 03:04:05')`,
 	} {
-		if _, err := queryExec(ctx, client, stmt); err != nil {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
 			t.Fatalf("setup %q: %v", stmt, err)
 		}
 	}
@@ -79,19 +147,19 @@ func postgresConformanceFixture(t *testing.T) conformanceFixture {
 			"DROP TABLE IF EXISTS dc_customers",
 			"DROP TABLE IF EXISTS dc_probe",
 		} {
-			queryExec(ctx, client, stmt) //nolint:errcheck
+			queryExec(ctx, writer, stmt) //nolint:errcheck
 		}
 	})
 
 	return conformanceFixture{
-		client:       client,
+		client:       postgresClient(t),
 		dialect:      db.DialectPostgres,
 		placeholders: [3]string{"$1", "$2", "$3"},
 	}
 }
 
 func TestPostgres_TableStats(t *testing.T) {
-	client := postgresClient(t)
+	writer := postgresWritableClient(t)
 	ctx := context.Background()
 
 	for _, stmt := range []string{
@@ -100,14 +168,15 @@ func TestPostgres_TableStats(t *testing.T) {
 		"INSERT INTO dc_stats_test (val) VALUES ('hello')",
 		"ANALYZE dc_stats_test",
 	} {
-		if _, err := queryExec(ctx, client, stmt); err != nil {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
 			t.Fatalf("setup %q: %v", stmt, err)
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, client, "DROP TABLE IF EXISTS dc_stats_test") //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_stats_test") //nolint:errcheck
 	})
 
+	client := postgresClient(t)
 	sp, ok := client.(db.StatsProvider)
 	if !ok {
 		t.Fatal("postgresClient does not implement StatsProvider")

@@ -40,3 +40,4 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000033-goto-first-last](history/000033-goto-first-last.md) — `g` / `G` Goto First / Last — Tables Pane and Row Browser
 - [000034-bubbletea-v2](history/000034-bubbletea-v2.md) — Bubble Tea, Lip Gloss, Bubbles and teatest v2 Migration
 - [000035-sqlite-driver](history/000035-sqlite-driver.md) — SQLite Driver
+- [000036-readonly-connections](history/000036-readonly-connections.md) — Every datasource connection is read-only at the driver level

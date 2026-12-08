@@ -17,7 +17,7 @@ func openPostgres(t *testing.T) db.Client {
 	if dsn == "" {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

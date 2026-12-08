@@ -151,6 +151,42 @@ func TestNoSQLBuiltWithSprintf(t *testing.T) {
 	}
 }
 
+// TestConnectWritableIsTestOnly keeps the fixture seam out of product code.
+// db.Connect is the only connection path that ships, and it is read-only.
+func TestConnectWritableIsTestOnly(t *testing.T) {
+	const definition = "internal/core/db/connect.go"
+	root := repoRoot(t)
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		rel := shortPath(t, path)
+		if rel == definition || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		ast.Inspect(parseFile(t, path), func(n ast.Node) bool {
+			ident, ok := n.(*ast.Ident)
+			if ok && ident.Name == "ConnectWritable" {
+				t.Errorf("%s references ConnectWritable; application code must use Connect", rel)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+}
+
 // TestTextInputsLeaveTheCursorToTheTerminal keeps every text input on newInput
 // and newTextarea. A raw textinput.New draws its own block cursor, which then
 // competes with the real terminal cursor the App places.

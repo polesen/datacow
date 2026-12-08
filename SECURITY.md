@@ -17,8 +17,11 @@ their GitHub profile.
 
 ## Scope
 
-Datacow is a **read-only** database explorer. The most security-sensitive area
-is SQL handling — the project's hard rule is that all queries are parameterized
+Datacow is a **read-only** database explorer. Connections ask the server for a
+read-only session where the driver supports it (SQLite `query_only`, PostgreSQL
+`default_transaction_read_only`, MySQL `transaction_read_only`), so an accidental
+write fails at the database rather than relying on application logic. The most
+security-sensitive area is SQL handling — the project's hard rule is that all queries are parameterized
 and dynamic identifiers are validated against the known schema (see the "SQL
 Security" section of `AGENTS.md`). Reports of SQL injection vectors, credential
 handling issues, or supply-chain concerns are especially valued.

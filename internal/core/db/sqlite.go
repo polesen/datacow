@@ -22,16 +22,22 @@ var _ Client = (*sqliteClient)(nil)
 // different databases. A file path has no such split.
 var ErrSQLiteMemory = errors.New("sqlite: in-memory databases are not supported; use a file path")
 
-// sqlitePragmas applies to every pooled connection. A PRAGMA executed once
-// after opening would only reach the first connection.
-const sqlitePragmas = "_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+// sqlitePragmas returns the DSN pragmas, which the driver applies to every
+// pooled connection. A PRAGMA executed once after opening would only reach the
+// first connection.
+func sqlitePragmas(readOnly bool) string {
+	if readOnly {
+		return "_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+	}
+	return "_pragma=busy_timeout(5000)"
+}
 
 type sqliteClient struct {
 	db *sql.DB
 }
 
-func newSQLiteClient(raw string) (Client, error) {
-	dsn, err := sqliteDSN(raw)
+func newSQLiteClient(raw string, readOnly bool) (Client, error) {
+	dsn, err := sqliteDSN(raw, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +48,7 @@ func newSQLiteClient(raw string) (Client, error) {
 	return &sqliteClient{db: db}, nil
 }
 
-func sqliteDSN(raw string) (string, error) {
+func sqliteDSN(raw string, readOnly bool) (string, error) {
 	spec := raw
 	native := strings.HasPrefix(spec, "file:")
 	if !native {
@@ -71,7 +77,7 @@ func sqliteDSN(raw string) (string, error) {
 		if strings.Contains(spec, "?") {
 			sep = "&"
 		}
-		return spec + sep + sqlitePragmas, nil
+		return spec + sep + sqlitePragmas(readOnly), nil
 	}
 
 	if spec == ":memory:" {
@@ -80,7 +86,7 @@ func sqliteDSN(raw string) (string, error) {
 	if err := statSQLiteFile(spec); err != nil {
 		return "", err
 	}
-	return sqliteFileURI(spec) + "?" + sqlitePragmas, nil
+	return sqliteFileURI(spec) + "?" + sqlitePragmas(readOnly), nil
 }
 
 // sqliteFileURI builds a file: URI without turning a relative path into a host.

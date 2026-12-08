@@ -3,18 +3,31 @@ package db_test
 import (
 	"context"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/polesen/datacow/internal/core/db"
 )
 
 func mysqlClient(t *testing.T) db.Client {
 	t.Helper()
+	return connectMySQL(t, db.Connect)
+}
+
+func mysqlWritableClient(t *testing.T) db.Client {
+	t.Helper()
+	return connectMySQL(t, db.ConnectWritable)
+}
+
+func connectMySQL(t *testing.T, connect func(string) (db.Client, error)) db.Client {
+	t.Helper()
 	dsn := os.Getenv("TEST_MYSQL_DSN")
 	if dsn == "" {
 		t.Skip("TEST_MYSQL_DSN not set")
 	}
-	client, err := db.Connect(dsn)
+	client, err := connect(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -33,13 +46,63 @@ func TestMySQL_Ping(t *testing.T) {
 	}
 }
 
+func TestMySQL_ReadOnly(t *testing.T) {
+	assertMySQLReadOnly(t, mysqlClient(t))
+}
+
+func TestMySQL_ReadOnlyOverridesDSNParam(t *testing.T) {
+	dsn := os.Getenv("TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MYSQL_DSN not set")
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+
+	client, err := db.Connect(dsn + sep + "transaction_read_only=off")
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	assertMySQLReadOnly(t, client)
+}
+
+func assertMySQLReadOnly(t *testing.T, client db.Client) {
+	t.Helper()
+	ctx := context.Background()
+
+	rows, err := client.Query(ctx, "SELECT 1 AS n")
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("read: got %v, want one row", rows)
+	}
+
+	table := "dc_readonly_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	_, err = client.Query(ctx, "CREATE TABLE "+table+" (id INT)")
+	if err == nil {
+		t.Cleanup(func() {
+			writer := mysqlWritableClient(t)
+			writer.Query(ctx, "DROP TABLE IF EXISTS "+table) //nolint:errcheck
+		})
+		t.Fatal("CREATE TABLE succeeded on a read-only connection")
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "read only") && !strings.Contains(msg, "read-only") {
+		t.Errorf("error = %q, want a read-only rejection", err)
+	}
+}
+
 func TestMySQL_Conformance(t *testing.T) {
 	runClientConformance(t, mysqlConformanceFixture(t))
 }
 
 func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 	t.Helper()
-	client := mysqlClient(t)
+	writer := mysqlWritableClient(t)
 	ctx := context.Background()
 
 	for _, stmt := range []string{
@@ -67,7 +130,7 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
 		 VALUES (7, 1.5, 'hello', X'6279746573', NULL, '2026-01-02 03:04:05')`,
 	} {
-		if _, err := queryExec(ctx, client, stmt); err != nil {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
 			t.Fatalf("setup %q: %v", stmt, err)
 		}
 	}
@@ -80,19 +143,19 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 			"DROP TABLE IF EXISTS dc_customers",
 			"DROP TABLE IF EXISTS dc_probe",
 		} {
-			queryExec(ctx, client, stmt) //nolint:errcheck
+			queryExec(ctx, writer, stmt) //nolint:errcheck
 		}
 	})
 
 	return conformanceFixture{
-		client:       client,
+		client:       mysqlClient(t),
 		dialect:      db.DialectMySQL,
 		placeholders: [3]string{"?", "?", "?"},
 	}
 }
 
 func TestMySQL_TableStats(t *testing.T) {
-	client := mysqlClient(t)
+	writer := mysqlWritableClient(t)
 	ctx := context.Background()
 
 	for _, stmt := range []string{
@@ -100,14 +163,15 @@ func TestMySQL_TableStats(t *testing.T) {
 		"CREATE TABLE dc_stats_test (id INT AUTO_INCREMENT PRIMARY KEY, val VARCHAR(255))",
 		"INSERT INTO dc_stats_test (val) VALUES ('hello')",
 	} {
-		if _, err := queryExec(ctx, client, stmt); err != nil {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
 			t.Fatalf("setup: %v", err)
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, client, "DROP TABLE IF EXISTS dc_stats_test") //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_stats_test") //nolint:errcheck
 	})
 
+	client := mysqlClient(t)
 	sp, ok := client.(db.StatsProvider)
 	if !ok {
 		t.Fatal("mysqlClient does not implement StatsProvider")

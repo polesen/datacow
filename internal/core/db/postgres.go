@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 var (
@@ -19,12 +20,22 @@ type postgresClient struct {
 	db *sql.DB
 }
 
-func newPostgresClient(dsn string) (Client, error) {
-	db, err := sql.Open("pgx", dsn)
+func newPostgresClient(dsn string, readOnly bool) (Client, error) {
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("open postgres: %w", err)
+		return nil, fmt.Errorf("parse postgres DSN: %w", err)
 	}
-	return &postgresClient{db: db}, nil
+	var opts []stdlib.OptionOpenDB
+	if readOnly {
+		// Run after the startup packet so a DSN option or PGOPTIONS value
+		// cannot turn the session writable again. Every pooled connection is
+		// guarded before database/sql hands it to a caller.
+		opts = append(opts, stdlib.OptionAfterConnect(func(ctx context.Context, conn *pgx.Conn) error {
+			_, err := conn.Exec(ctx, "SET default_transaction_read_only = on")
+			return err
+		}))
+	}
+	return &postgresClient{db: stdlib.OpenDB(*cfg, opts...)}, nil
 }
 
 func (c *postgresClient) Ping(ctx context.Context) error {

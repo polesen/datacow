@@ -82,7 +82,7 @@ func TestApp_SplitLayout_AllPanesVisible(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestApp_SplitLayout_PlaceholderBeforeSelection(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestApp_FocusShift_NumberKeys(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestApp_TableList_WithRealDB(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestApp_TableList_GotoFirstLast(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestApp_Maximize_ToggleOnPane1(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestApp_Maximize_ToggleOff(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestApp_Maximize_Pane2(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestApp_Maximize_Pane3OpensQueryLog(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestApp_Maximize_EscRestoresTables(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestApp_Maximize_ResizeWhileMaximized(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -450,7 +450,7 @@ func TestApp_Maximize_PaneKeyWhileMaximized(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -484,7 +484,7 @@ func TestApp_Maximize_SplitNotBrokenAfterRestore(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestApp_Maximize_EscRestoresRowBrowserNodrill(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestApp_QueryLog_LKeyFromPane1(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -606,7 +606,7 @@ func TestApp_QueryLog_LKeyFromPane2(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -636,7 +636,7 @@ func TestApp_HelpOverlay_OpensAndCloses(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestApp_GotoOverlay_OpensWithCtrlP(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -700,7 +700,7 @@ func TestApp_ShiftTab_ReverseFocus(t *testing.T) {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
 
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -738,7 +738,7 @@ func TestApp_CellViewer_OpensFromRowBrowser(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -789,7 +789,7 @@ func TestApp_TableListFilter_ColumnSubMatch(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -856,7 +856,7 @@ func TestApp_TableListFilter_BlocksGlobalKeys(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -927,7 +927,7 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1050,7 +1050,7 @@ func TestApp_PageSize_PKeyOpensInput(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1096,7 +1096,7 @@ func TestApp_LastPage_GKeyProducesExactTotal(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1147,7 +1147,7 @@ func TestApp_RowBrowser_InferredTotalOnLastPage(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1199,7 +1199,7 @@ func TestAC_B10_FilterPersistsAcrossFocusChanges(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1260,7 +1260,7 @@ func TestApp_ReverseFKDrill_SmokeTest(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -1355,7 +1355,7 @@ func TestApp_ColumnPicker_SmokeTest(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

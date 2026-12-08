@@ -19,7 +19,7 @@ func pgClient(t *testing.T) db.Client {
 	if dsn == "" {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
-	c, err := db.Connect(dsn)
+	c, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -38,7 +38,7 @@ func myClient(t *testing.T) db.Client {
 	if dsn == "" {
 		t.Skip("TEST_MYSQL_DSN not set")
 	}
-	c, err := db.Connect(dsn)
+	c, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
