@@ -1,8 +1,10 @@
 package db_test
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/db"
@@ -33,6 +35,7 @@ func sqliteConformanceFixture(t *testing.T) conformanceFixture {
 		)`,
 		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
 		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
+		"CREATE TABLE dc_pair (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))",
 		"CREATE TABLE dc_probe (i INTEGER, f REAL, s TEXT, b BLOB, n TEXT, t DATETIME)",
 		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
@@ -57,5 +60,30 @@ func sqliteConformanceFixture(t *testing.T) conformanceFixture {
 		client:       client,
 		dialect:      db.DialectSQLite,
 		placeholders: [3]string{"?", "?", "?"},
+	}
+}
+
+func TestSQLite_PrimaryKey(t *testing.T) {
+	path := writableSQLite(t,
+		"CREATE TABLE dc_rowid (id INTEGER PRIMARY KEY, v TEXT)",
+		"CREATE TABLE dc_tags (slug TEXT PRIMARY KEY, label TEXT) WITHOUT ROWID",
+	)
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	for table, want := range map[string][]string{
+		"dc_rowid": {"id"},
+		"dc_tags":  {"slug"},
+	} {
+		got, err := client.PrimaryKeyColumns(context.Background(), table)
+		if err != nil {
+			t.Fatalf("PrimaryKeyColumns(%s): %v", table, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("PrimaryKeyColumns(%s) = %v, want %v", table, got, want)
+		}
 	}
 }

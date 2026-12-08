@@ -47,6 +47,7 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 	for _, stmt := range []string{
 		"DROP VIEW IF EXISTS dc_active_customers",
 		"DROP TABLE IF EXISTS dc_orders",
+		"DROP TABLE IF EXISTS dc_pair",
 		"DROP TABLE IF EXISTS dc_customers",
 		"DROP TABLE IF EXISTS dc_probe",
 		`CREATE TABLE dc_customers (
@@ -62,6 +63,7 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 		)`,
 		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
 		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
+		"CREATE TABLE dc_pair (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (a, b))",
 		"CREATE TABLE dc_probe (i BIGINT, f DOUBLE, s TEXT, b BLOB, n TEXT, t DATETIME)",
 		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
@@ -76,6 +78,7 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 		for _, stmt := range []string{
 			"DROP VIEW IF EXISTS dc_active_customers",
 			"DROP TABLE IF EXISTS dc_orders",
+			"DROP TABLE IF EXISTS dc_pair",
 			"DROP TABLE IF EXISTS dc_customers",
 			"DROP TABLE IF EXISTS dc_probe",
 		} {

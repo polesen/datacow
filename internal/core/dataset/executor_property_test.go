@@ -41,6 +41,10 @@ func (c *recordingClient) Indexes(context.Context, string) ([]db.Index, error) {
 	return nil, nil
 }
 
+func (c *recordingClient) PrimaryKeyColumns(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (c *recordingClient) Placeholder(n int) string { return fmt.Sprintf("$%d", n) }
 func (c *recordingClient) Dialect() db.Dialect      { return db.DialectPostgres }
 

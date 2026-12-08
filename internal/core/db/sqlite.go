@@ -279,6 +279,31 @@ func (c *sqliteClient) indexColumns(ctx context.Context, name string) ([]string,
 	return cols, rows.Err()
 }
 
+// PrimaryKeyColumns reads pragma_table_info because INTEGER PRIMARY KEY has no
+// index row to inspect.
+func (c *sqliteClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT name
+		FROM pragma_table_info(?)
+		WHERE pk > 0
+		ORDER BY pk
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("primary key %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var cols []string
+	for rows.Next() {
+		var col string
+		if err := rows.Scan(&col); err != nil {
+			return nil, err
+		}
+		cols = append(cols, col)
+	}
+	return cols, rows.Err()
+}
+
 func (c *sqliteClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
 	rows, err := c.db.QueryContext(ctx, query, args...)
 	if err != nil {

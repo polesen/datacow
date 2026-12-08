@@ -58,6 +58,10 @@ func (c *LoggingClient) Query(ctx context.Context, sql string, args ...any) ([]m
 	return rows, err
 }
 
+func (c *LoggingClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	return c.inner.PrimaryKeyColumns(ctx, table)
+}
+
 func (c *LoggingClient) Placeholder(n int) string {
 	return c.inner.Placeholder(n)
 }

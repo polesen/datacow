@@ -34,6 +34,10 @@ func (s *stubClient) Indexes(_ context.Context, _ string) ([]db.Index, error) {
 	return nil, s.err
 }
 
+func (s *stubClient) PrimaryKeyColumns(_ context.Context, _ string) ([]string, error) {
+	return nil, s.err
+}
+
 func (s *stubClient) Query(_ context.Context, _ string, _ ...any) ([]map[string]any, error) {
 	if s.err != nil {
 		return nil, s.err

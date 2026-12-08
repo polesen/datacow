@@ -36,6 +36,10 @@ func (c *exportClient) ForeignKeys(context.Context, string) ([]db.ForeignKey, er
 func (c *exportClient) Indexes(context.Context, string) ([]db.Index, error) {
 	return nil, nil
 }
+
+func (c *exportClient) PrimaryKeyColumns(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 func (c *exportClient) Placeholder(n int) string { return fmt.Sprintf("$%d", n) }
 func (c *exportClient) Dialect() db.Dialect      { return db.DialectPostgres }
 

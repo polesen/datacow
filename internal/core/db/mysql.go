@@ -174,6 +174,31 @@ func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignK
 	return fks, rows.Err()
 }
 
+func (c *mysqlClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT COLUMN_NAME
+		FROM information_schema.KEY_COLUMN_USAGE
+		WHERE TABLE_SCHEMA   = DATABASE()
+		  AND TABLE_NAME     = ?
+		  AND CONSTRAINT_NAME = 'PRIMARY'
+		ORDER BY ORDINAL_POSITION
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("primary key %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var cols []string
+	for rows.Next() {
+		var col string
+		if err := rows.Scan(&col); err != nil {
+			return nil, err
+		}
+		cols = append(cols, col)
+	}
+	return cols, rows.Err()
+}
+
 func (c *mysqlClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
 	rows, err := c.db.QueryContext(ctx, query, args...)
 	if err != nil {

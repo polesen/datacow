@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -111,6 +112,21 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 		}
 		if fks[0].ReferencedColumn != "id" {
 			t.Errorf("FK referenced column: got %q, want %q", fks[0].ReferencedColumn, "id")
+		}
+	})
+
+	t.Run("PrimaryKeyColumns", func(t *testing.T) {
+		for table, want := range map[string][]string{
+			"dc_customers": {"id"},
+			"dc_pair":      {"a", "b"},
+		} {
+			got, err := client.PrimaryKeyColumns(ctx, table)
+			if err != nil {
+				t.Fatalf("PrimaryKeyColumns(%s): %v", table, err)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("PrimaryKeyColumns(%s) = %v, want %v", table, got, want)
+			}
 		}
 	})
 
