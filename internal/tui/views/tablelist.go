@@ -104,7 +104,7 @@ type TableListModel struct {
 // NewTableListModel creates a TableListModel in the initial loading state.
 // resolver, executor, client, and cache may be nil for testing.
 func NewTableListModel(t *style.Theme, k keys.Map, resolver *dataset.Resolver, executor *dataset.Executor, client db.Client, cache *schema.Cache) TableListModel {
-	ti := textinput.New()
+	ti := newInput()
 	ti.Placeholder = "filter tables…"
 	ti.Prompt = "/"
 	ti.CharLimit = 100
@@ -385,6 +385,13 @@ func (m TableListModel) FilterInputActive() bool { return m.filterInputOpen }
 
 // BlocksGlobalKeys reports whether the filter input should block global key shortcuts.
 func (m TableListModel) BlocksGlobalKeys() bool { return m.filterInputOpen }
+
+func (m TableListModel) InputCursor() *tea.Cursor {
+	if m.width == 0 || !m.filterInputOpen {
+		return nil
+	}
+	return OffsetCursor(m.filterInput.Cursor(), 1, m.height-1)
+}
 
 // FilterStatus returns a status bar string describing the active filter, or "".
 func (m TableListModel) FilterStatus() string {

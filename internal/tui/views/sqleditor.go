@@ -64,7 +64,7 @@ type SQLEditorModel struct {
 // completer may be nil — when nil, Tab opens an empty popup that closes
 // immediately. configPath is required for save; if empty, save reports an error.
 func NewSQLEditorModel(t *style.Theme, ds dataset.Dataset, completer *completions.Completer, configPath string) SQLEditorModel {
-	ta := textarea.New()
+	ta := newTextarea()
 	ta.ShowLineNumbers = false
 	ta.CharLimit = 0
 	ta.SetValue(ds.SQL)
@@ -97,6 +97,14 @@ func (m SQLEditorModel) SetSize(w, h int) SQLEditorModel {
 
 // DatasetName returns the name of the dataset being edited.
 func (m SQLEditorModel) DatasetName() string { return m.datasetName }
+
+// InputCursor sits below the title line, inside the border and padding.
+func (m SQLEditorModel) InputCursor() *tea.Cursor {
+	if m.width == 0 || m.height == 0 {
+		return nil
+	}
+	return OffsetCursor(m.textarea.Cursor(), 2, 2)
+}
 
 // SQL returns the current editor contents.
 func (m SQLEditorModel) SQL() string { return m.textarea.Value() }

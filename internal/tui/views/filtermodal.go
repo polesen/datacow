@@ -22,6 +22,9 @@ const (
 	fieldValue
 )
 
+// filterColSegW is the fixed width of the column field in the edit row.
+const filterColSegW = 16
+
 // FilterModalModel is the query filter modal dialog.
 // It manages a working copy of the filter list, editable before applying.
 type FilterModalModel struct {
@@ -64,11 +67,11 @@ func NewFilterModal(t *style.Theme,
 	columns []db.Column,
 	filters []dataset.Filter,
 ) FilterModalModel {
-	col := textinput.New()
+	col := newInput()
 	col.Placeholder = "column name"
-	col.SetWidth(16)
+	col.SetWidth(filterColSegW)
 
-	val := textinput.New()
+	val := newInput()
 	val.Placeholder = "value"
 	val.SetWidth(30)
 
@@ -139,6 +142,27 @@ func (m FilterModalModel) Filters() []dataset.Filter {
 	result := make([]dataset.Filter, len(m.filters))
 	copy(result, m.filters)
 	return result
+}
+
+// InputCursor is in the form row that follows the active-filter list.
+func (m FilterModalModel) InputCursor() *tea.Cursor {
+	row := 5 + max(len(m.filters), 1)
+	switch m.activeField {
+	case fieldColumn:
+		return OffsetCursor(m.columnInput.Cursor(), 1+len("  > "), row)
+	case fieldValue:
+		if m.typeCat == typeCatBoolean {
+			return nil
+		}
+		ops := allowedOps(m.typeCat)
+		op := ops[0]
+		if m.opIdx < len(ops) {
+			op = ops[m.opIdx]
+		}
+		x := 1 + len("  > ") + filterColSegW + 2 + lipgloss.Width(op+" ▾") + 2
+		return OffsetCursor(m.valueInput.Cursor(), x, row)
+	}
+	return nil
 }
 
 // Update processes messages for the filter modal.
@@ -625,9 +649,9 @@ func (m FilterModalModel) View() string {
 	} else {
 		v := m.columnInput.Value()
 		if v == "" {
-			colSeg = m.theme.Muted.Render(runewidth.FillRight("column…", 16))
+			colSeg = m.theme.Muted.Render(runewidth.FillRight("column…", filterColSegW))
 		} else {
-			colSeg = runewidth.FillRight(runewidth.Truncate(v, 16, "…"), 16)
+			colSeg = runewidth.FillRight(runewidth.Truncate(v, filterColSegW, "…"), filterColSegW)
 		}
 	}
 

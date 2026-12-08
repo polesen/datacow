@@ -12,6 +12,8 @@ import (
 
 	"github.com/creack/pty"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/polesen/datacow/internal/tui/frames"
 )
 
@@ -96,6 +98,12 @@ func (p *ptyApp) screen() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return frames.Screen(p.buf.Bytes(), p.w, p.h)
+}
+
+func (p *ptyApp) output() []byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]byte(nil), p.buf.Bytes()...)
 }
 
 // waitFor polls the rendered screen until cond holds. On failure it writes the
@@ -192,6 +200,40 @@ func TestE2E_SmokeFlow(t *testing.T) {
 	app.waitFor("07-query-log-closed", func(s string) bool {
 		return !strings.Contains(s, "s: show all")
 	}, 10*time.Second)
+
+	// The terminal cursor must sit directly after the typed filter text.
+	app.send("1")
+	app.send("/")
+	app.waitFor("08-table-filter-open", func(s string) bool {
+		return strings.Contains(s, "filter tables")
+	}, 10*time.Second)
+	app.send("al")
+	var filterScreen string
+	app.waitFor("08-table-filter", func(s string) bool {
+		filterScreen = s
+		return strings.Contains(s, "/al")
+	}, 10*time.Second)
+
+	row, prefix := -1, ""
+	for i, line := range strings.Split(filterScreen, "\n") {
+		idx := strings.Index(line, "/al")
+		if idx < 0 {
+			continue
+		}
+		if row >= 0 {
+			t.Fatalf("found /al on two lines, cannot tell which bar has the cursor:\n%s", filterScreen)
+		}
+		row = i
+		prefix = line[:idx+len("/al")]
+	}
+	if row < 0 {
+		t.Fatalf("no /al line in screen:\n%s", filterScreen)
+	}
+	x, y, visible := frames.Cursor(app.output(), app.w, app.h)
+	if !visible || x != lipgloss.Width(prefix) || y != row {
+		t.Fatalf("cursor = (%d,%d,visible=%v), want (%d,%d,visible=true). Screen:\n%s",
+			x, y, visible, lipgloss.Width(prefix), row, filterScreen)
+	}
 
 	app.send("Q")
 }

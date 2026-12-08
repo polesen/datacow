@@ -149,3 +149,32 @@ func TestNoSQLBuiltWithSprintf(t *testing.T) {
 		})
 	}
 }
+
+// TestTextInputsLeaveTheCursorToTheTerminal keeps every text input on newInput
+// and newTextarea. A raw textinput.New draws its own block cursor, which then
+// competes with the real terminal cursor the App places.
+func TestTextInputsLeaveTheCursorToTheTerminal(t *testing.T) {
+	const allowed = "internal/tui/views/helpers.go"
+	for _, path := range goFiles(t, "internal/tui") {
+		rel := shortPath(t, path)
+		if rel == allowed {
+			continue
+		}
+		ast.Inspect(parseFile(t, path), func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			if !ok || sel.Sel.Name != "New" || (pkg.Name != "textinput" && pkg.Name != "textarea") {
+				return true
+			}
+			t.Errorf("%s: %s.New bypasses newInput/newTextarea, so the widget draws its own cursor", rel, pkg.Name)
+			return true
+		})
+	}
+}

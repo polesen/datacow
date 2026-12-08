@@ -21,7 +21,7 @@ type LocalSearchState struct {
 }
 
 func newLocalSearch() LocalSearchState {
-	ti := textinput.New()
+	ti := newInput()
 	ti.Placeholder = "search…"
 	ti.Prompt = "/"
 	ti.CharLimit = 100
@@ -146,6 +146,13 @@ func (ls LocalSearchState) recompute(query string, cols []db.Column, rows []map[
 // View renders the search bar line.
 func (ls LocalSearchState) View(width int) string {
 	return ls.textInput.View()
+}
+
+func (ls LocalSearchState) InputCursor() *tea.Cursor {
+	if !ls.inputActive {
+		return nil
+	}
+	return ls.textInput.Cursor()
 }
 
 // Update forwards a message to the text input and returns updated state + cmd.

@@ -837,7 +837,38 @@ func (a *App) View() tea.View {
 	v := tea.NewView(a.render())
 	v.AltScreen = true
 	v.WindowTitle = "datacow " + a.cfg.Version
+	v.Cursor = a.screenCursor()
 	return v
+}
+
+// screenCursor maps the focused view's cursor into the frame. The header is row
+// 0, so panel content starts one row lower and one column inside its border.
+func (a *App) screenCursor() *tea.Cursor {
+	if a.width == 0 {
+		return nil
+	}
+	switch a.screen {
+	case screenSplit:
+		switch a.focus {
+		case focusTables:
+			return views.OffsetCursor(a.tableList.InputCursor(), 1, 2)
+		case focusRowBrowser:
+			if !a.rowBrowserReady {
+				return nil
+			}
+			if a.maximized {
+				return views.OffsetCursor(a.rowBrowser.InputCursor(), 1, 2)
+			}
+			return views.OffsetCursor(a.rowBrowser.InputCursor(), a.leftOuterW()+1, 2)
+		}
+	case screenCellViewer:
+		return views.OffsetCursor(a.cellViewer.InputCursor(), 0, 1)
+	case screenGoto:
+		return views.OffsetCursor(a.gotoModel.InputCursor(), 0, 1)
+	case screenSQLEditor:
+		return views.OffsetCursor(a.sqlEditor.InputCursor(), 0, 1)
+	}
+	return nil
 }
 
 func (a *App) render() string {

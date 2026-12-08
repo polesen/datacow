@@ -39,7 +39,7 @@ type GotoModel struct {
 // NewGotoModel creates a GotoModel backed by the given cache.
 // datasources is the list of configured connections (may be nil for single-datasource mode).
 func NewGotoModel(t *style.Theme, cache *schema.Cache, datasources []config.DatasourceConfig) GotoModel {
-	ti := textinput.New()
+	ti := newInput()
 	ti.Placeholder = "search tables, views, datasets, columns…"
 	ti.Prompt = "> "
 	ti.CharLimit = 100
@@ -113,6 +113,32 @@ func (m GotoModel) Update(msg tea.Msg) (GotoModel, tea.Cmd) {
 	return m, nil
 }
 
+const gotoFooter = "esc close  ↵ goto  ↑↓ select"
+
+// InputCursor sits on the panel's second line, centred with it.
+func (m GotoModel) InputCursor() *tea.Cursor {
+	if m.width == 0 || m.height == 0 {
+		return nil
+	}
+	panelW := m.panelW()
+	lineW := centeredPanelWidth(panelW, m.input.View())
+	blockW := max(panelW, lipgloss.Width(gotoFooter), lineW)
+	x := centerGap(m.width, blockW) + centerGapInBlock(blockW, lineW) + 1
+	y := centerGap(m.height, m.panelHeight()+1) + 1
+	return OffsetCursor(m.input.Cursor(), x, y)
+}
+
+func (m GotoModel) panelHeight() int {
+	return 4 + m.bodyLineCount()
+}
+
+func (m GotoModel) bodyLineCount() int {
+	if m.cache == nil || !m.cache.Ready() || len(m.results) == 0 {
+		return 1
+	}
+	return min(m.scrollOffset+gotoMaxVisible, len(m.results)) - m.scrollOffset
+}
+
 // View renders the floating goto dialog centered in the terminal.
 func (m GotoModel) View() string {
 	if m.width == 0 || m.height == 0 {
@@ -180,7 +206,7 @@ func (m GotoModel) View() string {
 	panel := strings.Join(parts, "\n")
 
 	// Footer hint below panel.
-	footer := m.theme.Muted.Render("esc close  ↵ goto  ↑↓ select")
+	footer := m.theme.Muted.Render(gotoFooter)
 
 	panelAndFooter := lipgloss.JoinVertical(lipgloss.Center, panel, footer)
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panelAndFooter)

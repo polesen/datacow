@@ -39,6 +39,7 @@ coverage lives. A user-visible change should update the row it touches.
 | Sort manager | `S` | Multi-column sort overlay; order updates | `views/sortmanager_acceptance_test.go` |
 | Query filter | `q` | Filter input opens; applied filter shows as a pill | `views/rowbrowser_test.go` |
 | Local search | `/` | Search input opens within the current page | `views/rowbrowser_test.go` |
+| Text cursor | typing in any input | The terminal's own cursor sits after the typed text | `views/cursor_test.go`, `TestE2E_SmokeFlow` |
 | Quick filter cell | `=` | Filter seeded from the focused cell | `views` tests |
 | View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
 | Export | `e` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
@@ -74,7 +75,9 @@ text, so the PR's Verification section can quote the screen a user would see.
 2. Open help with `?` and read `Keybindings`; close with `Esc`.
 3. Move down with `j` and open a table with `Enter`; see `page 1/`.
 4. Open the query log with `L` and see `s: show all`; close with `Esc`.
-5. Quit with `Q`.
+5. Return to the tables pane, press `/`, type `al`, and see `/al` with the
+   terminal cursor directly after it.
+6. Quit with `Q`.
 
 For a change that touches another flow, add a step to `TestE2E_SmokeFlow` and
 quote the observed frame in the PR.
