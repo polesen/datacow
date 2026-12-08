@@ -7,24 +7,34 @@ import (
 	"strings"
 )
 
-// Connect auto-detects the driver from the DSN and returns a Client.
+// Connect auto-detects the driver from the DSN and returns a read-only Client.
 // Supported forms: postgres://, postgresql://, mysql://, native MySQL DSNs
 // (user:pass@tcp(host:port)/db), sqlite: and sqlite:// paths, native file: URIs,
 // and bare paths ending in .db, .sqlite or .sqlite3.
 func Connect(dsn string) (Client, error) {
+	return connect(dsn, true)
+}
+
+// ConnectWritable connects like Connect without the read-only guard. Tests use
+// it to create and drop their own fixtures.
+func ConnectWritable(dsn string) (Client, error) {
+	return connect(dsn, false)
+}
+
+func connect(dsn string, readOnly bool) (Client, error) {
 	switch {
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
-		return newPostgresClient(dsn)
+		return newPostgresClient(dsn, readOnly)
 	case strings.HasPrefix(dsn, "mysql://"):
 		native, err := mysqlURLToNative(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("parse mysql DSN: %w", err)
 		}
-		return newMySQLClient(native)
+		return newMySQLClient(native, readOnly)
 	case strings.Contains(dsn, "@tcp("):
-		return newMySQLClient(dsn)
+		return newMySQLClient(dsn, readOnly)
 	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
-		return newSQLiteClient(dsn)
+		return newSQLiteClient(dsn, readOnly)
 	default:
 		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", dsn)
 	}

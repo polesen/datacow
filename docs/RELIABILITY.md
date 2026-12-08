@@ -25,7 +25,7 @@ git diff --name-only origin/main...HEAD
 
 | # | Trigger | Check | Source |
 |---|---|---|---|
-| 1 | `internal/core/db/connect.go`, DSN parsing, a new driver | Postgres, MySQL and SQLite DSNs, `sslmode`, special characters in the password, IPv6, a missing SQLite file, in-memory rejection, context cancellation, `Ping`, `Close`, and readable errors | 000002, 000018, 000035 |
+| 1 | `internal/core/db/connect.go`, DSN parsing, a new driver | Postgres, MySQL and SQLite DSNs, `sslmode`, special characters in the password, IPv6, a missing SQLite file, in-memory rejection, the read-only session setting, context cancellation, `Ping`, `Close`, and readable errors | 000002, 000018, 000035 |
 | 2 | `internal/core/db/*.go` `Query` / `Describe` / `ForeignKeys` / `Indexes` | `NULL`, `[]byte`, `time.Time`, numeric and duplicate-column values, empty result, `rows.Err`, every driver | 000002, 000013 |
 | 3 | `internal/core/dataset/executor.go`, `QueryOptions` | Filter values are parameters, identifiers are whitelisted, operators are the closed set, page/page-size defaults, offset/limit arithmetic, `SkipCount`/`OnlyCount`, count/data concurrency | 000003, 000026, 000031 |
 | 4 | `internal/core/schema` | Cache refresh, zero tables, permission denied, views, FK/index errors, driver differences, virtual tables | 000012, 000015, 000035 |

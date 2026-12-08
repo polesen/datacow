@@ -14,12 +14,12 @@ func TestLoad_Postgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
-	client, err := db.Connect(dsn)
+	writer, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer func() { _ = client.Close() }()
-	if err := client.Ping(context.Background()); err != nil {
+	defer func() { _ = writer.Close() }()
+	if err := writer.Ping(context.Background()); err != nil {
 		t.Skipf("postgres not reachable: %v", err)
 	}
 
@@ -35,14 +35,20 @@ func TestLoad_Postgres(t *testing.T) {
 			name        TEXT NOT NULL
 		)`,
 	} {
-		if _, err := client.Query(ctx, stmt); err != nil {
+		if _, err := writer.Query(ctx, stmt); err != nil {
 			t.Fatalf("setup: %v", err)
 		}
 	}
 	defer func() {
-		client.Query(ctx, "DROP TABLE IF EXISTS sc_items")      //nolint:errcheck
-		client.Query(ctx, "DROP TABLE IF EXISTS sc_categories") //nolint:errcheck
+		writer.Query(ctx, "DROP TABLE IF EXISTS sc_items")      //nolint:errcheck
+		writer.Query(ctx, "DROP TABLE IF EXISTS sc_categories") //nolint:errcheck
 	}()
+
+	client, err := db.Connect(dsn)
+	if err != nil {
+		t.Fatalf("connect read-only: %v", err)
+	}
+	defer func() { _ = client.Close() }()
 
 	tables, err := schema.Load(ctx, client)
 	if err != nil {

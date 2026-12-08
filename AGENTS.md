@@ -72,7 +72,7 @@ Full product definition is in `PRODUCT.md`. Read it. Key points:
 - `dataset` = a named view — either a plain table or a saved SQL query
 - Zero-config mode: `datacow --connection-string=...` auto-discovers all tables as datasets
 - YAML config (`datasources.yaml`, `datasets.yaml`, `users.yaml`) is the optional persistent layer
-- Read-only for now — no INSERT/UPDATE/DELETE
+- Read-only — connections are opened read-only at the driver/session level where supported; no INSERT/UPDATE/DELETE
 
 ## Tech Stack
 
@@ -156,7 +156,14 @@ Candidates: Svelte/SvelteKit (lightweight, fast HMR), React + Vite.
 Must support (v1): PostgreSQL, MySQL, SQLite
 Should support: MSSQL, Oracle
 
-All drivers implement the same `core/db.Client` interface. Adding a new DB = a driver
+All drivers implement the same `core/db.Client` interface. Every connection is opened
+read-only: SQLite sets `query_only(1)`, PostgreSQL sets
+`default_transaction_read_only=on`, and MySQL sets `transaction_read_only=ON`. A new
+driver applies the equivalent session setting when the vendor supports one. Tests that
+need to write create their fixtures through `db.ConnectWritable`; application code must
+use `db.Connect`.
+
+Adding a new DB = a driver
 file in `/internal/core/db/`, its `PrimaryKeyColumns` catalog query, a fixture in the
 shared conformance suite, and the docs that list supported vendors.
 

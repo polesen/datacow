@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 )
 
 var (
@@ -19,25 +18,25 @@ type mysqlClient struct {
 	db *sql.DB
 }
 
-func newMySQLClient(dsn string) (Client, error) {
-	dsn = ensureParseTime(dsn)
-	db, err := sql.Open("mysql", dsn)
+func newMySQLClient(dsn string, readOnly bool) (Client, error) {
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse mysql DSN: %w", err)
+	}
+	// Required so datetime columns from information_schema scan into time.Time.
+	cfg.ParseTime = true
+	if readOnly {
+		if cfg.Params == nil {
+			cfg.Params = map[string]string{}
+		}
+		// Session default, applied to every pooled connection by the driver.
+		cfg.Params["transaction_read_only"] = "ON"
+	}
+	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open mysql: %w", err)
 	}
-	return &mysqlClient{db: db}, nil
-}
-
-// ensureParseTime appends parseTime=true to the DSN if not already present.
-// Required so that datetime columns from information_schema scan into time.Time.
-func ensureParseTime(dsn string) string {
-	if strings.Contains(dsn, "parseTime") {
-		return dsn
-	}
-	if strings.Contains(dsn, "?") {
-		return dsn + "&parseTime=true"
-	}
-	return dsn + "?parseTime=true"
+	return &mysqlClient{db: sql.OpenDB(connector)}, nil
 }
 
 func (c *mysqlClient) Ping(ctx context.Context) error {

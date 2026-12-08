@@ -13,11 +13,21 @@ import (
 
 func pgClient(t *testing.T) db.Client {
 	t.Helper()
+	return connectExportPostgres(t, db.Connect)
+}
+
+func pgWritableClient(t *testing.T) db.Client {
+	t.Helper()
+	return connectExportPostgres(t, db.ConnectWritable)
+}
+
+func connectExportPostgres(t *testing.T, connect func(string) (db.Client, error)) db.Client {
+	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
 		t.Skip("TEST_POSTGRES_DSN not set")
 	}
-	c, err := db.Connect(dsn)
+	c, err := connect(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -65,8 +75,8 @@ func tempFile(t *testing.T, pattern string) string {
 }
 
 func TestExporter_ExportCSV(t *testing.T) {
+	setupTable(t, pgWritableClient(t))
 	client := pgClient(t)
-	setupTable(t, client)
 
 	ex := dataset.NewExecutor(client)
 	exp := export.NewExporter(ex)
@@ -116,8 +126,8 @@ func TestExporter_ExportCSV(t *testing.T) {
 }
 
 func TestExporter_ExportCSV_WithFilter(t *testing.T) {
+	setupTable(t, pgWritableClient(t))
 	client := pgClient(t)
-	setupTable(t, client)
 
 	ex := dataset.NewExecutor(client)
 	exp := export.NewExporter(ex)
@@ -148,8 +158,8 @@ func TestExporter_ExportCSV_WithFilter(t *testing.T) {
 }
 
 func TestExporter_ExportExcel(t *testing.T) {
+	setupTable(t, pgWritableClient(t))
 	client := pgClient(t)
-	setupTable(t, client)
 
 	ex := dataset.NewExecutor(client)
 	exp := export.NewExporter(ex)

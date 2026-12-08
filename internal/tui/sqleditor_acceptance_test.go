@@ -45,7 +45,7 @@ const (
 // SQL editor tests and returns a cleanup function.
 func connectAndSetupSQLEditorTable(t *testing.T, dsn, tableName string) (db.Client, func()) {
 	t.Helper()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

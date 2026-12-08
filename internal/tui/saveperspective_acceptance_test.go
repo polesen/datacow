@@ -34,7 +34,7 @@ const acWait = 10 * time.Second
 // Returns the connected client and a cleanup function.
 func connectAndSetupACTable(t *testing.T, dsn, tableName string) (db.Client, func()) {
 	t.Helper()
-	client, err := db.Connect(dsn)
+	client, err := db.ConnectWritable(dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
