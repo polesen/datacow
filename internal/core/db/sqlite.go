@@ -42,8 +42,6 @@ func newSQLiteClient(raw string) (Client, error) {
 	return &sqliteClient{db: db}, nil
 }
 
-// sqliteDSN accepts sqlite:path, sqlite://path, a native file: URI, or a path
-// ending in a SQLite extension, and returns a file: URI carrying the pragmas.
 func sqliteDSN(raw string) (string, error) {
 	spec := raw
 	native := strings.HasPrefix(spec, "file:")
@@ -137,7 +135,7 @@ func (c *sqliteClient) Ping(ctx context.Context) error {
 }
 
 // ListTables reads pragma_table_list, which separates real tables from the
-// shadow tables FTS5 creates and omits the internal sqlite_* objects.
+// shadow tables FTS5 creates.
 func (c *sqliteClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT name, type

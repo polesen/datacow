@@ -104,8 +104,8 @@ func setupMySQL(t *testing.T, client db.Client) {
 	})
 }
 
-// sqliteClient seeds a temporary file and returns the query_only client the
-// executor uses, so the write path stays separate from the code under test.
+// sqliteClient seeds through a writable handle; the executor's client is
+// query_only.
 func sqliteClient(t *testing.T) db.Client {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "dataset.db")

@@ -37,8 +37,6 @@ func TestMySQL_Conformance(t *testing.T) {
 	runClientConformance(t, mysqlConformanceFixture(t))
 }
 
-// mysqlConformanceFixture seeds the schema the shared suite reads. The suite is
-// read-only so the same one can run against a write-protected client.
 func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 	t.Helper()
 	client := mysqlClient(t)

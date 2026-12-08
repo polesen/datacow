@@ -12,14 +12,13 @@ import (
 
 // conformanceFixture is a database that already holds the conformance schema.
 // The suite only reads, so a client whose connections are read-only can take
-// part. Each driver seeds the schema because column types and DDL differ.
+// part.
 type conformanceFixture struct {
 	client       db.Client
 	dialect      db.Dialect
 	placeholders [3]string
 }
 
-// runClientConformance asserts the contract every db.Client satisfies.
 func runClientConformance(t *testing.T, f conformanceFixture) {
 	t.Helper()
 	ctx := context.Background()
@@ -194,8 +193,7 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 	})
 }
 
-// valueString normalizes a text value across drivers: Postgres returns string,
-// MySQL returns []byte for VARCHAR and TEXT.
+// Postgres returns string for text; MySQL returns []byte for VARCHAR and TEXT.
 func valueString(v any) string {
 	switch x := v.(type) {
 	case string:

@@ -13,8 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// writableSQLite seeds a temporary database through a direct handle. The
-// client under test is query_only, so fixtures cannot write through it.
+// The client under test is query_only, so fixtures cannot write through it.
 func writableSQLite(t *testing.T, ddl ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sample.db")
@@ -44,6 +43,7 @@ func TestConnect_SQLiteForms(t *testing.T) {
 		"sqlite scheme":   "sqlite:" + path,
 		"sqlite slashes":  "sqlite://" + path,
 		"native file URI": "file:" + path,
+		"sqlite file URI": "sqlite:file:" + path,
 		"bare path":       path,
 	}
 	for name, dsn := range cases {
@@ -162,4 +162,32 @@ func TestConnect_SQLiteFileURIWithParams(t *testing.T) {
 	if err := client.Ping(context.Background()); err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
+}
+
+func TestConnect_SQLitePathWithSpace(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	path := filepath.Join(dir, "app.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open writable: %v", err)
+	}
+	if _, err := raw.Exec("CREATE TABLE t (x INTEGER)"); err != nil {
+		_ = raw.Close()
+		t.Fatalf("create: %v", err)
+	}
+	_ = raw.Close()
+
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	entries, err := client.ListTables(context.Background())
+	if err != nil {
+		t.Fatalf("ListTables: %v", err)
+	}
+	assertContains(t, tableEntryNames(entries), "t")
 }

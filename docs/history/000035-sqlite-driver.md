@@ -30,10 +30,11 @@ already existed, so completions needed no change. Three vendor differences did:
 ## Decisions
 
 - **Pure Go.** The release is a source tarball Homebrew builds on the user's
-  machine, and nothing checks for a C toolchain. The cost is about 8.2 MB of
-  binary: an empty main measured 1,831,794 B, the same main importing the driver
-  10,042,018 B, so the delta is the module. The binary went from 26 MB to about
-  34 MB. That measures dependency weight, not startup or query speed.
+  machine, and nothing checks for a C toolchain. The real binary grew from 26 MB
+  to 32 MB, a 5.9 MB marginal cost. An isolated program measured 8.2 MB (an empty
+  main was 1,831,794 B, the same main importing the driver 10,042,018 B); the
+  difference is because datacow already carries two other drivers. That measures
+  size, not startup or query speed.
 - **DSN forms.** `sqlite:path`, `sqlite://path`, native `file:` URIs, and bare
   paths ending in `.db`, `.sqlite` or `.sqlite3`. A missing file is an error, so
   a typo cannot silently create an empty database.
@@ -62,7 +63,7 @@ already existed, so completions needed no change. Three vendor differences did:
 
 ## Evidence
 
-- `make test`: 661 pass, 1 skipped by design. `make test-race` green.
+- `make test`: 694 pass, 1 skipped by design. `make test-race` green.
 - `make lint` 0 issues; `make staticcheck` clean; `make fmt-check` clean.
 - `scripts/verify-tui.sh` against the SQLite file passed. `01-table-list.txt`
   showed `sqlite:///.../datacow_sample.db` in the header and the generated tables;

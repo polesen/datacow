@@ -16,8 +16,7 @@ func TestSQLite_Conformance(t *testing.T) {
 }
 
 // sqliteConformanceFixture seeds through a writable handle because the client
-// under test opens query_only. That also proves the seeded file stays browsable
-// through the real connection path.
+// under test opens query_only.
 func sqliteConformanceFixture(t *testing.T) conformanceFixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sample.db")
@@ -86,4 +85,80 @@ func TestSQLite_PrimaryKey(t *testing.T) {
 			t.Errorf("PrimaryKeyColumns(%s) = %v, want %v", table, got, want)
 		}
 	}
+}
+
+// FTS5 creates shadow tables that are not user tables. ListTables must hide
+// them, and the fail-fast schema load must not error on the virtual table.
+func TestSQLite_VirtualTable(t *testing.T) {
+	path := writableSQLite(t,
+		"CREATE VIRTUAL TABLE dc_docs USING fts5(body)",
+		"INSERT INTO dc_docs (body) VALUES ('hello')",
+		"CREATE TABLE dc_auto (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)",
+	)
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	ctx := context.Background()
+
+	entries, err := client.ListTables(ctx)
+	if err != nil {
+		t.Fatalf("ListTables: %v", err)
+	}
+	names := tableEntryNames(entries)
+	assertContains(t, names, "dc_docs")
+	for _, internal := range []string{"dc_docs_data", "dc_docs_idx", "dc_docs_content", "dc_docs_docsize", "dc_docs_config", "sqlite_sequence"} {
+		if slices.Contains(names, internal) {
+			t.Errorf("internal table %q leaked into the table list", internal)
+		}
+	}
+
+	if _, err := client.Describe(ctx, "dc_docs"); err != nil {
+		t.Errorf("Describe: %v", err)
+	}
+	if _, err := client.Indexes(ctx, "dc_docs"); err != nil {
+		t.Errorf("Indexes: %v", err)
+	}
+	if _, err := client.ForeignKeys(ctx, "dc_docs"); err != nil {
+		t.Errorf("ForeignKeys: %v", err)
+	}
+}
+
+// A table name is data. The introspection pragmas must not run it as SQL.
+func TestSQLite_HostileTableName(t *testing.T) {
+	const hostile = `x); DROP TABLE users; --`
+	path := writableSQLite(t,
+		"CREATE TABLE users (id INTEGER PRIMARY KEY)",
+		`CREATE TABLE "x); DROP TABLE users; --" (y TEXT)`,
+	)
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	ctx := context.Background()
+
+	entries, err := client.ListTables(ctx)
+	if err != nil {
+		t.Fatalf("ListTables: %v", err)
+	}
+	assertContains(t, tableEntryNames(entries), hostile)
+
+	cols, err := client.Describe(ctx, hostile)
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	if len(cols) != 1 || cols[0].Name != "y" {
+		t.Errorf("Describe = %+v, want one column y", cols)
+	}
+	if _, err := client.PrimaryKeyColumns(ctx, hostile); err != nil {
+		t.Errorf("PrimaryKeyColumns: %v", err)
+	}
+
+	after, err := client.ListTables(ctx)
+	if err != nil {
+		t.Fatalf("ListTables: %v", err)
+	}
+	assertContains(t, tableEntryNames(after), "users")
 }

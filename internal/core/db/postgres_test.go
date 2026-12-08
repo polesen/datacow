@@ -37,8 +37,6 @@ func TestPostgres_Conformance(t *testing.T) {
 	runClientConformance(t, postgresConformanceFixture(t))
 }
 
-// postgresConformanceFixture seeds the schema the shared suite reads. The
-// suite is read-only so the same one can run against a write-protected client.
 func postgresConformanceFixture(t *testing.T) conformanceFixture {
 	t.Helper()
 	client := postgresClient(t)
