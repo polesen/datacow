@@ -1,0 +1,17 @@
+name: no_pk
+kind: table
+
+columns
+name  type     nullable
+----  -------  --------
+a     INTEGER  yes
+b     TEXT     yes
+
+primary key
+(none)
+
+indexes
+(none)
+
+foreign keys
+(none)

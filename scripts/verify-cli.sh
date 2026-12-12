@@ -337,6 +337,35 @@ check_stdout "fks table" fks_users.txt "$BIN" fks users "${S[@]}" -o table
 check_stdout "fks json" fks_users.json "$BIN" fks users "${S[@]}" -o json
 check_stdout "describe sql dataset" describe_recent_orgs.txt \
   "$BIN" describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o table
+check_stdout "describe_sql_dataset_json" describe_recent_orgs.json \
+  "$BIN" describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o json
+
+# A catalog-backed table with no primary key reports [] so a consumer can tell
+# "none" from the null a SQL dataset reports. This fixture is created here, not
+# taken from the seeded sample.
+python3 - "$WORK/nopk.db" <<'PY'
+import sqlite3, sys
+
+db = sqlite3.connect(sys.argv[1])
+db.executescript("CREATE TABLE no_pk (a INTEGER, b TEXT); INSERT INTO no_pk VALUES (1, 'x');")
+db.close()
+PY
+check_stdout "describe_no_pk_table" describe_no_pk.txt \
+  "$BIN" describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o table
+check_stdout "describe_no_pk_json" describe_no_pk.json \
+  "$BIN" describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o json
+if grep -qF '"primary_key": []' "$WORK/describe_no_pk_json.out"; then
+  pass "no-pk table reports an empty primary_key array"
+else
+  fail "no-pk table primary_key is not []"
+  sed 's/^/     /' "$WORK/describe_no_pk_json.out"
+fi
+if grep -qF '"primary_key": null' "$WORK/describe_sql_dataset_json.out"; then
+  pass "sql dataset reports a null primary_key"
+else
+  fail "sql dataset primary_key is not null"
+  sed 's/^/     /' "$WORK/describe_sql_dataset_json.out"
+fi
 
 check_exit "describe unknown exits 3" 3 "did you mean" \
   "$BIN" describe usr "${S[@]}"

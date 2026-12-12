@@ -113,7 +113,7 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 		}
 	}
 
-	// A view has columns and a null primary key, with no indexes.
+	// A view has columns and an empty primary key, with no indexes.
 	stdout, stderr, err = runCLI(t, append([]string{"describe", "active_members", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe view: %v\n%s", err, stderr)
@@ -128,8 +128,34 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 	if view.Indexes == nil || len(view.Indexes) != 0 {
 		t.Errorf("view indexes = %+v, want an empty array", view.Indexes)
 	}
-	if !strings.Contains(stdout, `"primary_key": null`) {
-		t.Errorf("view primary key is not null:\n%s", stdout)
+	if view.PrimaryKey == nil || len(view.PrimaryKey) != 0 {
+		t.Errorf("view primary key = %v, want an empty array", view.PrimaryKey)
+	}
+	if !strings.Contains(stdout, `"primary_key": []`) {
+		t.Errorf("view primary key is not an empty array:\n%s", stdout)
+	}
+
+	// A table with no primary key reports [] too: null stays reserved for a SQL
+	// dataset, so a consumer can tell "none" from "not applicable".
+	stdout, stderr, err = runCLI(t, append([]string{"describe", "audit_lines", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("describe no-pk table: %v\n%s", err, stderr)
+	}
+	noPK := decodeJSON[describeJSON](t, stdout)
+	if noPK.Kind != "table" {
+		t.Errorf("no-pk kind = %q", noPK.Kind)
+	}
+	if noPK.PrimaryKey == nil || len(noPK.PrimaryKey) != 0 {
+		t.Errorf("no-pk primary key = %v, want an empty array", noPK.PrimaryKey)
+	}
+	if !strings.Contains(stdout, `"primary_key": []`) || strings.Contains(stdout, `"primary_key": null`) {
+		t.Errorf("no-pk table primary key is not an empty array:\n%s", stdout)
+	}
+	if noPK.Indexes == nil || len(noPK.Indexes) != 0 {
+		t.Errorf("no-pk indexes = %+v, want an empty array", noPK.Indexes)
+	}
+	if noPK.ForeignKeys == nil || len(noPK.ForeignKeys) != 0 {
+		t.Errorf("no-pk foreign keys = %+v, want an empty array", noPK.ForeignKeys)
 	}
 }
 

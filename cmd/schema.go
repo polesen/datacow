@@ -141,7 +141,8 @@ func runDescribe(cmd *cobra.Command, args []string) error {
 
 // describeDataset builds the report for a resolved name. A SQL dataset gets its
 // columns from the executor and no catalog sections; everything else reads one
-// table's catalog metadata plus its primary key.
+// table's catalog metadata plus its primary key, which normalizes to an empty
+// array so null always means "not applicable to a SQL dataset".
 func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) (describeJSON, error) {
 	if ds.Kind == dataset.KindDataset {
 		cols, err := dataset.NewExecutor(client).Columns(ctx, ds)
@@ -160,11 +161,15 @@ func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) 
 	if err != nil {
 		return describeJSON{}, err
 	}
+	primaryKey := table.PrimaryKey
+	if primaryKey == nil {
+		primaryKey = []string{}
+	}
 	detail := describeJSON{
 		Name:        ds.Name,
 		Kind:        string(ds.Kind),
 		Columns:     columnsJSON(table.Columns, true),
-		PrimaryKey:  table.PrimaryKey,
+		PrimaryKey:  primaryKey,
 		Indexes:     indexesJSON(table.Indexes),
 		ForeignKeys: foreignKeysJSON(table.ForeignKeys),
 	}
@@ -407,7 +412,7 @@ type foreignKeyJSON struct {
 
 // describeJSON is one nested object per name. A null primary_key, indexes, or
 // foreign_keys section means the name is a SQL dataset, where the catalog cannot
-// answer; a table that genuinely has none renders [].
+// answer; a catalog-backed table or view that genuinely has none renders [].
 type describeJSON struct {
 	Name        string           `json:"name"`
 	Kind        string           `json:"kind"`

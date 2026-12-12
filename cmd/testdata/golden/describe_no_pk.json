@@ -1,0 +1,19 @@
+{
+  "name": "no_pk",
+  "kind": "table",
+  "columns": [
+    {
+      "name": "a",
+      "type": "INTEGER",
+      "nullable": true
+    },
+    {
+      "name": "b",
+      "type": "TEXT",
+      "nullable": true
+    }
+  ],
+  "primary_key": [],
+  "indexes": [],
+  "foreign_keys": []
+}
