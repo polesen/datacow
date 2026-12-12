@@ -7,10 +7,6 @@ import (
 	"github.com/polesen/datacow/internal/core/dataset"
 )
 
-// TestQuery_SQLDatasetTrailingSemicolon covers the common copy-paste shape: the
-// statement ends with a terminator. The executor embeds dataset SQL as a
-// subquery, so the terminator and its surrounding whitespace must come off
-// before the wrapper is built, for both the column probe and the data query.
 func TestQuery_SQLDatasetTrailingSemicolon(t *testing.T) {
 	ex := dataset.NewExecutor(sqliteClient(t))
 
@@ -46,16 +42,15 @@ func TestQuery_SQLDatasetTrailingSemicolon(t *testing.T) {
 	}
 }
 
-// TestQuery_SQLDatasetMultipleStatementsRejected keeps the fix narrow: only one
-// trailing terminator is accepted, so a second statement still fails.
 func TestQuery_SQLDatasetMultipleStatementsRejected(t *testing.T) {
 	ex := dataset.NewExecutor(sqliteClient(t))
-	ds := dataset.Dataset{
-		Name: "multi",
-		SQL:  "SELECT id FROM ds_products; SELECT id FROM ds_products;",
-	}
-
-	if _, err := ex.Query(context.Background(), ds, dataset.QueryOptions{}); err == nil {
-		t.Fatal("Query accepted multiple statements, want an error")
+	for _, sql := range []string{
+		"SELECT id FROM ds_products; SELECT id FROM ds_products;",
+		"SELECT id FROM ds_products;;",
+	} {
+		ds := dataset.Dataset{Name: "multi", SQL: sql}
+		if _, err := ex.Query(context.Background(), ds, dataset.QueryOptions{}); err == nil {
+			t.Errorf("Query accepted %q, want an error", sql)
+		}
 	}
 }
