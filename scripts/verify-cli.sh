@@ -76,6 +76,8 @@ Q=(query organizations --connection-string="$DSN" --sort name --limit 3 --column
 check_stdout "query table" query_table.txt "$BIN" "${Q[@]}" -o table
 check_stdout "query jsonl" query_jsonl.jsonl "$BIN" "${Q[@]}" -o jsonl
 check_stdout "query json" query_json.json "$BIN" "${Q[@]}" -o json
+check_stdout "query csv" query_csv.csv "$BIN" "${Q[@]}" -o csv
+check_stdout "query tsv" query_tsv.tsv "$BIN" "${Q[@]}" -o tsv
 check_stdout "query piped default" query_jsonl.jsonl "$BIN" "${Q[@]}"
 check_stdout "query --dataset" query_jsonl.jsonl "$BIN" query --dataset organizations --connection-string="$DSN" --sort name --limit 3 --columns name,plan
 check_stdout "query DATACOW_DATASET" query_jsonl.jsonl env DATACOW_DATASET=organizations "$BIN" query --connection-string="$DSN" --sort name --limit 3 --columns name,plan
@@ -159,6 +161,122 @@ check_exit "bad connection exits 4" 4 "no such file" \
   "$BIN" query organizations --connection-string="sqlite:///no/such/file.db"
 check_exit "injection-shaped column exits 1" 1 "invalid filter column" \
   "$BIN" query users --connection-string="$DSN" --filter "name' OR '1'='1=x"
+
+# --export writes the same bytes as -o csv, keeps stdout empty, and stays silent
+# on a piped stderr.
+rm -f "$WORK/export.csv" "$WORK/export_stdout.csv"
+if ! "$BIN" "${Q[@]}" --export "$WORK/export.csv" >"$WORK/export.out" 2>"$WORK/export.err"; then
+  fail "export csv (exit $?)"
+  sed 's/^/     /' "$WORK/export.err"
+elif [ -s "$WORK/export.out" ]; then
+  fail "export csv wrote to stdout"
+  sed 's/^/     /' "$WORK/export.out"
+elif [ -s "$WORK/export.err" ]; then
+  fail "export csv wrote progress to a piped stderr"
+  sed 's/^/     /' "$WORK/export.err"
+else
+  "$BIN" "${Q[@]}" -o csv >"$WORK/export_stdout.csv"
+  if diff -u "$WORK/export_stdout.csv" "$WORK/export.csv"; then
+    pass "export csv matches -o csv"
+  else
+    fail "export csv differs from -o csv"
+  fi
+fi
+
+# The extension picks the format when -o is absent.
+"$BIN" "${Q[@]}" --export "$WORK/export.tsv" 2>"$WORK/export-tsv.err" || { fail "export tsv"; sed 's/^/     /' "$WORK/export-tsv.err"; }
+head -1 "$WORK/export.tsv" | grep -q $'name\tplan' && pass "export tsv infers the format" || fail "export tsv infers the format"
+"$BIN" "${Q[@]}" --export "$WORK/export.xlsx" 2>"$WORK/export-xlsx.err" || { fail "export xlsx"; sed 's/^/     /' "$WORK/export-xlsx.err"; }
+if python3 -c 'import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+assert "xl/worksheets/sheet1.xml" in z.namelist()' "$WORK/export.xlsx" 2>/dev/null; then
+  pass "export xlsx is a workbook"
+else
+  fail "export xlsx is not a workbook"
+fi
+
+leftover="$(find "$WORK" -maxdepth 1 -name '.*.tmp-*' -print -quit)"
+if [ -n "$leftover" ]; then
+  fail "successful exports left a temp file: $leftover"
+else
+  pass "successful exports leave no temp file"
+fi
+
+# --export takes every output format, chosen by -o or the extension.
+"$BIN" "${Q[@]}" --export "$WORK/export.jsonl" -o jsonl 2>"$WORK/export-jsonl.err" || { fail "export jsonl"; sed 's/^/     /' "$WORK/export-jsonl.err"; }
+if python3 -c 'import json, sys
+for line in open(sys.argv[1]):
+    json.loads(line)' "$WORK/export.jsonl" 2>/dev/null; then
+  pass "export jsonl is one JSON object per line"
+else
+  fail "export jsonl is not valid JSON lines"
+fi
+"$BIN" "${Q[@]}" --export "$WORK/export.json" 2>"$WORK/export-json.err" || { fail "export json"; sed 's/^/     /' "$WORK/export-json.err"; }
+if python3 -c 'import json, sys
+json.load(open(sys.argv[1]))' "$WORK/export.json" 2>/dev/null; then
+  pass "export json infers the extension"
+else
+  fail "export json is not a JSON document"
+fi
+
+check_exit "export unknown extension exits 2" 2 "cannot infer" \
+  "$BIN" "${Q[@]}" --export "$WORK/out.dat"
+# --export changes the destination, not the format, so a table is valid too.
+"$BIN" "${Q[@]}" --export "$WORK/export.txt" -o table 2>"$WORK/export-table.err" \
+  || { fail "export table"; sed 's/^/     /' "$WORK/export-table.err"; }
+if head -1 "$WORK/export.txt" | grep -q '^name '; then
+  pass "export table writes a table"
+else
+  fail "export table writes a table"
+fi
+
+# The explicit export command shares the query writer and flag set.
+"$BIN" export organizations --to "$WORK/export_cmd.csv" --connection-string="$DSN" \
+  --sort name --limit 3 --columns name,plan 2>"$WORK/export-cmd.err" \
+  || { fail "export command csv"; sed 's/^/     /' "$WORK/export-cmd.err"; }
+if diff -u "$WORK/export_stdout.csv" "$WORK/export_cmd.csv"; then
+  pass "export command csv matches query -o csv"
+else
+  fail "export command csv differs from query -o csv"
+fi
+DATACOW_DATASET=organizations "$BIN" export --to "$WORK/export_env.jsonl" --connection-string="$DSN" \
+  --sort name --limit 3 --columns name,plan 2>"$WORK/export-env.err" \
+  || { fail "export DATACOW_DATASET"; sed 's/^/     /' "$WORK/export-env.err"; }
+if python3 -c 'import json, sys
+for line in open(sys.argv[1]):
+    json.loads(line)' "$WORK/export_env.jsonl" 2>/dev/null; then
+  pass "export jsonl reads DATACOW_DATASET"
+else
+  fail "export jsonl reads DATACOW_DATASET"
+fi
+check_exit "export missing --to exits 2" 2 "--to is required" \
+  "$BIN" export organizations --connection-string="$DSN"
+
+# A SIGINT during --export leaves no partial file. The recursive CTE gives the
+# export enough rows to still be running when the signal lands.
+cat >"$WORK/slow.yaml" <<'YAML'
+datasets:
+  - name: slow_rows
+    sql: "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 5000000) SELECT x AS id FROM c"
+YAML
+rm -f "$WORK/interrupted.csv" "$WORK/interrupted.csv.tmp"
+printf 'previous export\n' >"$WORK/interrupted.csv"
+"$BIN" query slow_rows --config="$WORK/slow.yaml" --connection-string="$DSN" \
+  --export "$WORK/interrupted.csv" >/dev/null 2>"$WORK/interrupted.err" &
+pid=$!
+sleep 0.3
+kill -INT "$pid" 2>/dev/null || true
+code=0
+wait "$pid" || code=$?
+if [ "$code" -eq 0 ]; then
+  fail "interrupted export exited 0"
+elif [ "$(cat "$WORK/interrupted.csv" 2>/dev/null)" != "previous export" ]; then
+  fail "interrupted export changed the existing destination"
+elif [ -n "$(find "$WORK" -maxdepth 1 -name '.interrupted.csv.tmp-*' -print -quit)" ]; then
+  fail "interrupted export left a temp file"
+else
+  pass "interrupted export keeps the destination, no temp (exit $code)"
+fi
 
 # An injection-shaped value stays a parameter: exit 0 and no rows.
 out="$WORK/injection-value.out" err="$WORK/injection-value.err" code=0

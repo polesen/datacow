@@ -53,9 +53,26 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
 		`INSERT INTO users VALUES (2, 'Bob', NULL, NULL)`,
 		`INSERT INTO users VALUES (3, 'Carol', '서울', 'carol@example.com')`,
 		`CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, total REAL)`,
+		`CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT)`,
+
+		// Values that exercise CSV/TSV quoting and formula-like prefixes.
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)`,
+		`INSERT INTO notes VALUES (1, 'plain')`,
+		`INSERT INTO notes VALUES (2, 'with, comma')`,
+		`INSERT INTO notes VALUES (3, 'with "quote"')`,
+		`INSERT INTO notes VALUES (4, 'line' || char(10) || 'break')`,
+		`INSERT INTO notes VALUES (5, 'tab' || char(9) || 'sep')`,
+		`INSERT INTO notes VALUES (6, '=1+1')`,
+		`INSERT INTO notes VALUES (7, '+1')`,
+		`INSERT INTO notes VALUES (8, '-1')`,
+		`INSERT INTO notes VALUES (9, '@ref')`,
+		`INSERT INTO notes VALUES (10, NULL)`,
 	}
 	for i := 1; i <= 150; i++ {
 		stmts = append(stmts, fmt.Sprintf("INSERT INTO orders VALUES (%d, 'shipped', %d)", i, i))
+	}
+	for i := 1; i <= 1200; i++ {
+		stmts = append(stmts, fmt.Sprintf("INSERT INTO events VALUES (%d, 'click')", i))
 	}
 	writeSQLiteDB(t, path, stmts)
 
@@ -63,6 +80,8 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
 	writeConfig(t, configPath, `datasets:
   - name: recent_users
     sql: "SELECT id, name FROM users ORDER BY id"
+  - name: broken
+    sql: "SELECT * FROM no_such_table"
   - name: users
     table: users
     perspectives:
@@ -836,7 +855,7 @@ func TestRootHasTUI(t *testing.T) {
 	for _, c := range root.Commands() {
 		names[c.Name()] = true
 	}
-	for _, want := range []string{"query", "datasets", "datasources", "config", "serve"} {
+	for _, want := range []string{"query", "export", "datasets", "datasources", "config", "serve"} {
 		if !names[want] {
 			t.Errorf("%s not registered", want)
 		}
@@ -860,7 +879,7 @@ func TestCommandTree(t *testing.T) {
 	}
 
 	rootCommands := subcommands(root)
-	for _, want := range []string{"datasources", "datasets", "query", "serve", "config"} {
+	for _, want := range []string{"datasources", "datasets", "query", "export", "serve", "config"} {
 		if rootCommands[want] == nil {
 			t.Errorf("root is missing %s", want)
 		}
@@ -869,7 +888,7 @@ func TestCommandTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help: %v\n%s", err, stderr)
 	}
-	for _, want := range []string{"datasources", "datasets", "query", "serve", "config", "completion"} {
+	for _, want := range []string{"datasources", "datasets", "query", "export", "serve", "config", "completion"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("root help does not show %s:\n%s", want, help)
 		}

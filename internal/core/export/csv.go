@@ -1,52 +1,58 @@
 package export
 
 import (
-	"context"
 	"encoding/csv"
 	"fmt"
-	"os"
+	"io"
 
-	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/core/db"
 )
 
-func (e *Exporter) exportCSV(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, path string, progressFn func(int)) error {
-	f, err := os.Create(path)
-	if err != nil {
-		return err
+// csvWriter writes a header then one record per row. Setting comma to a tab
+// produces TSV from the same code; both are quoted by encoding/csv's rules.
+type csvWriter struct {
+	w     *csv.Writer
+	names []string
+}
+
+func newCSVWriter(w io.Writer, comma rune) *csvWriter {
+	cw := csv.NewWriter(w)
+	cw.Comma = comma
+	return &csvWriter{w: cw}
+}
+
+func (c *csvWriter) Columns(cols []db.Column) error {
+	c.names = make([]string, len(cols))
+	for i, col := range cols {
+		c.names[i] = col.Name
 	}
-	defer func() { _ = f.Close() }()
+	return c.w.Write(c.names)
+}
 
-	w := csv.NewWriter(f)
-	opts.PageSize = exportPageSize
-
-	err = e.forEachPage(ctx, ds, opts, func(columns []string, rows []map[string]any, first bool) error {
-		if first {
-			if err := w.Write(columns); err != nil {
-				return err
-			}
-		}
-		for _, row := range rows {
-			record := make([]string, len(columns))
-			for i, col := range columns {
-				v := row[col]
-				if v == nil {
-					record[i] = ""
-				} else if b, ok := v.([]byte); ok {
-					record[i] = string(b)
-				} else {
-					record[i] = fmt.Sprintf("%v", v)
-				}
-			}
-			if err := w.Write(record); err != nil {
-				return err
-			}
-		}
-		return nil
-	}, progressFn)
-	if err != nil {
-		return err
+func (c *csvWriter) Row(row map[string]any) error {
+	record := make([]string, len(c.names))
+	for i, col := range c.names {
+		record[i] = csvValue(row[col])
 	}
+	return c.w.Write(record)
+}
 
-	w.Flush()
-	return w.Error()
+// Finish flushes buffered records and reports the first write error.
+func (c *csvWriter) Finish() error {
+	c.w.Flush()
+	return c.w.Error()
+}
+
+// csvValue renders one cell. Values are written as-is, so text that looks like a
+// spreadsheet formula keeps its leading =, +, -, or @. Neutralising it would
+// change the data for every reader to protect one of them.
+func csvValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case []byte:
+		return string(x)
+	default:
+		return fmt.Sprintf("%v", x)
+	}
 }

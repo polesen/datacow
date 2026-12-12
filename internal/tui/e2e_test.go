@@ -2,6 +2,7 @@ package tui_test
 
 import (
 	"bytes"
+	"encoding/csv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,6 +140,42 @@ func writeFrame(t *testing.T, name, screen string) string {
 	return path
 }
 
+// exportFiles snapshots the working directory so the export step can find the
+// one file the TUI created.
+func exportFiles(t *testing.T) map[string]bool {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	files := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		files[entry.Name()] = true
+	}
+	return files
+}
+
+// newExportFile returns the CSV the TUI just wrote and removes it when the test
+// ends.
+func newExportFile(t *testing.T, before map[string]bool) string {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	var found []string
+	for _, entry := range entries {
+		if !before[entry.Name()] && strings.HasSuffix(entry.Name(), ".csv") {
+			found = append(found, entry.Name())
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("export files = %v, want one new csv", found)
+	}
+	t.Cleanup(func() { _ = os.Remove(found[0]) })
+	return found[0]
+}
+
 func buildBinary(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "datacow")
@@ -191,25 +228,50 @@ func TestE2E_SmokeFlow(t *testing.T) {
 		return strings.Contains(s, "page 1/")
 	}, 20*time.Second)
 
+	// The TUI export reaches the same CSV writer the CLI uses. The file lands
+	// in the working directory; assert it holds a header and rows, then remove it.
+	before := exportFiles(t)
+	app.send("e")
+	app.waitFor("06-export-menu", func(s string) bool {
+		return strings.Contains(s, "CSV") && strings.Contains(s, "cancel")
+	}, 10*time.Second)
+	app.send("c")
+	app.waitFor("07-export-done", func(s string) bool {
+		return strings.Contains(s, "Exported")
+	}, 20*time.Second)
+	exported := newExportFile(t, before)
+	file, err := os.Open(exported)
+	if err != nil {
+		t.Fatalf("open export: %v", err)
+	}
+	records, err := csv.NewReader(file).ReadAll()
+	_ = file.Close()
+	if err != nil {
+		t.Fatalf("read export: %v", err)
+	}
+	if len(records) < 2 {
+		t.Fatalf("export has %d records, want a header and rows", len(records))
+	}
+
 	app.send("L")
-	app.waitFor("06-query-log", func(s string) bool {
+	app.waitFor("08-query-log", func(s string) bool {
 		return strings.Contains(s, "s: show all")
 	}, 10*time.Second)
 
 	app.send("\x1b")
-	app.waitFor("07-query-log-closed", func(s string) bool {
+	app.waitFor("09-query-log-closed", func(s string) bool {
 		return !strings.Contains(s, "s: show all")
 	}, 10*time.Second)
 
 	// The terminal cursor must sit directly after the typed filter text.
 	app.send("1")
 	app.send("/")
-	app.waitFor("08-table-filter-open", func(s string) bool {
+	app.waitFor("10-table-filter-open", func(s string) bool {
 		return strings.Contains(s, "filter tables")
 	}, 10*time.Second)
 	app.send("al")
 	var filterScreen string
-	app.waitFor("08-table-filter", func(s string) bool {
+	app.waitFor("10-table-filter", func(s string) bool {
 		filterScreen = s
 		return strings.Contains(s, "/al")
 	}, 10*time.Second)

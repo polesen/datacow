@@ -11,6 +11,7 @@ import (
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/export"
 	"github.com/polesen/datacow/internal/core/render"
 )
 
@@ -22,7 +23,8 @@ const ttyRowCap = 100
 var stdoutIsTerminal = func() bool { return term.IsTerminal(os.Stdout.Fd()) }
 
 // resolveFormat picks the output format: the flag value, or a table on a
-// terminal and JSON lines when piped.
+// terminal and JSON lines when piped. Commands that only have the text formats
+// (datasets, datasources) use this; query and export accept file formats too.
 func resolveFormat(format string, isTerminal bool) (render.Format, error) {
 	if format == "" {
 		format = string(render.FormatJSONL)
@@ -37,28 +39,69 @@ func resolveFormat(format string, isTerminal bool) (render.Format, error) {
 	return parsed, nil
 }
 
+// outputFormat is a canonical output name, either a render format or an export
+// file format.
+type outputFormat string
+
+// parseOutputFormat accepts the formats render writes and the formats export
+// writes, so one -o flag covers both. The name is case-insensitive; the
+// canonical constants stay lower-case.
+func parseOutputFormat(name string) (outputFormat, error) {
+	name = strings.ToLower(name)
+	if _, err := render.ParseFormat(name); err == nil {
+		return outputFormat(name), nil
+	}
+	if _, err := export.ParseFormat(name); err == nil {
+		return outputFormat(name), nil
+	}
+	return "", usageErrorf("unknown output format %q (use table, json, jsonl, csv, tsv, or xlsx)", name)
+}
+
+// isExport reports whether the format is a file format written by export.
+func (f outputFormat) isExport() bool {
+	_, err := export.ParseFormat(string(f))
+	return err == nil
+}
+
 // outputPolicy resolves the format and row cap from the flags and whether
 // stdout is a terminal. A terminal gets a readable table capped at a screenful;
-// a pipe gets JSON lines and no cap, so the run follows the data.
-func outputPolicy(format string, limit int, limitSet, isTerminal bool) (render.Format, *int, error) {
-	parsed, err := resolveFormat(format, isTerminal)
+// a pipe gets JSON lines and no cap, so the run follows the data. A file format
+// is never capped, because a truncated file is a broken file.
+func outputPolicy(format string, limit int, limitSet, isTerminal bool) (outputFormat, *int, error) {
+	if format == "" {
+		format = string(render.FormatJSONL)
+		if isTerminal {
+			format = string(render.FormatTable)
+		}
+	}
+	parsed, err := parseOutputFormat(format)
 	if err != nil {
 		return "", nil, err
 	}
+	rows, err := rowLimit(limit, limitSet, isTerminal && !parsed.isExport())
+	if err != nil {
+		return "", nil, err
+	}
+	return parsed, rows, nil
+}
+
+// rowLimit applies --limit. Without the flag, capOnTTY decides between a
+// screenful and every row; --limit 0 means unlimited.
+func rowLimit(limit int, limitSet, capOnTTY bool) (*int, error) {
 	if !limitSet {
-		if isTerminal {
+		if capOnTTY {
 			rows := ttyRowCap
-			return parsed, &rows, nil
+			return &rows, nil
 		}
-		return parsed, nil, nil
+		return nil, nil
 	}
 	if limit < 0 {
-		return "", nil, usageErrorf("--limit must be zero or greater")
+		return nil, usageErrorf("--limit must be zero or greater")
 	}
 	if limit == 0 {
-		return parsed, nil, nil
+		return nil, nil
 	}
-	return parsed, &limit, nil
+	return &limit, nil
 }
 
 // parseFilters turns repeatable --filter values into query conditions. Values

@@ -2,14 +2,38 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/export"
 	"github.com/polesen/datacow/internal/core/render"
 )
+
+// stderrIsTerminal is a seam for tests; the process uses the real stderr.
+var stderrIsTerminal = func() bool { return term.IsTerminal(os.Stderr.Fd()) }
+
+// exportProgressHook runs on every export progress callback. Tests use it to
+// interrupt an export between pages; the process leaves it nil.
+var exportProgressHook func(int)
+
+// addQueryFlags registers the flags query and export share.
+func addQueryFlags(cmd *cobra.Command) {
+	cmd.Flags().StringP("output", "o", "", "output format: table, json, jsonl, csv, tsv, or xlsx (query default: table on a terminal, jsonl when piped; export default: from the file extension)")
+	cmd.Flags().StringArray("filter", nil, "row filter: column=value, column>value, column<value, column>=value, column<=value, or 'column like value' (repeatable)")
+	cmd.Flags().StringArray("sort", nil, "sort order: column or column:desc (repeatable)")
+	cmd.Flags().String("columns", "", "comma-separated column names to select")
+	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped or exporting)")
+	cmd.Flags().String("dataset", "", "dataset to use when no positional argument is given; combining the two is an error")
+	cmd.Flags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
+}
 
 func newQueryCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -23,88 +47,137 @@ func newQueryCommand() *cobra.Command {
 		Args: maxArgs(1),
 		RunE: runQuery,
 	}
-	cmd.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
-	cmd.Flags().StringArray("filter", nil, "row filter: column=value, column>value, column<value, column>=value, column<=value, or 'column like value' (repeatable)")
-	cmd.Flags().StringArray("sort", nil, "sort order: column or column:desc (repeatable)")
-	cmd.Flags().String("columns", "", "comma-separated column names to select")
-	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped)")
-	cmd.Flags().String("dataset", "", "dataset to query when no positional argument is given; combining the two is an error")
-	cmd.Flags().String("datasource", "", "configured datasource to query; falls back to DATACOW_DATASOURCE")
+	addQueryFlags(cmd)
+	cmd.Flags().String("export", "", "write the rows to this file instead of stdout; format comes from -o or the extension (.csv, .tsv, .xlsx, .json, .jsonl, .ndjson)")
 	return cmd
 }
 
 func runQuery(cmd *cobra.Command, args []string) error {
-	output, _ := cmd.Flags().GetString("output")           // error only if flag unregistered or wrong type, impossible here
-	limitFlag, _ := cmd.Flags().GetInt("limit")            // same
-	filterFlags, _ := cmd.Flags().GetStringArray("filter") // same
-	sortFlags, _ := cmd.Flags().GetStringArray("sort")     // same
-	columnFlag, _ := cmd.Flags().GetString("columns")      // same
-	datasetFlag, _ := cmd.Flags().GetString("dataset")     // same
-
-	name, err := resolveDatasetName(args, cmd.Flags().Changed("dataset"), datasetFlag, os.Getenv("DATACOW_DATASET"))
+	in, err := readQueryFlags(cmd)
+	if err != nil {
+		return err
+	}
+	name, err := resolveDatasetName("query", args, cmd.Flags().Changed("dataset"), in.dataset, os.Getenv("DATACOW_DATASET"))
 	if err != nil {
 		return err
 	}
 
-	format, limit, err := outputPolicy(output, limitFlag, cmd.Flags().Changed("limit"), stdoutIsTerminal())
-	if err != nil {
-		return err
+	exportPath, _ := cmd.Flags().GetString("export") // error only if flag unregistered or wrong type, impossible here
+	exportSet := cmd.Flags().Changed("export")
+	if exportSet && strings.TrimSpace(exportPath) == "" {
+		return usageErrorf("--export: empty path")
 	}
-	filters, err := parseFilters(filterFlags)
-	if err != nil {
-		return err
+
+	var (
+		format outputFormat
+		limit  *int
+	)
+	if exportSet {
+		format, err = exportOutputFormat(exportPath, in.output, cmd.Flags().Changed("output"))
+		if err != nil {
+			return err
+		}
+		limit, err = rowLimit(in.limit, cmd.Flags().Changed("limit"), false)
+	} else {
+		format, limit, err = outputPolicy(in.output, in.limit, cmd.Flags().Changed("limit"), stdoutIsTerminal())
 	}
-	sorts, err := parseSorts(sortFlags)
-	if err != nil {
-		return err
-	}
-	columns, err := parseColumns(columnFlag)
 	if err != nil {
 		return err
 	}
 
-	conn, err := openConnection(cmd)
+	conn, ds, err := openDataset(cmd, name)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 
-	ctx := cmd.Context()
-	ds, err := dataset.Lookup(ctx, conn.client, conn.cfg.Datasets, conn.datasource, name)
-	if err != nil {
-		if errors.Is(err, dataset.ErrNotFound) || errors.Is(err, dataset.ErrAmbiguous) {
-			return unknownObjectError(err)
-		}
-		return err
-	}
+	opts := dataset.QueryOptions{Filters: in.filters, Sort: in.sorts, Columns: in.columns}
+	applyPreset(&opts, ds, in.filters, in.sorts, in.columns)
 
-	opts := dataset.QueryOptions{Filters: filters, Sort: sorts, Columns: columns}
-	applyPreset(&opts, ds, filters, sorts, columns)
-
-	writer, err := render.New(format, cmd.OutOrStdout())
-	if err != nil {
-		return err
-	}
 	executor := dataset.NewExecutor(conn.client)
-	if err := executor.Stream(ctx, ds, opts, limit, writer); err != nil {
+	exporter := export.NewExporter(executor)
+	if exportSet {
+		return runFileExport(cmd, executor, exporter, ds, opts, format, exportPath, limit)
+	}
+	if format.isExport() {
+		return exporter.ExportTo(cmd.Context(), ds, opts, export.Format(format), cmd.OutOrStdout(), limit, nil)
+	}
+
+	writer, err := render.New(render.Format(format), cmd.OutOrStdout())
+	if err != nil {
+		return err
+	}
+	if err := executor.Stream(cmd.Context(), ds, opts, limit, writer); err != nil {
 		return err
 	}
 	return writer.Finish()
 }
 
+// queryFlags is the flag set query and export share, already parsed.
+type queryFlags struct {
+	output  string
+	limit   int
+	filters []dataset.Filter
+	sorts   []dataset.Sort
+	columns []string
+	dataset string
+}
+
+// readQueryFlags reads and parses the flags addQueryFlags registered.
+func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
+	output, _ := cmd.Flags().GetString("output")           // error only if flag unregistered or wrong type, impossible here
+	limit, _ := cmd.Flags().GetInt("limit")                // same
+	filterFlags, _ := cmd.Flags().GetStringArray("filter") // same
+	sortFlags, _ := cmd.Flags().GetStringArray("sort")     // same
+	columnFlag, _ := cmd.Flags().GetString("columns")      // same
+	datasetFlag, _ := cmd.Flags().GetString("dataset")     // same
+
+	filters, err := parseFilters(filterFlags)
+	if err != nil {
+		return queryFlags{}, err
+	}
+	sorts, err := parseSorts(sortFlags)
+	if err != nil {
+		return queryFlags{}, err
+	}
+	columns, err := parseColumns(columnFlag)
+	if err != nil {
+		return queryFlags{}, err
+	}
+	return queryFlags{output: output, limit: limit, filters: filters, sorts: sorts, columns: columns, dataset: datasetFlag}, nil
+}
+
+// openDataset opens the connection and resolves the dataset name. The caller
+// closes the connection.
+func openDataset(cmd *cobra.Command, name string) (*cliConnection, dataset.Dataset, error) {
+	conn, err := openConnection(cmd)
+	if err != nil {
+		return nil, dataset.Dataset{}, err
+	}
+	ds, err := dataset.Lookup(cmd.Context(), conn.client, conn.cfg.Datasets, conn.datasource, name)
+	if err != nil {
+		conn.Close()
+		if errors.Is(err, dataset.ErrNotFound) || errors.Is(err, dataset.ErrAmbiguous) {
+			return nil, dataset.Dataset{}, unknownObjectError(err)
+		}
+		return nil, dataset.Dataset{}, err
+	}
+	return conn, ds, nil
+}
+
 // resolveDatasetName picks the dataset name from the positional argument,
 // --dataset, then DATACOW_DATASET. An explicit positional or flag is never
 // silently replaced; an explicitly empty one is a usage error.
-func resolveDatasetName(args []string, flagSet bool, flagValue, envValue string) (string, error) {
+func resolveDatasetName(command string, args []string, flagSet bool, flagValue, envValue string) (string, error) {
 	positional := ""
 	if len(args) > 0 {
 		positional = strings.TrimSpace(args[0])
 		if positional == "" {
-			return "", usageErrorf("query: empty dataset name")
+			return "", usageErrorf("%s: empty dataset name", command)
 		}
 	}
 	if positional != "" && flagSet {
-		return "", usageErrorf("query: pass either a dataset argument or --dataset, not both")
+		return "", usageErrorf("%s: pass either a dataset argument or --dataset, not both", command)
 	}
 	if positional != "" {
 		return positional, nil
@@ -112,12 +185,107 @@ func resolveDatasetName(args []string, flagSet bool, flagValue, envValue string)
 	if flagSet {
 		name := strings.TrimSpace(flagValue)
 		if name == "" {
-			return "", usageErrorf("query: empty dataset name")
+			return "", usageErrorf("%s: empty dataset name", command)
 		}
 		return name, nil
 	}
 	if name := strings.TrimSpace(envValue); name != "" {
 		return name, nil
 	}
-	return "", usageErrorf("query: pass a dataset, --dataset, or set DATACOW_DATASET")
+	return "", usageErrorf("%s: pass a dataset, --dataset, or set DATACOW_DATASET", command)
+}
+
+// exportOutputFormat picks the file format for an export: -o when it names one,
+// otherwise the path's extension. An export changes where the rows go, not how
+// they are encoded, so every output format is valid.
+func exportOutputFormat(path, output string, outputSet bool) (outputFormat, error) {
+	if !outputSet || output == "" {
+		format, ok := outputFormatForPath(path)
+		if !ok {
+			return "", usageErrorf("%s: cannot infer a format from the extension; use -o table, json, jsonl, csv, tsv, or xlsx", path)
+		}
+		return format, nil
+	}
+	return parseOutputFormat(output)
+}
+
+// outputFormatForPath maps a file extension to an output format. Table has no
+// extension because a table is for a terminal, not a file.
+func outputFormatForPath(path string) (outputFormat, bool) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".json":
+		return outputFormat(render.FormatJSON), true
+	case ".jsonl", ".ndjson":
+		return outputFormat(render.FormatJSONL), true
+	case ".csv":
+		return outputFormat(export.FormatCSV), true
+	case ".tsv":
+		return outputFormat(export.FormatTSV), true
+	case ".xlsx":
+		return outputFormat(export.FormatExcel), true
+	default:
+		return "", false
+	}
+}
+
+// runFileExport writes the rows to path and reports the count on a terminal.
+// Nothing goes to stdout, so a script can redirect it freely.
+func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, opts dataset.QueryOptions, format outputFormat, path string, limit *int) error {
+	ctx := cmd.Context()
+	rows := 0
+	progress := func(n int) {
+		rows = n
+		if exportProgressHook != nil {
+			exportProgressHook(n)
+		}
+	}
+	write := func(w io.Writer) error {
+		if format.isExport() {
+			return exporter.ExportTo(ctx, ds, opts, export.Format(format), w, limit, progress)
+		}
+		sink, err := render.New(render.Format(format), w)
+		if err != nil {
+			return err
+		}
+		counter := &countingSink{sink: sink}
+		if err := executor.Stream(ctx, ds, opts, limit, counter); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		progress(counter.rows)
+		return sink.Finish()
+	}
+	if err := export.WriteFileAtomic(path, write); err != nil {
+		return err
+	}
+	reportExport(cmd.ErrOrStderr(), path, rows)
+	return nil
+}
+
+// countingSink counts rows for the progress line. The export formats report
+// their own count; the render formats do not.
+type countingSink struct {
+	sink dataset.RowSink
+	rows int
+}
+
+func (c *countingSink) Columns(cols []db.Column) error { return c.sink.Columns(cols) }
+
+func (c *countingSink) Row(row map[string]any) error {
+	if err := c.sink.Row(row); err != nil {
+		return err
+	}
+	c.rows++
+	return nil
+}
+
+// reportExport prints the final row count to a terminal and stays silent when
+// stderr is piped.
+func reportExport(w io.Writer, path string, rows int) {
+	if !stderrIsTerminal() {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "exported %d rows to %s\n", rows, path) // a failed progress line does not fail the export
 }
