@@ -31,8 +31,9 @@ path rather than a hack.
   terminal.
 - First connection: prompt before `tea.NewProgram` starts, on `/dev/tty`, so a
   redirected stdin still prompts and a no-TTY run exits with an error.
-- Lazy connection in multi-datasource mode: prompt from inside the running program
-  using the suspended-terminal path.
+- Lazy connection in multi-datasource mode: an in-app modal with a masked text
+  field. `tea.Suspend` was the plan, but it stops the process with SIGTSTP rather
+  than handing the terminal back, so the modal is the supported path.
 - The prompt shows the datasource name and user, never the password, and disables
   echo for the duration of the read.
 - The entered password lives in memory for the life of the process and is not
