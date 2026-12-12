@@ -21,6 +21,7 @@ type DatasourceConfig struct {
 	ConnectionString string   `yaml:"connection_string"`
 	PasswordEnv      string   `yaml:"password_env,omitempty"`
 	PasswordFile     string   `yaml:"password_file,omitempty"`
+	PasswordKeyring  string   `yaml:"password_keyring,omitempty"`
 	CredentialHelper []string `yaml:"credential_helper,omitempty"`
 }
 
@@ -105,11 +106,20 @@ func validateCredentialSource(ds DatasourceConfig) error {
 	if ds.PasswordFile != "" {
 		set = append(set, "password_file")
 	}
+	if ds.PasswordKeyring != "" {
+		set = append(set, "password_keyring")
+	}
 	if len(ds.CredentialHelper) > 0 {
 		set = append(set, "credential_helper")
 	}
 	if len(set) > 1 {
 		return fmt.Errorf("datasource %q: %s are mutually exclusive", ds.Name, strings.Join(set, " and "))
+	}
+	if ds.PasswordKeyring != "" {
+		service, account, ok := strings.Cut(ds.PasswordKeyring, "/")
+		if !ok || service == "" || account == "" {
+			return fmt.Errorf("datasource %q: password_keyring must be service/account", ds.Name)
+		}
 	}
 	if len(ds.CredentialHelper) > 0 && ds.CredentialHelper[0] == "" {
 		return fmt.Errorf("datasource %q: credential_helper must start with a command", ds.Name)

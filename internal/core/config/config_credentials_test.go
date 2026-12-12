@@ -28,6 +28,8 @@ func TestLoad_RejectsMultipleCredentialSources(t *testing.T) {
 		"password_env: A\n    password_file: /tmp/x",
 		"password_env: A\n    credential_helper: [cat]",
 		"password_file: /tmp/x\n    credential_helper: [cat]",
+		"password_env: A\n    password_keyring: datacow/prod",
+		"password_keyring: datacow/prod\n    credential_helper: [cat]",
 	}
 	for _, fields := range cases {
 		path := writeFile(t, t.TempDir(), "datacow.yaml", `
@@ -44,6 +46,21 @@ datasources:
 		}
 		if !strings.Contains(err.Error(), "prod") {
 			t.Fatalf("error does not name the datasource: %v", err)
+		}
+	}
+}
+
+func TestLoad_RejectsBadKeyringKey(t *testing.T) {
+	for _, key := range []string{"datacow", "/account", "service/"} {
+		path := writeFile(t, t.TempDir(), "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: postgres://datacow@db/app
+    password_keyring: "`+key+`"
+`)
+		_, err := config.Load(path)
+		if err == nil || !strings.Contains(err.Error(), "service/account") {
+			t.Fatalf("password_keyring %q: expected a shape error, got %v", key, err)
 		}
 	}
 }

@@ -62,6 +62,22 @@ func TestConnectWith_PasswordFileEmpty(t *testing.T) {
 	}
 }
 
+func TestConnectWith_KeyringMissingItem(t *testing.T) {
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{Keyring: "datacow-test/missing"},
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "password_keyring datacow-test/missing") {
+		t.Fatalf("error does not name the key: %v", err)
+	}
+	// A keychain problem must never read like a bad password.
+	if strings.Contains(err.Error(), "password authentication failed") {
+		t.Fatalf("error looks like an auth failure: %v", err)
+	}
+}
+
 func TestConnectWith_HelperFailure(t *testing.T) {
 	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
 		Credential: db.CredentialSource{Helper: []string{"/bin/sh", "-c", "echo boom >&2; exit 3"}},

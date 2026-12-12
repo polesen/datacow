@@ -266,9 +266,10 @@ func (a *App) credentialFor(name string) db.CredentialSource {
 	for _, ds := range a.cfg.Datasources {
 		if ds.Name == name {
 			return db.CredentialSource{
-				Env:    ds.PasswordEnv,
-				File:   ds.PasswordFile,
-				Helper: ds.CredentialHelper,
+				Env:     ds.PasswordEnv,
+				File:    ds.PasswordFile,
+				Keyring: ds.PasswordKeyring,
+				Helper:  ds.CredentialHelper,
 			}
 		}
 	}

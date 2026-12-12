@@ -125,9 +125,10 @@ func runTUI(cmd *cobra.Command, args []string) error {
 
 func credentialSource(ds config.DatasourceConfig) db.CredentialSource {
 	return db.CredentialSource{
-		Env:    ds.PasswordEnv,
-		File:   ds.PasswordFile,
-		Helper: ds.CredentialHelper,
+		Env:     ds.PasswordEnv,
+		File:    ds.PasswordFile,
+		Keyring: ds.PasswordKeyring,
+		Helper:  ds.CredentialHelper,
 	}
 }
 

@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/zalando/go-keyring"
 )
 
 // CredentialSource names where a datasource password may come from. Config
 // validation allows at most one field to be set.
 type CredentialSource struct {
-	Env    string
-	File   string
-	Helper []string
+	Env     string
+	File    string
+	Keyring string
+	Helper  []string
 }
 
 // ConnectOptions carries the credential configuration from the datasource.
@@ -47,6 +50,13 @@ func resolveCredential(dsn string, src CredentialSource) (credential, error) {
 
 	case src.File != "":
 		value, err := readPasswordFile(src.File)
+		if err != nil {
+			return credential{}, err
+		}
+		return credential{password: &value}, nil
+
+	case src.Keyring != "":
+		value, err := keyringPassword(src.Keyring)
 		if err != nil {
 			return credential{}, err
 		}
@@ -117,6 +127,27 @@ func readPasswordFile(path string) (string, error) {
 	}
 	if value == "" {
 		return "", fmt.Errorf("password_file %s is empty", path)
+	}
+	return value, nil
+}
+
+// keyringPassword reads service/account from the OS keychain. datacow never
+// writes an item: a miss is an error, and an unusable backend is a different
+// error so the message does not read like a wrong password.
+func keyringPassword(key string) (string, error) {
+	service, account, ok := strings.Cut(key, "/")
+	if !ok || service == "" || account == "" {
+		return "", fmt.Errorf("password_keyring %s must be service/account", key)
+	}
+	value, err := keyring.Get(service, account)
+	if err != nil {
+		if errors.Is(err, keyring.ErrNotFound) {
+			return "", fmt.Errorf("password_keyring %s: no keychain item for service %q account %q", key, service, account)
+		}
+		return "", fmt.Errorf("password_keyring %s: keychain unavailable on %s: %w", key, runtime.GOOS, err)
+	}
+	if value == "" {
+		return "", fmt.Errorf("password_keyring %s: keychain item is empty", key)
 	}
 	return value, nil
 }
