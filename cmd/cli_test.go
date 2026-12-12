@@ -441,6 +441,48 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
+func TestUnknownSubcommandIsUsage(t *testing.T) {
+	stdout, _, err := runCLI(t, "qurey", "users")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := exitCode(err); got != exitUsage {
+		t.Fatalf("exit code = %d, want %d", got, exitUsage)
+	}
+	if stdout != "" {
+		t.Fatalf("unexpected stdout: %q", stdout)
+	}
+	if !strings.Contains(err.Error(), `unknown command "qurey"`) {
+		t.Errorf("error = %q, want the unknown command named", err)
+	}
+	if !strings.Contains(err.Error(), "query") {
+		t.Errorf("error = %q, want a query suggestion", err)
+	}
+}
+
+func TestRootUnknownFlagIsUsage(t *testing.T) {
+	_, _, err := runCLI(t, "--nope", "query", "users")
+	if err == nil || exitCode(err) != exitUsage {
+		t.Fatalf("got %v, want usage", err)
+	}
+}
+
+func TestQueryEmptyNameIsUsage(t *testing.T) {
+	dsn, configPath := writeCLIFixture(t)
+	for _, name := range []string{"", "   "} {
+		_, stderr, err := runCLI(t, "query", name, "--config", configPath, "--connection-string", dsn)
+		if err == nil {
+			t.Fatalf("query %q should fail", name)
+		}
+		if got := exitCode(err); got != exitUsage {
+			t.Errorf("query %q exit code = %d, want %d", name, got, exitUsage)
+		}
+		if !strings.Contains(stderr, "empty dataset name") {
+			t.Errorf("query %q stderr = %q, want the empty name named", name, stderr)
+		}
+	}
+}
+
 // Ensure the root command still starts the TUI: it has no subcommand match and
 // no dataset argument, so RunE is reachable without a usage error.
 func TestRootHasTUI(t *testing.T) {

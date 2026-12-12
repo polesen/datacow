@@ -111,7 +111,7 @@ if ! "$BIN" query recent_orgs --connection-string="$DSN" --config="$WORK/datacow
   --query-log="$WORK/sql-config.log" --limit 1 --columns name >/dev/null 2>"$WORK/sql-config.err"; then
   fail "config SQL dataset query"
   sed 's/^/     /' "$WORK/sql-config.err"
-elif grep -q '"label": "list tables"' "$WORK/sql-config.log"; then
+elif grep -q '"label":"list tables"' "$WORK/sql-config.log"; then
   fail "config SQL dataset queried the catalog"
 else
   pass "config SQL dataset skips the catalog"

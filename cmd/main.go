@@ -29,11 +29,16 @@ func newRootCommand() *cobra.Command {
 		Short:        "Like k9s or lazygit, but for databases.",
 		Version:      version,
 		SilenceUsage: true,
+		Args:         rootArgs,
 		RunE:         runTUI,
 	}
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return &exitError{code: exitUsage, err: err}
 	})
+	// Cobra applies this default inside its legacy unknown-command path, which
+	// rootArgs replaces when it validates arguments. Set it here to keep the
+	// "did you mean" hint.
+	root.SuggestionsMinimumDistance = 2
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")

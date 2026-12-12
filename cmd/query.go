@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -30,6 +31,11 @@ func newQueryCommand() *cobra.Command {
 }
 
 func runQuery(cmd *cobra.Command, args []string) error {
+	name := strings.TrimSpace(args[0])
+	if name == "" {
+		return usageErrorf("query: empty dataset name")
+	}
+
 	output, _ := cmd.Flags().GetString("output")           // error only if flag unregistered or wrong type, impossible here
 	limitFlag, _ := cmd.Flags().GetInt("limit")            // same
 	filterFlags, _ := cmd.Flags().GetStringArray("filter") // same

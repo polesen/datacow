@@ -337,3 +337,18 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	}
 	return nil
 }
+
+// rootArgs rejects positional arguments because the root command starts the
+// TUI and takes none. Without it Cobra reports an unknown subcommand through
+// its legacy validator, whose error carries no exit status for main to map.
+// SuggestionsFor keeps the "did you mean" hint without matching error text.
+func rootArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	message := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		message += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	return usageErrorf("%s", message)
+}
