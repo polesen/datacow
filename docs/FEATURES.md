@@ -77,15 +77,16 @@ statistics are not available.
 
 ## Headless CLI
 
-`datasources`, `datasets`, and `query` run without the TUI. Output goes to
-stdout, diagnostics to stderr, and exit codes are stable for scripts. Commands
-are grouped by resource:
+`datasources`, `datasets`, `query`, and `export` run without the TUI. Output
+goes to stdout, diagnostics to stderr, and exit codes are stable for scripts.
+Commands are grouped by resource:
 
 ```
 datacow datasources list
 datacow datasources describe <name> [--connect]
 datacow datasets list
 datacow query [<dataset>]
+datacow export [<dataset>] --to <path>
 ```
 
 | Flow | Command | Expected output | Tests |
@@ -95,7 +96,15 @@ datacow query [<dataset>]
 | List names | `datacow datasets list` | Every addressable name with kind, plus the parent table when it differs; bare `datasets` prints help | `TestAC_CLI01_QueryOutput`, `TestDatasetsParentPrintsHelp` |
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
-| Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100 | `TestAC_CLI03_TTYPipePolicy` |
+| File formats | `-o csv`, `-o tsv`, `-o xlsx` | Delimited text or a workbook on stdout; a terminal never truncates a file format | `TestQueryCSVAndTSVToStdout`, `TestQueryCSVOnTerminalHasNoCap` |
+| Export command | `datacow export <dataset> --to PATH` | Rows go to the file, nothing to stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; `--to` is required | `TestAC_CLI13_ExportCommand`, `scripts/verify-cli.sh` |
+| Export formats | `-o` or the extension | `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.ndjson`, or `-o table`; an explicit `-o` wins | `TestExportOutputFormat`, `TestAC_CLI13_ExportCommand` |
+| Query export flag | `query --export PATH` | Same writer and formats as `export`, from the query command | `TestQueryExportFile`, `scripts/verify-cli.sh` |
+| Export atomicity | failed, interrupted, or concurrent export | Existing destination keeps its bytes, no temp file remains, overlapping exports never mix rows | `TestExportFile*`, `TestConcurrent*`, `TestAC_CLI05_InterruptedExportRemovesPartialFile` |
+| Export progress | `export` or `--export` on a terminal | One final `exported N rows to PATH` line on stderr; silent when piped | `TestReportExport` |
+| Export parity | `-o csv` vs the TUI export | Byte-identical CSV for the same dataset and filters | `TestAC_CLI06_CSVParityWithExporter`, `scripts/verify-cli.sh` |
+| Interrupted export | Ctrl-C during `--export` | Partial file removed, exit non-zero | `TestAC_CLI05_InterruptedExportRemovesPartialFile`, `scripts/verify-cli.sh` |
+| Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100, and a file export is never capped | `TestAC_CLI03_TTYPipePolicy`, `TestQueryCSVOnTerminalHasNoCap` |
 | Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
 | Unknown object | unknown dataset or datasource | Exit 3, with a suggestion when a nearby name exists | `TestAC_CLI02_UnknownNameExit3`, `TestAC_CLI11_Datasources` |
 | Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
@@ -109,10 +118,11 @@ text, so the PR's Verification section can quote the screen a user would see.
 1. Connect to `datacow_sample`; see the table list and `filter tables`.
 2. Open help with `?` and read `Keybindings`; close with `Esc`.
 3. Move down with `j` and open a table with `Enter`; see `page 1/`.
-4. Open the query log with `L` and see `s: show all`; close with `Esc`.
-5. Return to the tables pane, press `/`, type `al`, and see `/al` with the
+4. Press `e`, choose `c` for CSV, and see `Exported N rows → <table>_<timestamp>.csv`; the file holds a header and rows.
+5. Open the query log with `L` and see `s: show all`; close with `Esc`.
+6. Return to the tables pane, press `/`, type `al`, and see `/al` with the
    terminal cursor directly after it.
-6. Quit with `Q`.
+7. Quit with `Q`.
 
 The same flow runs against a SQLite file with
 `DATACOW_VERIFY_DSN=sqlite://.tmp/datacow_sample.db`; `scripts/verify-tui.sh`

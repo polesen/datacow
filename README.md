@@ -139,9 +139,15 @@ Bound arguments are recorded, so the file can contain database values. The
 
 ### Headless / scripting
 
-Commands are grouped by resource. `datasources`, `datasets`, and `query` write
-to stdout, never start the TUI, and reuse the same config and read-only
-connections. Diagnostics go to stderr.
+Commands are grouped by resource. They never start the TUI and reuse the same
+config and read-only connections. Diagnostics go to stderr.
+
+```
+datacow datasources list|describe
+datacow datasets list
+datacow query [<dataset>]
+datacow export [<dataset>] --to <path>
+```
 
 ```bash
 # What is configured, and how one datasource would connect
@@ -165,6 +171,18 @@ datacow query recent_orders --config datacow.yaml --datasource production
 # The name can also come from a flag or the environment
 datacow query --dataset recent_orders --config datacow.yaml
 DATACOW_DATASET=recent_orders datacow query --config datacow.yaml
+
+# CSV for a spreadsheet, TSV for a pipeline
+datacow query orders --connection-string="$DATACOW_DSN" -o csv > orders.csv
+datacow query orders --connection-string="$DATACOW_DSN" -o tsv | awk -F'\t' 'NR>1 {n++} END {print n}'
+
+# Write a file without redirecting stdout; the extension picks the format
+datacow export orders --connection-string="$DATACOW_DSN" --to orders.csv
+datacow export orders --connection-string="$DATACOW_DSN" --to out.jsonl
+datacow query orders --connection-string="$DATACOW_DSN" --export out.xlsx
+
+# Every name query and export accept, with its kind and parent table
+datacow datasets list --config datacow.yaml
 ```
 
 `--filter` takes `column=value`, `column>value`, `column<value`,
@@ -173,11 +191,23 @@ are always bound parameters. `--sort` takes `column` or `column:desc` and
 repeats. `--columns` selects and orders the output. `-o` picks `table`, `json`,
 or `jsonl` for query, both listings, and `datasources describe`. `describe` prints the driver,
 address, database, user, password source, and TLS mode, never the password.
+`query` also takes `csv`, `tsv`, and `xlsx`.
+
+`export --to PATH` writes a file in every output format, and `query --export`
+does the same from the query command. The format comes from `-o` when set,
+otherwise from the extension (`.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`,
+`.ndjson`); a path with any other extension and no `-o` is a usage error. CSV and
+TSV go through the same writer as the TUI export, so the bytes match. Files are
+written beside the destination and renamed into place, so a failed or
+interrupted run leaves an existing file untouched. On a terminal a finished
+export prints `exported N rows to PATH` on stderr; a piped run stays silent, and
+stdout is always empty. Ctrl-C removes the partial file and exits non-zero.
 
 On a terminal the default output is a table capped at 100 rows. When stdout is
 piped the default is one JSON object per line with no cap. `--limit N` overrides
-the cap, and `--limit 0` means unlimited. A piped run never prompts for a
-password; it fails with the password sources it tried.
+the cap, and `--limit 0` means unlimited. A file export is never capped on a
+terminal, because a truncated file is a broken file. A piped run never prompts
+for a password; it fails with the password sources it tried.
 
 Name lookup runs in this order: configured datasets, then tables and views
 discovered in the database, then saved perspectives. A configured SQL dataset

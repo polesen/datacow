@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -18,7 +21,9 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
-	if err := newRootCommand().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := newRootCommand().ExecuteContext(ctx); err != nil {
 		os.Exit(exitCode(err))
 	}
 }
@@ -61,6 +66,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newDatasourcesCommand())
 	root.AddCommand(newDatasetsCommand())
 	root.AddCommand(newQueryCommand())
+	root.AddCommand(newExportCommand())
 	return root
 }
 
@@ -136,7 +142,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	app := tui.New(tuiCfg, client, connErr)
 	defer app.Close()
 
-	p := tea.NewProgram(app)
+	p := tea.NewProgram(app, tea.WithContext(cmd.Context()))
 	_, err = p.Run()
 	return err
 }
