@@ -99,6 +99,8 @@ datasources:
     connection_string: "sqlite://.tmp/datacow_sample.db"
   - name: other
     connection_string: "sqlite://.tmp/cli-verify/other.db"
+  - name: broken
+    connection_string: "mysql://datacow:sup3rsecret@127.0.0.1:bad/app"
 YAML
 DSCFG="$WORK/datasources.yaml"
 
@@ -109,6 +111,32 @@ check_stdout "datasources describe" datasources_describe.txt "$BIN" datasources 
 check_stdout "datasources describe json" datasources_describe.json "$BIN" datasources describe sample --config="$DSCFG" -o json
 check_stdout "datasources describe jsonl" datasources_describe.jsonl "$BIN" datasources describe sample --config="$DSCFG" -o jsonl
 check_stdout "datasources describe connect" datasources_describe_connect.txt "$BIN" datasources describe sample --config="$DSCFG" --connect -o table
+
+# A malformed DSN is reported redacted, and describe is the failing path.
+out="$WORK/broken.out" err="$WORK/broken.err" code=0
+"$BIN" datasources describe broken --config="$DSCFG" -o json >"$out" 2>"$err" || code=$?
+if [ "$code" -ne 1 ]; then
+  fail "describe broken exits 1 (exit $code)"
+  sed 's/^/     /' "$err"
+elif grep -q 'sup3rsecret' "$out" "$err"; then
+  fail "describe broken leaked the password"
+elif ! grep -q 'xxxxx' "$out"; then
+  fail "describe broken did not redact the DSN"
+else
+  pass "describe redacts a malformed DSN"
+fi
+
+out="$WORK/broken-connect.out" err="$WORK/broken-connect.err" code=0
+"$BIN" datasources describe broken --config="$DSCFG" --connect -o json >"$out" 2>"$err" || code=$?
+if [ "$code" -ne 4 ]; then
+  fail "broken connect exits 4 (exit $code)"
+  sed 's/^/     /' "$err"
+elif grep -q 'sup3rsecret' "$out" "$err"; then
+  fail "broken connect leaked the password"
+else
+  pass "broken connect exits 4 without leaking"
+fi
+
 check_stdout "query DATACOW_DATASOURCE" query_marker.jsonl env DATACOW_DATASOURCE=other "$BIN" query marker --config="$DSCFG" -o jsonl
 check_stdout "datasource flag beats environment" query_marker.jsonl env DATACOW_DATASOURCE=sample "$BIN" query marker --datasource other --config="$DSCFG" -o jsonl
 check_stdout "connection string beats datasource environment" query_jsonl.jsonl env DATACOW_DATASOURCE=other "$BIN" "${Q[@]}" -o jsonl

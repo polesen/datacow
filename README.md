@@ -171,7 +171,7 @@ DATACOW_DATASET=recent_orders datacow query --config datacow.yaml
 `column>=value`, `column<=value`, or `'column like value'`, and repeats. Values
 are always bound parameters. `--sort` takes `column` or `column:desc` and
 repeats. `--columns` selects and orders the output. `-o` picks `table`, `json`,
-or `jsonl` for query and for both listings. `describe` prints the driver,
+or `jsonl` for query, both listings, and `datasources describe`. `describe` prints the driver,
 address, database, user, password source, and TLS mode, never the password.
 
 On a terminal the default output is a table capped at 100 rows. When stdout is

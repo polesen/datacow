@@ -226,9 +226,15 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, _ := cmd.Flags().GetString("datasource") // same
 
-	// An explicit flag beats the environment; an empty environment value is
-	// the same as unset.
-	if datasourceName == "" {
+	// An explicit flag is never replaced by the environment, and an explicitly
+	// empty flag is a usage error rather than a fallback to env.
+	switch {
+	case cmd.Flags().Changed("datasource"):
+		datasourceName = strings.TrimSpace(datasourceName)
+		if datasourceName == "" {
+			return nil, usageErrorf("--datasource: empty datasource name")
+		}
+	default:
 		datasourceName = strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE"))
 	}
 

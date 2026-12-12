@@ -90,8 +90,8 @@ datacow query [<dataset>]
 
 | Flow | Command | Expected output | Tests |
 |---|---|---|---|
-| List datasources | `datacow datasources list` | Name, driver, address, and database from config; no connection and no password | `TestAC_CLI11_Datasources`, `scripts/verify-cli.sh` |
-| Describe datasource | `datacow datasources describe <name>` | Driver, address, database, user, password source, TLS mode; `--connect` adds `connect: ok` or the failure | `TestAC_CLI11_Datasources`, `cmd/configcheck_test.go` |
+| List datasources | `datacow datasources list` | Name, driver, address, database, and a redacted error for a bad entry; no connection and no password | `TestAC_CLI11_Datasources`, `scripts/verify-cli.sh` |
+| Describe datasource | `datacow datasources describe <name>` | Driver, address, database, user, password source, TLS mode; `--connect` adds `connect: ok` or the failure | `TestAC_CLI11_Datasources` |
 | List names | `datacow datasets list` | Every addressable name with kind, plus the parent table when it differs; bare `datasets` prints help | `TestAC_CLI01_QueryOutput`, `TestDatasetsParentPrintsHelp` |
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |

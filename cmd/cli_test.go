@@ -88,6 +88,17 @@ func runCLI(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	return out.String(), errOut.String(), err
 }
 
+// assertNoSecret fails when either stream contains the password.
+func assertNoSecret(t *testing.T, stdout, stderr, secret string) {
+	t.Helper()
+	if strings.Contains(stdout, secret) {
+		t.Fatalf("stdout leaks the password:\n%s", stdout)
+	}
+	if strings.Contains(stderr, secret) {
+		t.Fatalf("stderr leaks the password:\n%s", stderr)
+	}
+}
+
 // setTerminal overrides the stdout terminal seam for the rest of the test.
 func setTerminal(t *testing.T, isTerminal bool) {
 	t.Helper()
@@ -237,6 +248,54 @@ func TestAC_CLI11_Datasources(t *testing.T) {
 		if !strings.Contains(stdout, `"connect":"ok"`) {
 			t.Fatalf("describe --connect did not report success:\n%s", stdout)
 		}
+	})
+
+	t.Run("malformed target never leaks", func(t *testing.T) {
+		leak := writeConfig(t, filepath.Join(t.TempDir(), "leak.yaml"), fmt.Sprintf(`datasources:
+  - name: prod
+    connection_string: "mysql://datacow:%s@127.0.0.1:bad/app"
+`, secret))
+
+		t.Run("list reports a redacted error", func(t *testing.T) {
+			stdout, stderr, err := runCLI(t, "datasources", "list", "--config", leak, "-o", "json")
+			if err != nil {
+				t.Fatalf("list: %v\n%s", err, stderr)
+			}
+			if !strings.Contains(stdout, `"error":"`) || !strings.Contains(stdout, "xxxxx") {
+				t.Fatalf("list did not report the redacted error:\n%s", stdout)
+			}
+			assertNoSecret(t, stdout, stderr, secret)
+		})
+
+		t.Run("describe", func(t *testing.T) {
+			stdout, stderr, err := runCLI(t, "datasources", "describe", "prod", "--config", leak, "-o", "json")
+			if err == nil {
+				t.Fatal("expected the inspect error")
+			}
+			if !strings.Contains(stdout, "xxxxx") {
+				t.Fatalf("describe did not show the redacted error:\n%s", stdout)
+			}
+			assertNoSecret(t, stdout, stderr, secret)
+		})
+
+		t.Run("config check", func(t *testing.T) {
+			stdout, stderr, err := runCLI(t, "config", "check", "--config", leak)
+			if err == nil {
+				t.Fatal("expected config check to fail")
+			}
+			if !strings.Contains(stdout, "xxxxx") {
+				t.Fatalf("config check did not show the redacted error:\n%s", stdout)
+			}
+			assertNoSecret(t, stdout, stderr, secret)
+		})
+
+		t.Run("connect failure exits 4", func(t *testing.T) {
+			stdout, stderr, err := runCLI(t, "datasources", "describe", "prod", "--config", leak, "--connect", "-o", "json")
+			if err == nil || exitCode(err) != exitConnect {
+				t.Fatalf("got %v, want exit %d", err, exitConnect)
+			}
+			assertNoSecret(t, stdout, stderr, secret)
+		})
 	})
 
 	t.Run("ad-hoc", func(t *testing.T) {
@@ -397,6 +456,19 @@ func TestAC_CLI12_QueryContext(t *testing.T) {
 			_, _, err := runCLI(t, "query", "only_a", "--config", multi, "-o", "jsonl")
 			if err == nil || exitCode(err) != exitUsage {
 				t.Fatalf("got %v, want exit %d", err, exitUsage)
+			}
+		})
+
+		t.Run("empty flag is usage and does not fall back to env", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "b")
+			for _, value := range []string{"", "   "} {
+				_, stderr, err := runCLI(t, "query", "only_b", "--datasource", value, "--config", multi, "-o", "jsonl")
+				if err == nil || exitCode(err) != exitUsage {
+					t.Fatalf("--datasource %q: got %v, want exit %d", value, err, exitUsage)
+				}
+				if !strings.Contains(stderr, "empty datasource name") {
+					t.Fatalf("--datasource %q stderr = %q", value, stderr)
+				}
 			}
 		})
 	})

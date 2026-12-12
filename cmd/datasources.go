@@ -65,17 +65,22 @@ func runDatasourcesList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	columns := []db.Column{{Name: "name"}, {Name: "driver"}, {Name: "address"}, {Name: "database"}}
+	columns := []db.Column{{Name: "name"}, {Name: "driver"}, {Name: "address"}, {Name: "database"}, {Name: "error"}}
 	if err := writer.Columns(columns); err != nil {
 		return err
 	}
 	for _, target := range targets {
 		insp := inspectTarget(target.dsn, target.cred, target.tls)
+		listError := ""
+		if insp.Err != nil {
+			listError = insp.Err.Error()
+		}
 		row := map[string]any{
 			"name":     target.name,
 			"driver":   insp.Driver,
 			"address":  inspectionAddress(insp),
 			"database": insp.Database,
+			"error":    listError,
 		}
 		if err := writer.Row(row); err != nil {
 			return err

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -40,7 +39,7 @@ func runConfigCheck(cmd *cobra.Command, _ []string) error {
 	trace, closeTrace := openTraceLog(debugLogPath)
 	defer closeTrace()
 
-	return checkConfig(os.Stdout, checkOptions{
+	return checkConfig(cmd.OutOrStdout(), checkOptions{
 		connStr:    connStr,
 		configPath: configPath,
 		connect:    doConnect,
