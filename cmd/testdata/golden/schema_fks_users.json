@@ -1,0 +1,7 @@
+[
+  {
+    "column": "organization_id",
+    "references_table": "organizations",
+    "references_column": "id"
+  }
+]

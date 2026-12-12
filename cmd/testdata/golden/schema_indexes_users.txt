@@ -1,0 +1,4 @@
+name                      unique  columns
+------------------------  ------  -------
+sqlite_autoindex_users_1  yes     id
+sqlite_autoindex_users_2  yes     email

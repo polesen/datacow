@@ -143,8 +143,15 @@ Commands are grouped by resource. They never start the TUI and reuse the same
 config and read-only connections. Diagnostics go to stderr.
 
 ```
-datacow datasources list|describe
+datacow datasources list
+datacow datasources describe <name> [--connect]
 datacow datasets list
+datacow datasets describe <name>
+datacow schema list
+datacow schema describe <table>
+datacow schema indexes <table>
+datacow schema fks <table>
+datacow schema stats <table>
 datacow query [<dataset>]
 datacow export [<dataset>] --to <path>
 ```
@@ -157,6 +164,22 @@ datacow datasources describe production --connect
 
 # Every name query accepts, with its kind and parent table
 datacow datasets list --config datacow.yaml
+
+# Describe any name query accepts: table, view, perspective, or dataset
+datacow datasets describe users --connection-string="$DATACOW_DSN"
+datacow datasets describe recent_orders --config datacow.yaml -o json
+
+# The physical catalog: list tables and views, then describe one
+datacow schema list --connection-string="$DATACOW_DSN"
+datacow schema describe users --connection-string="$DATACOW_DSN"
+
+# Indexes and foreign keys as JSON, for a script
+datacow schema indexes users --connection-string="$DATACOW_DSN" -o json
+datacow schema fks users --connection-string="$DATACOW_DSN" -o json \
+  | jq -r '.[] | "\(.column) -> \(.references_table).\(.references_column)"'
+
+# Catalog statistics: row estimate, sizes, last analyze/vacuum (not SQLite)
+datacow schema stats users --connection-string="$DATACOW_DSN" -o json
 
 # Two columns and five rows, as a table on a terminal
 datacow query users --connection-string="sqlite:///path/app.db" --limit 5 --columns id,email
@@ -180,18 +203,15 @@ datacow query orders --connection-string="$DATACOW_DSN" -o tsv | awk -F'\t' 'NR>
 datacow export orders --connection-string="$DATACOW_DSN" --to orders.csv
 datacow export orders --connection-string="$DATACOW_DSN" --to out.jsonl
 datacow query orders --connection-string="$DATACOW_DSN" --export out.xlsx
-
-# Every name query and export accept, with its kind and parent table
-datacow datasets list --config datacow.yaml
 ```
 
 `--filter` takes `column=value`, `column>value`, `column<value`,
 `column>=value`, `column<=value`, or `'column like value'`, and repeats. Values
 are always bound parameters. `--sort` takes `column` or `column:desc` and
 repeats. `--columns` selects and orders the output. `-o` picks `table`, `json`,
-or `jsonl` for query, both listings, and `datasources describe`. `describe` prints the driver,
-address, database, user, password source, and TLS mode, never the password.
-`query` also takes `csv`, `tsv`, and `xlsx`.
+or `jsonl` for query, the listings, and the schema commands. `datasources
+describe` prints the driver, address, database, user, password source, and TLS
+mode, never the password. `query` also takes `csv`, `tsv`, and `xlsx`.
 
 `export --to PATH` writes a file in every output format, and `query --export`
 does the same from the query command. The format comes from `-o` when set,
@@ -223,8 +243,50 @@ filter replaces the saved filter on the same column and keeps the others.
 A positional argument or a flag is never replaced by an environment value.
 Passing both a dataset argument and `--dataset` is a usage error.
 
-Exit codes: `0` success, `1` query or runtime failure, `2` usage error, `3`
-unknown dataset, table, or datasource, `4` connection or authentication failure.
+`datasets describe <name>` resolves a name exactly like `query`: a configured
+dataset first, then a physical table or view, then a perspective. A table or view
+reports its catalog kind, columns, primary key, indexes, and outbound foreign
+keys. A perspective reports `kind: perspective` and its parent table, with the
+catalog sections from the parent. A configured SQL dataset reports the columns
+its query returns, with types empty and nullability unknown, and `null` for the
+primary key, index, and foreign-key sections. An unknown or ambiguous name exits
+3 with a suggestion.
+
+`schema list` and the other `schema` commands read the physical catalog only.
+They never resolve a configured dataset or a perspective, so `schema describe
+<table>` describes the table even when a configured dataset shadows that name;
+`datasets describe` is how you see the shadowing dataset instead. A name that
+exists only as a configured dataset or perspective exits 3 from `schema describe`
+and names the verb that resolves it. `schema indexes` and `schema fks` take a
+physical table and print one row per index or outbound foreign key. An unknown
+name exits 3 with a suggestion when a nearby name exists.
+
+`schema stats <table>` reports the catalog's row estimate, byte sizes,
+description, last analyze and vacuum, creation time, engine, and next
+auto-increment. A field the driver cannot report is `null`, never `0`. The
+command exits 1 for a view, because statistics are for tables, and on SQLite,
+which does not implement them (`statistics not available`). The other commands
+work on every driver.
+
+Every `datasets describe` and `schema` command accepts `-o table`, `-o json`, or
+`-o jsonl`, plus `--datasource`. A terminal defaults to a table and a pipe to
+JSON lines, matching `query`, and the name is case-insensitive. The JSON shapes
+are stable: `schema list`, `schema indexes`, and `schema fks` are arrays;
+`datasets describe` and `schema stats` are single objects. In a describe object,
+`null` for `primary_key`, `indexes`, or `foreign_keys` means the name is a SQL
+dataset, where the catalog cannot answer; `[]` means a catalog-backed table or
+view that has none. `kind` is the object's catalog kind, so a configured
+`table:` alias to a view says `view`, and a perspective says `perspective`.
+
+Exit codes are stable for scripts:
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | query or runtime failure |
+| 2 | usage or flag error |
+| 3 | unknown dataset, table, or datasource |
+| 4 | connection or authentication failure |
 
 ### Keybindings
 

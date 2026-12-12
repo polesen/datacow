@@ -1,0 +1,19 @@
+{
+  "name": "recent_orgs",
+  "kind": "dataset",
+  "columns": [
+    {
+      "name": "name",
+      "type": "",
+      "nullable": null
+    },
+    {
+      "name": "plan",
+      "type": "",
+      "nullable": null
+    }
+  ],
+  "primary_key": null,
+  "indexes": null,
+  "foreign_keys": null
+}

@@ -1,0 +1,27 @@
+name: alerts
+kind: table
+
+columns
+name             type          nullable
+---------------  ------------  --------
+id               BIGSERIAL     no
+organization_id  BIGINT        no
+alert_type       VARCHAR(100)  yes
+severity         VARCHAR(50)   yes
+message          TEXT          yes
+is_resolved      BOOLEAN       yes
+resolved_at      TIMESTAMP     yes
+created_at       TIMESTAMP     yes
+
+primary key
+id
+
+indexes
+name                       unique  columns
+-------------------------  ------  -------
+sqlite_autoindex_alerts_1  yes     id
+
+foreign keys
+column           references_table  references_column
+---------------  ----------------  -----------------
+organization_id  organizations     id

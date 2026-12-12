@@ -42,7 +42,7 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")
 	}
 
-	cols, err := e.columns(ctx, ds)
+	cols, err := e.Columns(ctx, ds)
 	if err != nil {
 		return nil, fmt.Errorf("resolve columns: %w", err)
 	}
@@ -187,11 +187,12 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 	}, nil
 }
 
-// columns returns column metadata for the dataset.
+// Columns returns column metadata for the dataset.
 // For table datasets it uses Describe. For SQL datasets it asks the driver for
 // the query's column names, which keeps their order; clients that cannot report
-// names fall back to the map keys of one probe row, sorted for stability.
-func (e *Executor) columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
+// names fall back to the map keys of one probe row, sorted for stability. SQL
+// datasets carry no type or nullability, so those fields stay zero.
+func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
 		if !identRe.MatchString(ds.Table) {
 			return nil, fmt.Errorf("invalid table name %q", ds.Table)

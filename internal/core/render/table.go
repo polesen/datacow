@@ -47,10 +47,6 @@ func (t *tableWriter) Finish() error {
 	}
 
 	cells := make([][]string, len(t.rows))
-	widths := make([]int, len(names))
-	for i, name := range names {
-		widths[i] = runewidth.StringWidth(name)
-	}
 	for r, row := range t.rows {
 		cells[r] = make([]string, len(names))
 		for c, name := range names {
@@ -58,14 +54,37 @@ func (t *tableWriter) Finish() error {
 			if !ok {
 				continue
 			}
-			cells[r][c] = escapeCell(textValue(value))
+			cells[r][c] = textValue(value)
+		}
+	}
+	return WriteTable(t.w, names, cells)
+}
+
+// WriteTable writes headers and rows as a width-aligned table. It is the only
+// table layout in the codebase: the dataset writer above and the schema
+// commands both go through it. Each cell is escaped so one value stays on one
+// line and columns keep their alignment.
+func WriteTable(w io.Writer, headers []string, rows [][]string) error {
+	if len(headers) == 0 {
+		return nil
+	}
+
+	widths := make([]int, len(headers))
+	for i, header := range headers {
+		widths[i] = runewidth.StringWidth(header)
+	}
+	cells := make([][]string, len(rows))
+	for r, row := range rows {
+		cells[r] = make([]string, len(headers))
+		for c := 0; c < len(headers) && c < len(row); c++ {
+			cells[r][c] = escapeCell(row[c])
 			widths[c] = max(widths[c], runewidth.StringWidth(cells[r][c]))
 		}
 	}
 
 	var b strings.Builder
-	writeLine(&b, names, widths)
-	separators := make([]string, len(names))
+	writeLine(&b, headers, widths)
+	separators := make([]string, len(headers))
 	for i, width := range widths {
 		separators[i] = strings.Repeat("-", width)
 	}
@@ -73,7 +92,7 @@ func (t *tableWriter) Finish() error {
 	for _, row := range cells {
 		writeLine(&b, row, widths)
 	}
-	_, err := io.WriteString(t.w, b.String())
+	_, err := io.WriteString(w, b.String())
 	return err
 }
 

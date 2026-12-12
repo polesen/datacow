@@ -2,6 +2,7 @@ package schema
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/polesen/datacow/internal/core/db"
 )
@@ -21,6 +22,56 @@ type Table struct {
 	ForeignKeys  []db.ForeignKey
 	ReferencedBy []InboundFK
 	Indexes      []db.Index
+}
+
+// TableDetail is one table's catalog metadata plus its primary key, in key
+// order. PrimaryKey is nil when the table has no primary key.
+type TableDetail struct {
+	Table
+	PrimaryKey []string
+}
+
+// LoadTable returns the schema for one table through the per-table catalog
+// methods, without reading every other table. The isolation is deliberate: a
+// driver can report a database as healthy while an unrelated object is broken
+// (SQLite keeps a view whose base table was dropped), and the bulk catalog read
+// that Load uses joins over every table, so it would fail on that sibling.
+// ListTables validates the name, then Describe, ForeignKeys, Indexes for a
+// non-view, and PrimaryKeyColumns answer for it alone. Those four calls are the
+// price of isolation; Load keeps the bulk path for the whole database.
+func LoadTable(ctx context.Context, client db.Client, name string) (TableDetail, error) {
+	entries, err := client.ListTables(ctx)
+	if err != nil {
+		return TableDetail{}, err
+	}
+	for _, e := range entries {
+		if e.Name != name {
+			continue
+		}
+		cols, err := client.Describe(ctx, name)
+		if err != nil {
+			return TableDetail{}, err
+		}
+		fks, err := client.ForeignKeys(ctx, name)
+		if err != nil {
+			return TableDetail{}, err
+		}
+		var indexes []db.Index
+		if e.Kind != db.KindView {
+			if indexes, err = client.Indexes(ctx, name); err != nil {
+				return TableDetail{}, err
+			}
+		}
+		pk, err := client.PrimaryKeyColumns(ctx, name)
+		if err != nil {
+			return TableDetail{}, err
+		}
+		return TableDetail{
+			Table:      Table{Name: e.Name, Kind: e.Kind, Columns: cols, ForeignKeys: fks, Indexes: indexes},
+			PrimaryKey: pk,
+		}, nil
+	}
+	return TableDetail{}, fmt.Errorf("table %q not found in the catalog", name)
 }
 
 // Load returns schema information for every table in the database. A client

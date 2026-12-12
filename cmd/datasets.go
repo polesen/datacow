@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/spf13/cobra"
 
 	"github.com/polesen/datacow/internal/core/dataset"
@@ -27,8 +29,45 @@ func newDatasetsCommand() *cobra.Command {
 	}
 	list.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
 	list.Flags().String("datasource", "", "configured datasource to list")
-	cmd.AddCommand(list)
+
+	describe := &cobra.Command{
+		Use:   "describe <name>",
+		Short: "Describe any name query can address",
+		Long: "Resolve a dataset name the way query does (configured dataset, then physical\n" +
+			"table or view, then perspective) and report its columns, primary key, indexes,\n" +
+			"and outbound foreign keys. A configured dataset shadows a table of the same\n" +
+			"name. A SQL dataset answers with the columns its query returns; indexes and\n" +
+			"foreign keys do not apply to it.",
+		Args: exactArgs(1),
+		RunE: runDatasetsDescribe,
+	}
+	describe.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
+	describe.Flags().String("datasource", "", "configured datasource to inspect")
+
+	cmd.AddCommand(list, describe)
 	return cmd
+}
+
+func runDatasetsDescribe(cmd *cobra.Command, args []string) error {
+	name := strings.TrimSpace(args[0])
+	if name == "" {
+		return usageErrorf("datasets describe: empty dataset name")
+	}
+	format, err := schemaOutput(cmd)
+	if err != nil {
+		return err
+	}
+	conn, ds, err := openDataset(cmd, name)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	detail, err := describeDataset(cmd.Context(), conn.client, ds)
+	if err != nil {
+		return err
+	}
+	return writeObject(cmd.OutOrStdout(), format, detail, renderDescribe)
 }
 
 func runDatasetsList(cmd *cobra.Command, _ []string) error {
