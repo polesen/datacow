@@ -28,6 +28,9 @@ func ConnectWritable(dsn string) (Client, error) {
 }
 
 func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
+	if opts.Password != nil {
+		return connect(dsn, credential{password: opts.Password}, readOnly)
+	}
 	cred, err := resolveCredential(dsn, opts.Credential)
 	if err != nil {
 		return nil, err

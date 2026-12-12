@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zalando/go-keyring"
 )
 
@@ -24,8 +27,11 @@ type CredentialSource struct {
 }
 
 // ConnectOptions carries the credential configuration from the datasource.
+// Password, when non-nil, is used as-is and Credential is not consulted. It is
+// how an interactive prompt hands back what the user typed.
 type ConnectOptions struct {
 	Credential CredentialSource
+	Password   *string
 }
 
 // credential is a resolved value. A nil field means "leave whatever the driver
@@ -196,6 +202,73 @@ func mysqlAmbientCredential() (credential, error) {
 		cred.password = &cnf.password
 	}
 	return cred, nil
+}
+
+// PasswordAvailable reports whether a password can be obtained without asking
+// the user. A configured source that is broken counts as available, because the
+// connect error already explains it.
+func PasswordAvailable(dsn string, src CredentialSource) bool {
+	if hasDSNPassword(dsn) {
+		return true
+	}
+	cred, err := resolveCredential(dsn, src)
+	if err != nil {
+		return true
+	}
+	if cred.password != nil {
+		return true
+	}
+	if isPostgresDSN(dsn) {
+		cfg, err := pgx.ParseConfig(dsn)
+		return err == nil && cfg.Password != ""
+	}
+	return false
+}
+
+// PasswordSources lists, for a failure message, where datacow looked. The neutral
+// sources come first and the vendor files second.
+func PasswordSources(dsn string, src CredentialSource) []string {
+	var out []string
+	if src.Env != "" {
+		out = append(out, "password_env "+src.Env)
+	}
+	if src.File != "" {
+		out = append(out, "password_file "+src.File)
+	}
+	if src.Keyring != "" {
+		out = append(out, "password_keyring "+src.Keyring)
+	}
+	if len(src.Helper) > 0 {
+		out = append(out, "credential_helper "+src.Helper[0])
+	}
+	if isMySQLDSN(dsn) {
+		out = append(out, "MYSQL_PWD", "~/.my.cnf [client]")
+	} else if isPostgresDSN(dsn) {
+		out = append(out, "PGPASSWORD", "~/.pgpass")
+	}
+	return out
+}
+
+// IsAuthError reports whether err is the server rejecting the credential, as
+// opposed to an unreachable host or a bad DSN. Only that case is worth prompting
+// for a password.
+func IsAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "28P01" || pgErr.Code == "28000"
+	}
+	var myErr *mysql.MySQLError
+	if errors.As(err, &myErr) {
+		return myErr.Number == 1045 || myErr.Number == 1698
+	}
+	return false
+}
+
+func isPostgresDSN(dsn string) bool {
+	return strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://")
 }
 
 func expandHome(path string) (string, error) {

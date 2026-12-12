@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/polesen/datacow/internal/core/config"
@@ -28,6 +29,7 @@ func main() {
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
+	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
 
 	serve := &cobra.Command{
 		Use:   "serve",
@@ -50,6 +52,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	connStr, _ := cmd.Flags().GetString("connection-string") // error only if flag unregistered or wrong type, impossible here
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
+	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
 
 	cfg, loadedConfigPath, err := loadConfig(configPath)
 	if err != nil {
@@ -82,7 +85,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	switch {
 	case connStr != "":
 		// Explicit connection string — connect immediately, ignore config datasources.
-		client, connErr = db.Connect(connStr)
+		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, noAsk)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -92,9 +95,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		ds := cfg.Datasources[0]
 		connStr = ds.ConnectionString
 		activeDatasource = ds.Name
-		client, connErr = db.ConnectWith(connStr, db.ConnectOptions{
-			Credential: credentialSource(ds),
-		})
+		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), noAsk)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -113,6 +114,13 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		Datasources:      cfg.Datasources,
 		ConfigPath:       loadedConfigPath,
 		QueryLogSink:     queryLogSink,
+		NoAsk:            noAsk,
+	}
+
+	// A headless run cannot render the TUI, so surface the connection error
+	// directly instead of letting Bubble Tea fail with "could not open TTY".
+	if connErr != nil && !term.IsTerminal(os.Stdout.Fd()) {
+		return connErr
 	}
 
 	app := tui.New(tuiCfg, client, connErr)

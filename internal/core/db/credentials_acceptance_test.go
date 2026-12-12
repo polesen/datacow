@@ -162,6 +162,45 @@ func TestAC_Ambient_MySQLPasswordEnv(t *testing.T) {
 	assertConnects(t, noPass, db.ConnectOptions{})
 }
 
+// IsAuthError separates "the server rejected the credential" from every other
+// failure, which is what makes a prompt safe to offer.
+func TestAC_IsAuthError(t *testing.T) {
+	cases := []struct {
+		env   string
+		dsn   string
+		strip func(string) string
+	}{
+		{"TEST_POSTGRES_DSN", os.Getenv("TEST_POSTGRES_DSN"), func(s string) string {
+			u, _ := url.Parse(s)
+			u.User = url.UserPassword(u.User.Username(), "wrong-password")
+			return u.String()
+		}},
+		{"TEST_MYSQL_DSN", os.Getenv("TEST_MYSQL_DSN"), func(s string) string {
+			i := strings.LastIndex(s, "@tcp(")
+			user, _, _ := strings.Cut(s[:i], ":")
+			return user + ":wrong-password" + s[i:]
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.env, func(t *testing.T) {
+			if c.dsn == "" {
+				t.Skipf("%s not set", c.env)
+			}
+			client, err := db.Connect(c.strip(c.dsn))
+			if err != nil {
+				t.Fatalf("connect: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err = client.Ping(ctx)
+			cancel()
+			_ = client.Close()
+			if !db.IsAuthError(err) {
+				t.Fatalf("wrong password did not classify as auth error: %v", err)
+			}
+		})
+	}
+}
+
 // The fallback net: MySQL has no driver support, so datacow reads ~/.my.cnf.
 func TestAC_Ambient_MySQLCnf(t *testing.T) {
 	dsn := os.Getenv("TEST_MYSQL_DSN")

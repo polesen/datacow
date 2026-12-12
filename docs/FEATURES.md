@@ -14,6 +14,7 @@ coverage lives. A user-visible change should update the row it touches.
 | Zero-config connect | `datacow --connection-string=...` | Table list populated, footer shows `filter tables` | `internal/tui/app_test.go` |
 | Bad DSN | — | Error screen with a readable message, not a stack trace | `internal/tui/app_test.go` |
 | Config datasource | `datacow --config=...` | Datasource picker or auto-connect when exactly one is configured | `cmd/main.go`, `internal/tui/app_test.go` |
+| Missing password | `--connection-string`, config source, or picker | Terminal prompt before the TUI, or a masked in-app modal; no TTY and `--no-ask` fail with the sources tried | `cmd/prompt_test.go`, `internal/tui/app_password_test.go` |
 | SQLite file | `datacow --connection-string=sqlite:///path/app.db` | Table list populated from the file; footer shows `filter tables` | `internal/core/db/connect_test.go`, `internal/tui/e2e_test.go` |
 
 SQLite accepts `sqlite:`, `sqlite://`, a native `file:` URI, or a path ending in

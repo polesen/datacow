@@ -35,6 +35,7 @@ const (
 	screenHelp                           // full-screen keybinding reference overlay
 	screenTableInfo                      // table info overlay
 	screenSQLEditor                      // SQL editor overlay for KindDataset
+	screenPassword                       // password prompt for a datasource with no credential
 )
 
 type focus int
@@ -73,6 +74,9 @@ type Config struct {
 
 	// QueryLogSink receives every completed query when file query logging is on.
 	QueryLogSink db.QuerySink
+
+	// NoAsk disables the in-app password prompt, matching --no-ask.
+	NoAsk bool
 }
 
 // schemaCacheReadyMsg signals that the initial schema cache load completed.
@@ -86,6 +90,19 @@ type schemaCacheRefreshedMsg struct{}
 
 // datasetsReloadedMsg carries a freshly-loaded config dataset list after a perspective save.
 type datasetsReloadedMsg struct{ datasets []config.DatasetConfig }
+
+// passwordNeededMsg asks the App to open the password modal for a datasource
+// whose server rejected an empty credential.
+type passwordNeededMsg struct {
+	name    string
+	connStr string
+}
+
+// passwordTarget is where the modal's value should be sent.
+type passwordTarget struct {
+	name    string
+	connStr string
+}
 
 // App is the root Bubble Tea model for Datacow.
 type App struct {
@@ -101,6 +118,8 @@ type App struct {
 	maximized           bool
 	datasourcePicker    views.DatasourceListModel
 	multiDatasource     bool
+	pwPrompt            views.PasswordPromptModel
+	pwTarget            passwordTarget
 	connections         map[string]db.Client
 	tableList           views.TableListModel
 	rowBrowser          views.RowBrowserModel
@@ -249,15 +268,50 @@ func (a *App) cacheRefreshCmd() tea.Cmd {
 }
 
 // connectCmd fires an async connection attempt and returns the result as a message.
+// An auth failure with no credential source becomes a request for the password
+// modal, unless prompts are disabled.
 func (a *App) connectCmd(name, connStr string) tea.Cmd {
 	cred := a.credentialFor(name)
 	return func() tea.Msg {
-		client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred})
+		client, err := connectAndPing(connStr, cred, nil)
+		if err != nil {
+			if db.IsAuthError(err) && !db.PasswordAvailable(connStr, cred) && !a.cfg.NoAsk {
+				return passwordNeededMsg{name: name, connStr: connStr}
+			}
+			return views.DatasourceErrorMsg{Name: name, Err: err}
+		}
+		return views.DatasourceConnectedMsg{Name: name, Client: client}
+	}
+}
+
+// connectWithPasswordCmd retries a datasource connection with the value typed in
+// the modal.
+func (a *App) connectWithPasswordCmd(name, connStr, password string) tea.Cmd {
+	cred := a.credentialFor(name)
+	return func() tea.Msg {
+		client, err := connectAndPing(connStr, cred, &password)
 		if err != nil {
 			return views.DatasourceErrorMsg{Name: name, Err: err}
 		}
 		return views.DatasourceConnectedMsg{Name: name, Client: client}
 	}
+}
+
+// connectAndPing opens a connection and proves it works before the picker reports
+// success. A server that rejects the credential returns an auth error here rather
+// than on the first query.
+func connectAndPing(connStr string, cred db.CredentialSource, password *string) (db.Client, error) {
+	client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred, Password: password})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
 }
 
 // credentialFor returns the credential configuration for a named datasource, or
@@ -424,6 +478,25 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case tea.KeyPressMsg:
+		if a.screen == screenPassword {
+			switch {
+			case key.Matches(msg, a.keys.Back):
+				a.screen = screenDatasourcePicker
+				return a, nil
+			case msg.String() == "enter":
+				password := a.pwPrompt.Value()
+				if password == "" {
+					return a, nil
+				}
+				a.screen = screenDatasourcePicker
+				a.statusMsg = "connecting…"
+				return a, a.connectWithPasswordCmd(a.pwTarget.name, a.pwTarget.connStr, password)
+			default:
+				a.pwPrompt, cmd = a.pwPrompt.Update(msg)
+				return a, cmd
+			}
+		}
+
 		// Clear any sticky status message as soon as the user presses a key.
 		a.statusMsg = ""
 		if key.Matches(msg, a.keys.Quit) {
@@ -797,6 +870,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.datasourcePicker, _ = a.datasourcePicker.Update(msg)
 		return a, nil
 
+	case passwordNeededMsg:
+		a.pwPrompt = views.NewPasswordPrompt(a.theme, msg.name, a.width, a.contentHeight())
+		a.pwPrompt, cmd = a.pwPrompt.Focus()
+		a.pwTarget = passwordTarget(msg)
+		a.screen = screenPassword
+		return a, cmd
+
 	case tea.WindowSizeMsg:
 		a.width = msg.Width
 		a.height = msg.Height
@@ -816,6 +896,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.tableInfoModel.SetSize(a.width, a.contentHeight())
 		if a.screen == screenSQLEditor {
 			a.sqlEditor = a.sqlEditor.SetSize(a.width, a.contentHeight())
+		}
+		if a.screen == screenPassword {
+			a.pwPrompt = a.pwPrompt.Resize(a.width, a.contentHeight())
 		}
 		return a, nil
 	}
@@ -850,6 +933,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.sqlEditor.IsCancelled() {
 			a.screen = a.screenBeforeOverlay
 		}
+	case screenPassword:
+		a.pwPrompt, cmd = a.pwPrompt.Update(msg)
 	}
 
 	return a, cmd
@@ -892,6 +977,8 @@ func (a *App) screenCursor() *tea.Cursor {
 		return views.OffsetCursor(a.gotoModel.InputCursor(), 0, 1)
 	case screenSQLEditor:
 		return views.OffsetCursor(a.sqlEditor.InputCursor(), 0, 1)
+	case screenPassword:
+		return a.pwPrompt.InputCursor()
 	}
 	return nil
 }
@@ -939,6 +1026,8 @@ func (a *App) renderContent() string {
 		return a.tableInfoModel.View()
 	case screenSQLEditor:
 		return a.sqlEditor.View()
+	case screenPassword:
+		return a.pwPrompt.View()
 	case screenError:
 		var msg string
 		if a.initErr != nil {
