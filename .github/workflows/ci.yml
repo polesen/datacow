@@ -46,6 +46,7 @@ jobs:
 
     env:
       TEST_POSTGRES_DSN: postgres://datacow:datacow@127.0.0.1:5432/datacow?sslmode=disable
+      TEST_POSTGRES_TLS_DSN: postgres://datacow:datacow@127.0.0.1:5433/datacow?sslmode=disable
       TEST_MYSQL_DSN: datacow:datacow@tcp(127.0.0.1:3306)/datacow
 
     steps:
@@ -73,6 +74,21 @@ jobs:
 
       - name: Staticcheck
         run: staticcheck ./...
+
+      # The TLS acceptance tests need the certificate fixture. Start the compose
+      # service and fail loudly if it never becomes ready, instead of letting the
+      # tests skip and report a false pass.
+      - name: Start TLS Postgres fixture
+        run: |
+          docker compose -f docker-compose.dev.yml up -d postgres-tls
+          for i in $(seq 1 45); do
+            if docker compose -f docker-compose.dev.yml exec -T postgres-tls pg_isready -U datacow >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose -f docker-compose.dev.yml logs postgres-tls
+          exit 1
 
       - name: Test
         run: make test
