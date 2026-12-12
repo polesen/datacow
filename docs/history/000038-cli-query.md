@@ -1,13 +1,12 @@
 # Inspect datasources, list datasets, and query rows from a terminal
 
-- **slug:** `cli-query` · **branch:** `story/cli-query` · **depends on:** none
-- **size:** M
-- **touches:** core, docs
+- **Shipped:** 2026-12-12
+- **PR:** [#89](https://github.com/polesen/datacow/pull/89)
 
 > **TL;DR** — The headless surface is grouped by resource: `datasources
 > list|describe`, `datasets list`, and `query [<dataset>]`. A terminal gets a
 > capped table and a pipe gets JSON lines, so a script can run datacow without a
-> pty. This PR is the base the export and schema verbs build on.
+> pty. It is the base the export and schema verbs build on.
 
 ## Outcome
 
@@ -20,10 +19,10 @@ code.
 Datacow is a TUI today, so automation has to drive a pty or bypass the binary.
 The headless commands reuse the core library and the same read-only connections,
 which keeps one query path and one definition of a dataset. The noun-verb tree
-gives PR2 and PR3 a place to add `export`, `datasets describe`, and `schema`
-without another rename.
+gives the export and schema stories a place to add `export`,
+`datasets describe`, and `schema` without another rename.
 
-## In scope
+## What shipped
 
 - `datacow datasources list`: configured name, driver, address, and database from
   the config, or the `--connection-string` target. No connection.
@@ -55,16 +54,17 @@ without another rename.
 - `scripts/verify-cli.sh` drives the real binary against the SQLite sample, with
   goldens under `cmd/testdata/golden/`.
 
-## Out of scope / What NOT to change
+## Not in this story
 
 - `datasets describe`, `schema list|describe|indexes|fks|stats`, and the `export`
-  command. PR2 and PR3 add them on this tree.
-- CSV, TSV, and XLSX output. PR2 owns them; `query --export` keeps working.
+  command; those shipped in [000039](000039-cli-export.md) and
+  [000040](000040-cli-schema.md).
+- CSV, TSV, and XLSX output; those shipped in
+  [000039](000039-cli-export.md).
 - TUI behaviour, except the SQL dataset column order that the provider fixes.
 - A new config key or a new dependency.
-- `docs/HISTORY.md`. The story moves there after merge.
 
-## Acceptance criteria
+## Verification
 
 - `datacow datasources list` and `describe` read the config without connecting,
   print no password, and `--connect` reports ok or the failure.
@@ -81,8 +81,3 @@ without another rename.
 - `--filter 'name=x' --sort id:desc --columns id,name --limit N` shapes the
   output, and filter values never become SQL text.
 - A perspective's saved columns, filters, and sort are visible by default.
-
-## Definition of Done
-
-Run [`.agents/playbooks/finish.md`](../../.agents/playbooks/finish.md), then pstack's
-Opening a PR playbook.
