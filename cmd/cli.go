@@ -21,10 +21,9 @@ const ttyRowCap = 100
 // stdoutIsTerminal is a seam for tests; the process uses the real stdout.
 var stdoutIsTerminal = func() bool { return term.IsTerminal(os.Stdout.Fd()) }
 
-// outputPolicy resolves the format and row cap from the flags and whether
-// stdout is a terminal. A terminal gets a readable table capped at a screenful;
-// a pipe gets JSON lines and no cap, so the run follows the data.
-func outputPolicy(format string, limit int, limitSet, isTerminal bool) (render.Format, *int, error) {
+// resolveFormat picks the output format: the flag value, or a table on a
+// terminal and JSON lines when piped.
+func resolveFormat(format string, isTerminal bool) (render.Format, error) {
 	if format == "" {
 		format = string(render.FormatJSONL)
 		if isTerminal {
@@ -33,7 +32,18 @@ func outputPolicy(format string, limit int, limitSet, isTerminal bool) (render.F
 	}
 	parsed, err := render.ParseFormat(format)
 	if err != nil {
-		return "", nil, usageErrorf("%v", err)
+		return "", usageErrorf("%v", err)
+	}
+	return parsed, nil
+}
+
+// outputPolicy resolves the format and row cap from the flags and whether
+// stdout is a terminal. A terminal gets a readable table capped at a screenful;
+// a pipe gets JSON lines and no cap, so the run follows the data.
+func outputPolicy(format string, limit int, limitSet, isTerminal bool) (render.Format, *int, error) {
+	parsed, err := resolveFormat(format, isTerminal)
+	if err != nil {
+		return "", nil, err
 	}
 	if !limitSet {
 		if isTerminal {
@@ -204,10 +214,10 @@ type cliConnection struct {
 
 func (c *cliConnection) Close() { c.close() }
 
-// openConnection resolves the connection target with the same precedence the
-// TUI uses: --connection-string first, then --datasource, then a single
-// configured datasource. A run whose stdout is not a terminal never prompts for
-// a password.
+// openConnection resolves the connection target: --connection-string first,
+// then --datasource, then DATACOW_DATASOURCE, then a single configured
+// datasource. A run whose stdout is not a terminal never prompts for a
+// password.
 func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	connStr, _ := cmd.Flags().GetString("connection-string") // error only if flag unregistered or wrong type, impossible here
 	configPath, _ := cmd.Flags().GetString("config")         // same
@@ -215,6 +225,12 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, _ := cmd.Flags().GetString("datasource") // same
+
+	// An explicit flag beats the environment; an empty environment value is
+	// the same as unset.
+	if datasourceName == "" {
+		datasourceName = strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE"))
+	}
 
 	trace, closeTrace := openTraceLog(debugLogPath)
 	cfg, _, err := loadConfig(configPath)
@@ -273,12 +289,11 @@ func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connecti
 		return connectionTarget{label: connectionLabel("", connStr), dsn: connStr}, nil
 	}
 	if datasourceName != "" {
-		for _, ds := range cfg.Datasources {
-			if ds.Name == datasourceName {
-				return targetFromConfig(ds), nil
-			}
+		ds, ok := findDatasource(cfg, datasourceName)
+		if !ok {
+			return connectionTarget{}, unknownObjectError(unknownDatasourceError(cfg, datasourceName))
 		}
-		return connectionTarget{}, usageErrorf("unknown datasource %q (configured: %s)", datasourceName, datasourceNames(cfg))
+		return targetFromConfig(ds), nil
 	}
 	switch len(cfg.Datasources) {
 	case 0:
@@ -286,8 +301,25 @@ func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connecti
 	case 1:
 		return targetFromConfig(cfg.Datasources[0]), nil
 	default:
-		return connectionTarget{}, usageErrorf("multiple datasources configured; pass --datasource (%s)", datasourceNames(cfg))
+		return connectionTarget{}, usageErrorf("multiple datasources configured; pass --datasource or set DATACOW_DATASOURCE (%s)", datasourceNames(cfg))
 	}
+}
+
+func findDatasource(cfg *config.Config, name string) (config.DatasourceConfig, bool) {
+	for _, ds := range cfg.Datasources {
+		if ds.Name == name {
+			return ds, true
+		}
+	}
+	return config.DatasourceConfig{}, false
+}
+
+// unknownDatasourceError names the missing datasource and what exists.
+func unknownDatasourceError(cfg *config.Config, name string) error {
+	if configured := datasourceNames(cfg); configured != "" {
+		return fmt.Errorf("unknown datasource %q (configured: %s)", name, configured)
+	}
+	return fmt.Errorf("unknown datasource %q (no datasources configured)", name)
 }
 
 func targetFromConfig(ds config.DatasourceConfig) connectionTarget {
@@ -327,11 +359,11 @@ func openQueryLogSink(path string) (db.QuerySink, func()) {
 	return sink, func() { _ = sink.Close() }
 }
 
-// exactArgs returns a usage error with the exit status main expects.
-func exactArgs(n int) cobra.PositionalArgs {
+// maxArgs allows at most n positional arguments and reports the rest as usage.
+func maxArgs(n int) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
-		if len(args) != n {
-			return usageErrorf("%s: expected %d argument(s), got %d", cmd.CommandPath(), n, len(args))
+		if len(args) > n {
+			return usageErrorf("%s: expected at most %d argument(s), got %d", cmd.CommandPath(), n, len(args))
 		}
 		return nil
 	}
@@ -358,3 +390,6 @@ func rootArgs(cmd *cobra.Command, args []string) error {
 	}
 	return usageErrorf("%s", message)
 }
+
+// parentHelp prints a noun command's help when it is run without a verb.
+func parentHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }

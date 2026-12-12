@@ -58,8 +58,9 @@ func newRootCommand() *cobra.Command {
 
 	root.AddCommand(serve)
 	root.AddCommand(newConfigCommand())
-	root.AddCommand(newQueryCommand())
+	root.AddCommand(newDatasourcesCommand())
 	root.AddCommand(newDatasetsCommand())
+	root.AddCommand(newQueryCommand())
 	return root
 }
 

@@ -1,0 +1,2 @@
+{"name":"sample","driver":"sqlite","address":"","database":"sqlite://.tmp/datacow_sample.db"}
+{"name":"other","driver":"sqlite","address":"","database":"sqlite://.tmp/cli-verify/other.db"}

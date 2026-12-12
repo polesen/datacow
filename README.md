@@ -139,10 +139,19 @@ Bound arguments are recorded, so the file can contain database values. The
 
 ### Headless / scripting
 
-`datacow query` and `datacow datasets` write to stdout, never start the TUI, and
-reuse the same config and read-only connections. Diagnostics go to stderr.
+Commands are grouped by resource. `datasources`, `datasets`, and `query` write
+to stdout, never start the TUI, and reuse the same config and read-only
+connections. Diagnostics go to stderr.
 
 ```bash
+# What is configured, and how one datasource would connect
+datacow datasources list
+datacow datasources describe production
+datacow datasources describe production --connect
+
+# Every name query accepts, with its kind and parent table
+datacow datasets list --config datacow.yaml
+
 # Two columns and five rows, as a table on a terminal
 datacow query users --connection-string="sqlite:///path/app.db" --limit 5 --columns id,email
 
@@ -153,15 +162,17 @@ datacow query orders --connection-string="$DATACOW_DSN" \
 # A saved dataset from the config, on a named datasource
 datacow query recent_orders --config datacow.yaml --datasource production
 
-# Every name the query command accepts, with its kind
-datacow datasets --config datacow.yaml
+# The name can also come from a flag or the environment
+datacow query --dataset recent_orders --config datacow.yaml
+DATACOW_DATASET=recent_orders datacow query --config datacow.yaml
 ```
 
 `--filter` takes `column=value`, `column>value`, `column<value`,
 `column>=value`, `column<=value`, or `'column like value'`, and repeats. Values
 are always bound parameters. `--sort` takes `column` or `column:desc` and
 repeats. `--columns` selects and orders the output. `-o` picks `table`, `json`,
-or `jsonl`.
+or `jsonl` for query and for both listings. `describe` prints the driver,
+address, database, user, password source, and TLS mode, never the password.
 
 On a terminal the default output is a table capped at 100 rows. When stdout is
 piped the default is one JSON object per line with no cap. `--limit N` overrides
@@ -174,8 +185,16 @@ resolves without a catalog scan, so it shadows a table of the same name. A
 perspective applies its saved columns, filters and sort before the flags; a flag
 filter replaces the saved filter on the same column and keeps the others.
 
+| Selection | Precedence |
+|---|---|
+| Connection | `--connection-string` > `--datasource` > `DATACOW_DATASOURCE` > the only configured datasource |
+| Dataset | positional argument > `--dataset` > `DATACOW_DATASET` |
+
+A positional argument or a flag is never replaced by an environment value.
+Passing both a dataset argument and `--dataset` is a usage error.
+
 Exit codes: `0` success, `1` query or runtime failure, `2` usage error, `3`
-unknown dataset or table, `4` connection or authentication failure.
+unknown dataset, table, or datasource, `4` connection or authentication failure.
 
 ### Keybindings
 

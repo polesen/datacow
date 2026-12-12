@@ -1,0 +1,4 @@
+name    driver  address  database
+------  ------  -------  ---------------------------------
+sample  sqlite           sqlite://.tmp/datacow_sample.db
+other   sqlite           sqlite://.tmp/cli-verify/other.db

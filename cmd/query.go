@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,13 +13,14 @@ import (
 
 func newQueryCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "query <dataset>",
+		Use:   "query [dataset]",
 		Short: "Run a dataset and print its rows without the TUI",
-		Long: "Resolve a dataset name and write its rows to stdout. On a terminal the\n" +
-			"default is a table capped at 100 rows; when piped it is one JSON object per\n" +
-			"line with no cap. A perspective applies its saved columns, filters and sort\n" +
-			"before the flags.",
-		Args: exactArgs(1),
+		Long: "Resolve a dataset name and write its rows to stdout. The name comes from the\n" +
+			"argument, then --dataset, then DATACOW_DATASET. On a terminal the default is a\n" +
+			"table capped at 100 rows; when piped it is one JSON object per line with no\n" +
+			"cap. A perspective applies its saved columns, filters and sort before the\n" +
+			"flags.",
+		Args: maxArgs(1),
 		RunE: runQuery,
 	}
 	cmd.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
@@ -26,21 +28,23 @@ func newQueryCommand() *cobra.Command {
 	cmd.Flags().StringArray("sort", nil, "sort order: column or column:desc (repeatable)")
 	cmd.Flags().String("columns", "", "comma-separated column names to select")
 	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped)")
-	cmd.Flags().String("datasource", "", "configured datasource to query")
+	cmd.Flags().String("dataset", "", "dataset to query when no positional argument is given; combining the two is an error")
+	cmd.Flags().String("datasource", "", "configured datasource to query; falls back to DATACOW_DATASOURCE")
 	return cmd
 }
 
 func runQuery(cmd *cobra.Command, args []string) error {
-	name := strings.TrimSpace(args[0])
-	if name == "" {
-		return usageErrorf("query: empty dataset name")
-	}
-
 	output, _ := cmd.Flags().GetString("output")           // error only if flag unregistered or wrong type, impossible here
 	limitFlag, _ := cmd.Flags().GetInt("limit")            // same
 	filterFlags, _ := cmd.Flags().GetStringArray("filter") // same
 	sortFlags, _ := cmd.Flags().GetStringArray("sort")     // same
 	columnFlag, _ := cmd.Flags().GetString("columns")      // same
+	datasetFlag, _ := cmd.Flags().GetString("dataset")     // same
+
+	name, err := resolveDatasetName(args, cmd.Flags().Changed("dataset"), datasetFlag, os.Getenv("DATACOW_DATASET"))
+	if err != nil {
+		return err
+	}
 
 	format, limit, err := outputPolicy(output, limitFlag, cmd.Flags().Changed("limit"), stdoutIsTerminal())
 	if err != nil {
@@ -66,10 +70,10 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	defer conn.Close()
 
 	ctx := cmd.Context()
-	ds, err := dataset.Lookup(ctx, conn.client, conn.cfg.Datasets, conn.datasource, args[0])
+	ds, err := dataset.Lookup(ctx, conn.client, conn.cfg.Datasets, conn.datasource, name)
 	if err != nil {
 		if errors.Is(err, dataset.ErrNotFound) || errors.Is(err, dataset.ErrAmbiguous) {
-			return unknownDatasetError(err)
+			return unknownObjectError(err)
 		}
 		return err
 	}
@@ -86,4 +90,34 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	return writer.Finish()
+}
+
+// resolveDatasetName picks the dataset name from the positional argument,
+// --dataset, then DATACOW_DATASET. An explicit positional or flag is never
+// silently replaced; an explicitly empty one is a usage error.
+func resolveDatasetName(args []string, flagSet bool, flagValue, envValue string) (string, error) {
+	positional := ""
+	if len(args) > 0 {
+		positional = strings.TrimSpace(args[0])
+		if positional == "" {
+			return "", usageErrorf("query: empty dataset name")
+		}
+	}
+	if positional != "" && flagSet {
+		return "", usageErrorf("query: pass either a dataset argument or --dataset, not both")
+	}
+	if positional != "" {
+		return positional, nil
+	}
+	if flagSet {
+		name := strings.TrimSpace(flagValue)
+		if name == "" {
+			return "", usageErrorf("query: empty dataset name")
+		}
+		return name, nil
+	}
+	if name := strings.TrimSpace(envValue); name != "" {
+		return name, nil
+	}
+	return "", usageErrorf("query: pass a dataset, --dataset, or set DATACOW_DATASET")
 }

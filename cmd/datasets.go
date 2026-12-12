@@ -11,18 +11,34 @@ import (
 func newDatasetsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "datasets",
+		Short: "Inspect datasets",
+		Args:  rootArgs,
+		RunE:  parentHelp,
+	}
+
+	list := &cobra.Command{
+		Use:   "list",
 		Short: "List every name query can address",
 		Long: "List the configured datasets, the auto-discovered tables and views, and the\n" +
 			"saved perspectives, with the kind of each one. This is the set of names\n" +
 			"that datacow query accepts.",
 		Args: noArgs,
-		RunE: runDatasets,
+		RunE: runDatasetsList,
 	}
-	cmd.Flags().String("datasource", "", "configured datasource to list")
+	list.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
+	list.Flags().String("datasource", "", "configured datasource to list")
+	cmd.AddCommand(list)
 	return cmd
 }
 
-func runDatasets(cmd *cobra.Command, _ []string) error {
+func runDatasetsList(cmd *cobra.Command, _ []string) error {
+	output, _ := cmd.Flags().GetString("output") // error only if flag unregistered or wrong type, impossible here
+
+	format, err := resolveFormat(output, stdoutIsTerminal())
+	if err != nil {
+		return err
+	}
+
 	conn, err := openConnection(cmd)
 	if err != nil {
 		return err
@@ -34,15 +50,23 @@ func runDatasets(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	writer, err := render.New(render.FormatTable, cmd.OutOrStdout())
+	writer, err := render.New(format, cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}
-	if err := writer.Columns([]db.Column{{Name: "name"}, {Name: "kind"}}); err != nil {
+	columns := []db.Column{{Name: "name"}, {Name: "kind"}, {Name: "table"}}
+	if err := writer.Columns(columns); err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		row := map[string]any{"name": entry.Name, "kind": string(entry.Kind)}
+		table := entry.Table
+		if entry.Kind == dataset.KindPerspective {
+			table = entry.ParentTable
+		}
+		if table == entry.Name {
+			table = ""
+		}
+		row := map[string]any{"name": entry.Name, "kind": string(entry.Kind), "table": table}
 		if err := writer.Row(row); err != nil {
 			return err
 		}

@@ -1,0 +1,3 @@
+[
+  {"name":"sample","driver":"sqlite","address":"","database":"sqlite://.tmp/datacow_sample.db","user":"","password":"none","tls":"driver default"}
+]

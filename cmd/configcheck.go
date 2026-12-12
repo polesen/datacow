@@ -56,16 +56,9 @@ type checkOptions struct {
 }
 
 func checkConfig(out io.Writer, opts checkOptions) error {
-	type target struct {
-		name string
-		dsn  string
-		cred db.CredentialSource
-		tls  *db.TLSConfig
-	}
-
-	var targets []target
+	var targets []connectionTarget
 	if opts.connStr != "" {
-		targets = append(targets, target{name: "connection-string", dsn: opts.connStr})
+		targets = append(targets, connectionTarget{name: "connection-string", label: connectionLabel("", opts.connStr), dsn: opts.connStr})
 	} else {
 		cfg, _, err := loadConfig(opts.configPath)
 		if err != nil {
@@ -75,12 +68,7 @@ func checkConfig(out io.Writer, opts checkOptions) error {
 			return fmt.Errorf("no datasources configured")
 		}
 		for _, ds := range cfg.Datasources {
-			targets = append(targets, target{
-				name: ds.Name,
-				dsn:  ds.ConnectionString,
-				cred: credentialSource(ds),
-				tls:  tlsOptions(ds.TLS),
-			})
+			targets = append(targets, targetFromConfig(ds))
 		}
 	}
 
@@ -92,13 +80,9 @@ func checkConfig(out io.Writer, opts checkOptions) error {
 		}
 		r.printf("%s\n", t.name)
 
-		insp := db.Inspect(t.dsn, db.ConnectOptions{Credential: t.cred, TLS: t.tls})
+		insp := inspectTarget(t.dsn, t.cred, t.tls)
 		r.printf("  driver:   %s\n", insp.Driver)
-		if insp.Host != "" {
-			address := insp.Host
-			if insp.Port != "" {
-				address = net.JoinHostPort(insp.Host, insp.Port)
-			}
+		if address := inspectionAddress(insp); address != "" {
 			r.printf("  address:  %s\n", address)
 		}
 		if insp.Database != "" {
@@ -143,6 +127,23 @@ func checkConfig(out io.Writer, opts checkOptions) error {
 		return fmt.Errorf("%d datasource(s) need attention", failures)
 	}
 	return nil
+}
+
+// inspectTarget resolves how a datasource would connect without opening one.
+func inspectTarget(dsn string, cred db.CredentialSource, tlsCfg *db.TLSConfig) db.Inspection {
+	return db.Inspect(dsn, db.ConnectOptions{Credential: cred, TLS: tlsCfg})
+}
+
+// inspectionAddress formats host:port, host alone, or empty when the driver has
+// no address.
+func inspectionAddress(insp db.Inspection) string {
+	if insp.Host == "" {
+		return ""
+	}
+	if insp.Port == "" {
+		return insp.Host
+	}
+	return net.JoinHostPort(insp.Host, insp.Port)
 }
 
 // reportWriter records the first write error so a broken pipe or a full disk does

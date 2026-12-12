@@ -3,29 +3,49 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	_ "modernc.org/sqlite"
 
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/dataset"
 )
 
-// writeCLIFixture creates a SQLite database and a config file beside it, then
-// returns the flags that point a subcommand at them.
-func writeCLIFixture(t *testing.T) (dsn, configPath string) {
+// writeSQLiteDB creates a SQLite file and runs stmts against it.
+func writeSQLiteDB(t *testing.T, path string, stmts []string) {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "cli.db")
-
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("open writable: %v", err)
 	}
 	defer func() { _ = raw.Close() }()
+	for _, stmt := range stmts {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+}
+
+// writeConfig writes body to a config file and returns its path.
+func writeConfig(t *testing.T, path, body string) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return path
+}
+
+// writeCLIFixture creates a SQLite database and a config file beside it, then
+// returns the DSN and the config path.
+func writeCLIFixture(t *testing.T) (dsn, configPath string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cli.db")
 
 	stmts := []string{
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, city TEXT, email TEXT)`,
@@ -34,19 +54,13 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
 		`INSERT INTO users VALUES (3, 'Carol', '서울', 'carol@example.com')`,
 		`CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, total REAL)`,
 	}
-	for _, stmt := range stmts {
-		if _, err := raw.Exec(stmt); err != nil {
-			t.Fatalf("setup %q: %v", stmt, err)
-		}
-	}
 	for i := 1; i <= 150; i++ {
-		if _, err := raw.Exec(`INSERT INTO orders VALUES (?, 'shipped', ?)`, i, float64(i)); err != nil {
-			t.Fatalf("insert order %d: %v", i, err)
-		}
+		stmts = append(stmts, fmt.Sprintf("INSERT INTO orders VALUES (%d, 'shipped', %d)", i, i))
 	}
+	writeSQLiteDB(t, path, stmts)
 
 	configPath = filepath.Join(dir, "datacow.yaml")
-	config := `datasets:
+	writeConfig(t, configPath, `datasets:
   - name: recent_users
     sql: "SELECT id, name FROM users ORDER BY id"
   - name: users
@@ -58,10 +72,7 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
           - column: name
             operator: "="
             value: Alice
-`
-	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+`)
 	return "sqlite://" + path, configPath
 }
 
@@ -135,15 +146,15 @@ func TestAC_CLI01_QueryOutput(t *testing.T) {
 		}
 	})
 
-	t.Run("datasets", func(t *testing.T) {
-		args := append([]string{"datasets"}, base...)
+	t.Run("datasets list", func(t *testing.T) {
+		args := append([]string{"datasets", "list"}, base...)
 		stdout, stderr, err := runCLI(t, args...)
 		if err != nil {
-			t.Fatalf("datasets: %v\n%s", err, stderr)
+			t.Fatalf("datasets list: %v\n%s", err, stderr)
 		}
 		for _, want := range []string{"users", "table", "recent_users", "dataset", "active_users", "perspective"} {
 			if !strings.Contains(stdout, want) {
-				t.Errorf("datasets output missing %q:\n%s", want, stdout)
+				t.Errorf("datasets list output missing %q:\n%s", want, stdout)
 			}
 		}
 	})
@@ -158,12 +169,237 @@ func TestAC_CLI02_UnknownNameExit3(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if got := exitCode(err); got != exitUnknownDataset {
-		t.Fatalf("exit code = %d, want %d", got, exitUnknownDataset)
+	if got := exitCode(err); got != exitUnknownObject {
+		t.Fatalf("exit code = %d, want %d", got, exitUnknownObject)
 	}
 	if !strings.Contains(err.Error(), `did you mean`) || !strings.Contains(stderr, "users") {
 		t.Fatalf("error does not suggest users: %v\n%s", err, stderr)
 	}
+}
+
+// AC: datasources list and describe read config without connecting, print no
+// password, and can ping when asked.
+func TestAC_CLI11_Datasources(t *testing.T) {
+	dsn, _ := writeCLIFixture(t)
+	const secret = "sup3rsecret"
+	configPath := writeConfig(t, filepath.Join(t.TempDir(), "datasources.yaml"), fmt.Sprintf(`datasources:
+  - name: prod
+    connection_string: "postgres://datacow:%s@127.0.0.1:5432/app"
+  - name: local
+    connection_string: "%s"
+`, secret, dsn))
+	setTerminal(t, false)
+
+	t.Run("list", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "datasources", "list", "--config", configPath, "-o", "json")
+		if err != nil {
+			t.Fatalf("datasources list: %v\n%s", err, stderr)
+		}
+		for _, want := range []string{
+			`"name":"prod"`, `"driver":"postgres"`, `"address":"127.0.0.1:5432"`, `"database":"app"`,
+			`"name":"local"`, `"driver":"sqlite"`,
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("list output missing %s:\n%s", want, stdout)
+			}
+		}
+		if strings.Contains(stdout, secret) {
+			t.Fatalf("list printed the password:\n%s", stdout)
+		}
+	})
+
+	t.Run("describe", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "datasources", "describe", "prod", "--config", configPath, "-o", "json")
+		if err != nil {
+			t.Fatalf("datasources describe: %v\n%s", err, stderr)
+		}
+		for _, want := range []string{
+			`"driver":"postgres"`, `"address":"127.0.0.1:5432"`, `"database":"app"`,
+			`"user":"datacow"`, `"password":"connection_string"`, `"tls":"driver default"`,
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("describe output missing %s:\n%s", want, stdout)
+			}
+		}
+		if strings.Contains(stdout, `"connect":`) {
+			t.Errorf("describe connected without --connect:\n%s", stdout)
+		}
+		if strings.Contains(stdout, secret) {
+			t.Fatalf("describe printed the password:\n%s", stdout)
+		}
+	})
+
+	t.Run("describe connect", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "datasources", "describe", "local", "--config", configPath, "--connect", "-o", "jsonl")
+		if err != nil {
+			t.Fatalf("datasources describe --connect: %v\n%s", err, stderr)
+		}
+		if !strings.Contains(stdout, `"connect":"ok"`) {
+			t.Fatalf("describe --connect did not report success:\n%s", stdout)
+		}
+	})
+
+	t.Run("ad-hoc", func(t *testing.T) {
+		list, stderr, err := runCLI(t, "datasources", "list", "--connection-string", dsn, "-o", "json")
+		if err != nil {
+			t.Fatalf("ad-hoc list: %v\n%s", err, stderr)
+		}
+		if !strings.Contains(list, `"name":"connection-string"`) || !strings.Contains(list, `"driver":"sqlite"`) {
+			t.Fatalf("ad-hoc list output:\n%s", list)
+		}
+		describe, stderr, err := runCLI(t, "datasources", "describe", "--connection-string", dsn, "-o", "json")
+		if err != nil {
+			t.Fatalf("ad-hoc describe: %v\n%s", err, stderr)
+		}
+		if !strings.Contains(describe, `"name":"connection-string"`) {
+			t.Fatalf("ad-hoc describe output:\n%s", describe)
+		}
+	})
+
+	t.Run("unknown name exits 3", func(t *testing.T) {
+		_, _, err := runCLI(t, "datasources", "describe", "nope", "--config", configPath)
+		if err == nil || exitCode(err) != exitUnknownObject {
+			t.Fatalf("got %v, want exit %d", err, exitUnknownObject)
+		}
+	})
+
+	t.Run("empty name exits 2", func(t *testing.T) {
+		_, _, err := runCLI(t, "datasources", "describe", "--config", configPath)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Fatalf("got %v, want exit %d", err, exitUsage)
+		}
+	})
+
+	t.Run("empty config", func(t *testing.T) {
+		empty := writeConfig(t, filepath.Join(t.TempDir(), "empty.yaml"), "")
+		stdout, stderr, err := runCLI(t, "datasources", "list", "--config", empty, "-o", "json")
+		if err != nil {
+			t.Fatalf("empty list: %v\n%s", err, stderr)
+		}
+		if stdout != "[]\n" {
+			t.Fatalf("empty list = %q, want []", stdout)
+		}
+	})
+}
+
+// AC: query takes its name from the positional, --dataset, or DATACOW_DATASET,
+// and DATACOW_DATASOURCE selects the connection below the flag.
+func TestAC_CLI12_QueryContext(t *testing.T) {
+	dsn, configPath := writeCLIFixture(t)
+	base := []string{"--config", configPath, "--connection-string", dsn}
+	setTerminal(t, false)
+
+	firstRow := func(t *testing.T, args ...string) string {
+		t.Helper()
+		stdout, stderr, err := runCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, stderr)
+		}
+		return strings.SplitN(stdout, "\n", 2)[0]
+	}
+
+	t.Run("flag", func(t *testing.T) {
+		row := firstRow(t, append([]string{"query", "--dataset", "users", "-o", "jsonl", "--limit", "1"}, base...)...)
+		if !strings.HasPrefix(row, `{"id":1,"name":"Alice"`) {
+			t.Fatalf("row = %q, want Alice", row)
+		}
+	})
+
+	t.Run("environment", func(t *testing.T) {
+		t.Setenv("DATACOW_DATASET", "users")
+		row := firstRow(t, append([]string{"query", "-o", "jsonl", "--limit", "1"}, base...)...)
+		if !strings.HasPrefix(row, `{"id":1,"name":"Alice"`) {
+			t.Fatalf("row = %q, want Alice", row)
+		}
+	})
+
+	t.Run("flag beats environment", func(t *testing.T) {
+		t.Setenv("DATACOW_DATASET", "orders")
+		row := firstRow(t, append([]string{"query", "--dataset", "users", "-o", "jsonl", "--limit", "1"}, base...)...)
+		if !strings.HasPrefix(row, `{"id":1,"name":"Alice"`) {
+			t.Fatalf("row = %q, want Alice", row)
+		}
+	})
+
+	t.Run("positional beats environment", func(t *testing.T) {
+		t.Setenv("DATACOW_DATASET", "orders")
+		row := firstRow(t, append([]string{"query", "users", "-o", "jsonl", "--limit", "1"}, base...)...)
+		if !strings.HasPrefix(row, `{"id":1,"name":"Alice"`) {
+			t.Fatalf("row = %q, want Alice", row)
+		}
+	})
+
+	t.Run("positional and flag conflict", func(t *testing.T) {
+		_, _, err := runCLI(t, append([]string{"query", "users", "--dataset", "orders"}, base...)...)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Fatalf("got %v, want exit %d", err, exitUsage)
+		}
+	})
+
+	t.Run("no name is usage", func(t *testing.T) {
+		t.Setenv("DATACOW_DATASET", "")
+		_, stderr, err := runCLI(t, append([]string{"query"}, base...)...)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Fatalf("got %v, want exit %d", err, exitUsage)
+		}
+		if !strings.Contains(stderr, "DATACOW_DATASET") {
+			t.Fatalf("stderr = %q, want the env var named", stderr)
+		}
+	})
+
+	t.Run("datasource environment and precedence", func(t *testing.T) {
+		dir := t.TempDir()
+		dsnA := "sqlite://" + filepath.Join(dir, "a.db")
+		dsnB := "sqlite://" + filepath.Join(dir, "b.db")
+		writeSQLiteDB(t, strings.TrimPrefix(dsnA, "sqlite://"), []string{"CREATE TABLE only_a (id INTEGER)"})
+		writeSQLiteDB(t, strings.TrimPrefix(dsnB, "sqlite://"), []string{"CREATE TABLE only_b (id INTEGER)"})
+		multi := writeConfig(t, filepath.Join(dir, "multi.yaml"), fmt.Sprintf(`datasources:
+  - name: a
+    connection_string: "%s"
+  - name: b
+    connection_string: "%s"
+`, dsnA, dsnB))
+
+		t.Run("environment selects", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "b")
+			_, stderr, err := runCLI(t, "query", "only_b", "--config", multi, "-o", "jsonl")
+			if err != nil {
+				t.Fatalf("query only_b: %v\n%s", err, stderr)
+			}
+		})
+
+		t.Run("flag beats environment", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "b")
+			_, stderr, err := runCLI(t, "query", "only_a", "--datasource", "a", "--config", multi, "-o", "jsonl")
+			if err != nil {
+				t.Fatalf("query only_a: %v\n%s", err, stderr)
+			}
+		})
+
+		t.Run("connection string beats environment", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "b")
+			_, stderr, err := runCLI(t, "query", "only_a", "--connection-string", dsnA, "--config", multi, "-o", "jsonl")
+			if err != nil {
+				t.Fatalf("query only_a: %v\n%s", err, stderr)
+			}
+		})
+
+		t.Run("unknown environment datasource exits 3", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "nope")
+			_, _, err := runCLI(t, "query", "only_a", "--config", multi, "-o", "jsonl")
+			if err == nil || exitCode(err) != exitUnknownObject {
+				t.Fatalf("got %v, want exit %d", err, exitUnknownObject)
+			}
+		})
+
+		t.Run("no selection exits 2", func(t *testing.T) {
+			t.Setenv("DATACOW_DATASOURCE", "")
+			_, _, err := runCLI(t, "query", "only_a", "--config", multi, "-o", "jsonl")
+			if err == nil || exitCode(err) != exitUsage {
+				t.Fatalf("got %v, want exit %d", err, exitUsage)
+			}
+		})
+	})
 }
 
 // AC: a terminal gets a table capped at 100 rows; a pipe gets every row as JSONL.
@@ -415,8 +651,8 @@ func TestConnectionTargetResolution(t *testing.T) {
 	if got.name != "b" {
 		t.Errorf("name = %q", got.name)
 	}
-	if _, err := resolveTarget(cfg, "", "nope"); err == nil || exitCode(err) != exitUsage {
-		t.Errorf("unknown datasource: got %v, want usage", err)
+	if _, err := resolveTarget(cfg, "", "nope"); err == nil || exitCode(err) != exitUnknownObject {
+		t.Errorf("unknown datasource: got %v, want exit %d", err, exitUnknownObject)
 	}
 	if _, err := resolveTarget(cfg, "", ""); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("ambiguous datasource: got %v, want usage", err)
@@ -439,7 +675,28 @@ func TestExitCodes(t *testing.T) {
 	root.SetArgs([]string{"datasets", "extra"})
 	err = root.Execute()
 	if err == nil || exitCode(err) != exitUsage {
-		t.Fatalf("extra argument: got %v, want usage", err)
+		t.Fatalf("unknown datasets subcommand: got %v, want usage", err)
+	}
+
+	root = newRootCommand()
+	root.SetArgs([]string{"datasets", "list", "extra"})
+	err = root.Execute()
+	if err == nil || exitCode(err) != exitUsage {
+		t.Fatalf("extra list argument: got %v, want usage", err)
+	}
+}
+
+// The parent command is not runnable, so it prints help and exits 0.
+func TestDatasetsParentPrintsHelp(t *testing.T) {
+	stdout, stderr, err := runCLI(t, "datasets")
+	if err != nil {
+		t.Fatalf("datasets: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "list") {
+		t.Fatalf("datasets help does not show list:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "kind") {
+		t.Fatalf("datasets listed implicitly instead of printing help:\n%s", stdout)
 	}
 }
 
@@ -507,12 +764,49 @@ func TestRootHasTUI(t *testing.T) {
 	for _, c := range root.Commands() {
 		names[c.Name()] = true
 	}
-	for _, want := range []string{"query", "datasets"} {
+	for _, want := range []string{"query", "datasets", "datasources", "config", "serve"} {
 		if !names[want] {
 			t.Errorf("%s not registered", want)
 		}
 	}
 	if root.RunE == nil {
 		t.Fatal("root lost its TUI RunE")
+	}
+}
+
+// The help tree groups resources under nouns, with the verbs beneath them.
+func TestCommandTree(t *testing.T) {
+	root := newRootCommand()
+	subcommands := func(cmd *cobra.Command) map[string]*cobra.Command {
+		out := make(map[string]*cobra.Command)
+		for _, c := range cmd.Commands() {
+			if c.IsAvailableCommand() {
+				out[c.Name()] = c
+			}
+		}
+		return out
+	}
+
+	rootCommands := subcommands(root)
+	for _, want := range []string{"datasources", "datasets", "query", "serve", "config"} {
+		if rootCommands[want] == nil {
+			t.Errorf("root is missing %s", want)
+		}
+	}
+	help, stderr, err := runCLI(t, "--help")
+	if err != nil {
+		t.Fatalf("help: %v\n%s", err, stderr)
+	}
+	for _, want := range []string{"datasources", "datasets", "query", "serve", "config", "completion"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("root help does not show %s:\n%s", want, help)
+		}
+	}
+	if got := subcommands(rootCommands["datasets"]); got["list"] == nil {
+		t.Error("datasets is missing list")
+	}
+	datasources := subcommands(rootCommands["datasources"])
+	if datasources["list"] == nil || datasources["describe"] == nil {
+		t.Errorf("datasources verbs = %v, want list and describe", datasources)
 	}
 }

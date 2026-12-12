@@ -1,5 +1,5 @@
-name                      kind
-------------------------  -----
+name                      kind   table
+------------------------  -----  -----
 alert_assignments         table
 alerts                    table
 analytics_events          table

@@ -8,10 +8,10 @@ import (
 // Exit statuses shared by every subcommand. Runtime failures are the default;
 // the others are marked where the cause is known.
 const (
-	exitRuntime        = 1
-	exitUsage          = 2
-	exitUnknownDataset = 3
-	exitConnect        = 4
+	exitRuntime       = 1
+	exitUsage         = 2
+	exitUnknownObject = 3
+	exitConnect       = 4
 )
 
 // exitError attaches a process status to an error. main maps it; cobra still
@@ -29,8 +29,8 @@ func usageErrorf(format string, args ...any) error {
 	return &exitError{code: exitUsage, err: fmt.Errorf(format, args...)}
 }
 
-func unknownDatasetError(err error) error {
-	return &exitError{code: exitUnknownDataset, err: err}
+func unknownObjectError(err error) error {
+	return &exitError{code: exitUnknownObject, err: err}
 }
 
 func connectError(err error) error {

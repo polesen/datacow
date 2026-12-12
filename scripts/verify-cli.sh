@@ -77,12 +77,54 @@ check_stdout "query table" query_table.txt "$BIN" "${Q[@]}" -o table
 check_stdout "query jsonl" query_jsonl.jsonl "$BIN" "${Q[@]}" -o jsonl
 check_stdout "query json" query_json.json "$BIN" "${Q[@]}" -o json
 check_stdout "query piped default" query_jsonl.jsonl "$BIN" "${Q[@]}"
-check_stdout "datasets" datasets.txt "$BIN" datasets --connection-string="$DSN"
+check_stdout "query --dataset" query_jsonl.jsonl "$BIN" query --dataset organizations --connection-string="$DSN" --sort name --limit 3 --columns name,plan
+check_stdout "query DATACOW_DATASET" query_jsonl.jsonl env DATACOW_DATASET=organizations "$BIN" query --connection-string="$DSN" --sort name --limit 3 --columns name,plan
+
+check_stdout "datasets list" datasets_list.txt "$BIN" datasets list --connection-string="$DSN" -o table
+check_stdout "datasets list json" datasets_list.json "$BIN" datasets list --connection-string="$DSN" -o json
+check_stdout "datasets list jsonl" datasets_list.jsonl "$BIN" datasets list --connection-string="$DSN" -o jsonl
+
+# A second SQLite file makes datasource selection observable.
+python3 - "$WORK/other.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE marker (v TEXT)")
+db.execute("INSERT INTO marker VALUES ('other')")
+db.commit()
+db.close()
+PY
+cat >"$WORK/datasources.yaml" <<YAML
+datasources:
+  - name: sample
+    connection_string: "sqlite://.tmp/datacow_sample.db"
+  - name: other
+    connection_string: "sqlite://.tmp/cli-verify/other.db"
+YAML
+DSCFG="$WORK/datasources.yaml"
+
+check_stdout "datasources list" datasources_list.txt "$BIN" datasources list --config="$DSCFG" -o table
+check_stdout "datasources list json" datasources_list.json "$BIN" datasources list --config="$DSCFG" -o json
+check_stdout "datasources list jsonl" datasources_list.jsonl "$BIN" datasources list --config="$DSCFG" -o jsonl
+check_stdout "datasources describe" datasources_describe.txt "$BIN" datasources describe sample --config="$DSCFG" -o table
+check_stdout "datasources describe json" datasources_describe.json "$BIN" datasources describe sample --config="$DSCFG" -o json
+check_stdout "datasources describe jsonl" datasources_describe.jsonl "$BIN" datasources describe sample --config="$DSCFG" -o jsonl
+check_stdout "datasources describe connect" datasources_describe_connect.txt "$BIN" datasources describe sample --config="$DSCFG" --connect -o table
+check_stdout "query DATACOW_DATASOURCE" query_marker.jsonl env DATACOW_DATASOURCE=other "$BIN" query marker --config="$DSCFG" -o jsonl
+check_stdout "datasource flag beats environment" query_marker.jsonl env DATACOW_DATASOURCE=sample "$BIN" query marker --datasource other --config="$DSCFG" -o jsonl
+check_stdout "connection string beats datasource environment" query_jsonl.jsonl env DATACOW_DATASOURCE=other "$BIN" "${Q[@]}" -o jsonl
 
 check_exit "unknown dataset exits 3" 3 "not found" \
   "$BIN" query no_such_table --connection-string="$DSN"
-check_exit "missing argument exits 2" 2 "expected 1 argument" \
+check_exit "unknown datasource exits 3" 3 "unknown datasource" \
+  "$BIN" datasources describe nope --config="$DSCFG"
+check_exit "missing dataset exits 2" 2 "DATACOW_DATASET" \
   "$BIN" query --connection-string="$DSN"
+check_exit "dataset argument and flag conflict exits 2" 2 "not both" \
+  "$BIN" query organizations --dataset users --connection-string="$DSN"
+check_exit "too many arguments exits 2" 2 "at most 1" \
+  "$BIN" query one two --connection-string="$DSN"
+check_exit "describe without a target exits 2" 2 "pass a name" \
+  "$BIN" datasources describe --config="$DSCFG"
 check_exit "no connection target exits 2" 2 "no connection" \
   "$BIN" query users --config="$WORK/empty.yaml"
 check_exit "bad connection exits 4" 4 "no such file" \
