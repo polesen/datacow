@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	_ Client       = (*LoggingClient)(nil)
-	_ Introspector = (*LoggingClient)(nil)
+	_ Client              = (*LoggingClient)(nil)
+	_ Introspector        = (*LoggingClient)(nil)
+	_ QueryColumnProvider = (*LoggingClient)(nil)
 )
 
 // LoggingClient wraps a db.Client and logs all calls to a QueryLog.
@@ -101,6 +102,20 @@ func (c *LoggingClient) Query(ctx context.Context, sql string, args ...any) ([]m
 	rows, err := c.inner.Query(ctx, sql, args...)
 	c.log.end(id, int64(len(rows)), err)
 	return rows, err
+}
+
+// QueryColumnNames forwards to the wrapped client and logs the call. It returns
+// ErrColumnNamesUnsupported when the wrapped client cannot report names, so
+// callers fall back instead of seeing a driver error.
+func (c *LoggingClient) QueryColumnNames(ctx context.Context, sql string, args ...any) ([]string, error) {
+	provider, ok := c.inner.(QueryColumnProvider)
+	if !ok {
+		return nil, ErrColumnNamesUnsupported
+	}
+	ctx, id := c.log.begin(ctx, "columns", sql, QueryKindSystem)
+	names, err := provider.QueryColumnNames(ctx, sql, args...)
+	c.log.end(id, int64(len(names)), err)
+	return names, err
 }
 
 func (c *LoggingClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {

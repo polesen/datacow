@@ -18,6 +18,12 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
+	if err := newRootCommand().Execute(); err != nil {
+		os.Exit(exitCode(err))
+	}
+}
+
+func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:          "datacow",
 		Short:        "Like k9s or lazygit, but for databases.",
@@ -25,6 +31,9 @@ func main() {
 		SilenceUsage: true,
 		RunE:         runTUI,
 	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return &exitError{code: exitUsage, err: err}
+	})
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
@@ -44,10 +53,9 @@ func main() {
 
 	root.AddCommand(serve)
 	root.AddCommand(newConfigCommand())
-
-	if err := root.Execute(); err != nil {
-		os.Exit(1)
-	}
+	root.AddCommand(newQueryCommand())
+	root.AddCommand(newDatasetsCommand())
+	return root
 }
 
 func runTUI(cmd *cobra.Command, args []string) error {
@@ -68,19 +76,8 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	if queryLogPath == "" {
 		queryLogPath = cfg.QueryLog
 	}
-	var queryLogSink db.QuerySink
-	if queryLogPath != "" {
-		if path, err := expandHome(queryLogPath); err != nil {
-			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
-		} else if sink, err := db.NewFileSink(path); err != nil {
-			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
-		} else {
-			queryLogSink = sink
-			// Best effort: the session is ending and there is no caller left
-			// to report a close error to.
-			defer func() { _ = sink.Close() }()
-		}
-	}
+	queryLogSink, closeQueryLog := openQueryLogSink(queryLogPath)
+	defer closeQueryLog()
 
 	var (
 		client           db.Client

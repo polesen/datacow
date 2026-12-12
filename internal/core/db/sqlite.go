@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	_ Client       = (*sqliteClient)(nil)
-	_ Introspector = (*sqliteClient)(nil)
+	_ Client              = (*sqliteClient)(nil)
+	_ Introspector        = (*sqliteClient)(nil)
+	_ QueryColumnProvider = (*sqliteClient)(nil)
 )
 
 // ErrSQLiteMemory rejects in-memory databases. The driver opens one database
@@ -455,6 +456,15 @@ func (c *sqliteClient) Query(ctx context.Context, query string, args ...any) ([]
 		result = append(result, row)
 	}
 	return result, rows.Err()
+}
+
+func (c *sqliteClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := queryContext(ctx, c.db, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return rows.Columns()
 }
 
 func (c *sqliteClient) Placeholder(_ int) string { return "?" }

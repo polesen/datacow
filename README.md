@@ -137,6 +137,46 @@ jq -r 'select(.kind == "system") | .queries[].sql' ~/.datacow/queries.jsonl
 Bound arguments are recorded, so the file can contain database values. The
 `0600` mode keeps it private to the account that ran datacow.
 
+### Headless / scripting
+
+`datacow query` and `datacow datasets` write to stdout, never start the TUI, and
+reuse the same config and read-only connections. Diagnostics go to stderr.
+
+```bash
+# Two columns and five rows, as a table on a terminal
+datacow query users --connection-string="sqlite:///path/app.db" --limit 5 --columns id,email
+
+# JSON lines when piped, so jq can read it
+datacow query orders --connection-string="$DATACOW_DSN" \
+  --filter 'status=shipped' --sort total_amount:desc --limit 100 | jq .
+
+# A saved dataset from the config, on a named datasource
+datacow query recent_orders --config datacow.yaml --datasource production
+
+# Every name the query command accepts, with its kind
+datacow datasets --config datacow.yaml
+```
+
+`--filter` takes `column=value`, `column>value`, `column<value`,
+`column>=value`, `column<=value`, or `'column like value'`, and repeats. Values
+are always bound parameters. `--sort` takes `column` or `column:desc` and
+repeats. `--columns` selects and orders the output. `-o` picks `table`, `json`,
+or `jsonl`.
+
+On a terminal the default output is a table capped at 100 rows. When stdout is
+piped the default is one JSON object per line with no cap. `--limit N` overrides
+the cap, and `--limit 0` means unlimited. A piped run never prompts for a
+password; it fails with the password sources it tried.
+
+Name lookup runs in this order: configured datasets, then tables and views
+discovered in the database, then saved perspectives. A configured SQL dataset
+resolves without a catalog scan, so it shadows a table of the same name. A
+perspective applies its saved columns, filters and sort before the flags; a flag
+filter replaces the saved filter on the same column and keeps the others.
+
+Exit codes: `0` success, `1` query or runtime failure, `2` usage error, `3`
+unknown dataset or table, `4` connection or authentication failure.
+
 ### Keybindings
 
 | Key | Action |

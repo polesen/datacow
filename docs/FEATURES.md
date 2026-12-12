@@ -75,6 +75,21 @@ statistics are not available.
 | Help | `?` | Full-screen `Keybindings` overlay; `?`/`Esc` closes | `views` tests |
 | Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `TestE2E_SmokeFlow` |
 
+## Headless CLI
+
+`datacow query` and `datacow datasets` run without the TUI. Output goes to
+stdout, diagnostics to stderr, and exit codes are stable for scripts.
+
+| Flow | Command | Expected output | Tests |
+|---|---|---|---|
+| List names | `datacow datasets` | Every addressable name with kind: table, view, dataset, or perspective | `cmd/cli_test.go`, `scripts/verify-cli.sh` |
+| Query rows | `datacow query <name>` | Rows on stdout, no TUI; a perspective's saved columns/filters/sort apply | `cmd/cli_test.go`, `internal/core/dataset/stream_test.go` |
+| Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
+| Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100 | `TestAC_CLI03_TTYPipePolicy` |
+| Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
+| Unknown name | `datacow query nope` | Exit 3 and a suggestion when a nearby name exists | `TestAC_CLI02_UnknownNameExit3` |
+| Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
+
 ## Smoke flow used by `scripts/verify-tui.sh`
 
 `TestE2E_SmokeFlow` runs the real binary on a pseudo-terminal and asserts on the
