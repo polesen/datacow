@@ -33,6 +33,9 @@ func ConnectWritable(dsn string) (Client, error) {
 func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
 	cred, err := resolveCredential(dsn, opts.Credential)
 	if err != nil {
+		if opts.Trace != nil {
+			opts.Trace("credential: error: " + err.Error())
+		}
 		if opts.Password == nil {
 			return nil, err
 		}
@@ -42,8 +45,20 @@ func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error)
 	}
 	if opts.Password != nil {
 		cred.password = opts.Password
+		cred.source = "prompt"
+	}
+	if opts.Trace != nil {
+		opts.Trace("credential: " + cred.source)
+		opts.Trace("tls: " + tlsModeLabel(opts.TLS))
 	}
 	return connect(dsn, connectParams{cred: cred, tls: opts.TLS, readOnly: readOnly})
+}
+
+func tlsModeLabel(t *TLSConfig) string {
+	if t == nil {
+		return "driver default"
+	}
+	return string(t.Mode)
 }
 
 func connect(dsn string, params connectParams) (Client, error) {

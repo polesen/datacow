@@ -77,6 +77,10 @@ type Config struct {
 
 	// NoAsk disables the in-app password prompt, matching --no-ask.
 	NoAsk bool
+
+	// Trace receives credential-resolution lines for --debug-log. The App adds
+	// the datasource name; lines never contain a secret.
+	Trace func(string)
 }
 
 // schemaCacheReadyMsg signals that the initial schema cache load completed.
@@ -271,11 +275,10 @@ func (a *App) cacheRefreshCmd() tea.Cmd {
 // An auth failure with no credential source becomes a request for the password
 // modal, unless prompts are disabled.
 func (a *App) connectCmd(name, connStr string) tea.Cmd {
-	cred := a.credentialFor(name)
-	tlsCfg := a.tlsFor(name)
 	return func() tea.Msg {
-		client, err := connectAndPing(connStr, cred, tlsCfg, nil)
+		client, err := connectAndPing(connStr, a.connectOptions(name), nil)
 		if err != nil {
+			cred := a.credentialFor(name)
 			if db.IsAuthError(err) && !db.PasswordAvailable(connStr, cred) && !a.cfg.NoAsk {
 				return passwordNeededMsg{name: name, connStr: connStr}
 			}
@@ -288,10 +291,8 @@ func (a *App) connectCmd(name, connStr string) tea.Cmd {
 // connectWithPasswordCmd retries a datasource connection with the value typed in
 // the modal.
 func (a *App) connectWithPasswordCmd(name, connStr, password string) tea.Cmd {
-	cred := a.credentialFor(name)
-	tlsCfg := a.tlsFor(name)
 	return func() tea.Msg {
-		client, err := connectAndPing(connStr, cred, tlsCfg, &password)
+		client, err := connectAndPing(connStr, a.connectOptions(name), &password)
 		if err != nil {
 			return views.DatasourceErrorMsg{Name: name, Err: err}
 		}
@@ -299,11 +300,27 @@ func (a *App) connectWithPasswordCmd(name, connStr, password string) tea.Cmd {
 	}
 }
 
+func (a *App) connectOptions(name string) db.ConnectOptions {
+	return db.ConnectOptions{
+		Credential: a.credentialFor(name),
+		TLS:        a.tlsFor(name),
+		Trace:      a.traceFor(name),
+	}
+}
+
+func (a *App) traceFor(name string) func(string) {
+	if a.cfg.Trace == nil {
+		return nil
+	}
+	return func(line string) { a.cfg.Trace(name + ": " + line) }
+}
+
 // connectAndPing opens a connection and proves it works before the picker reports
 // success. A server that rejects the credential returns an auth error here rather
 // than on the first query.
-func connectAndPing(connStr string, cred db.CredentialSource, tlsCfg *db.TLSConfig, password *string) (db.Client, error) {
-	client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred, Password: password, TLS: tlsCfg})
+func connectAndPing(connStr string, opts db.ConnectOptions, password *string) (db.Client, error) {
+	opts.Password = password
+	client, err := db.ConnectWith(connStr, opts)
 	if err != nil {
 		return nil, err
 	}

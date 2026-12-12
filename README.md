@@ -115,6 +115,12 @@ plaintext. `require` encrypts without verifying the certificate; `verify-full`
 checks the chain and the host name. The block wins over `sslmode` or `tls`
 parameters in the connection string.
 
+Every key, the password precedence rules, keychain setup commands, and
+troubleshooting live in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Run
+`datacow config check` to see which credential source resolves for each
+datasource, and `datacow config check --connect` to try the connection. Neither
+prints a password.
+
 ### Query log file
 
 `datacow --query-log ~/.datacow/queries.jsonl` (or `query_log:` in the config

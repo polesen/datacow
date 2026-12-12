@@ -1,0 +1,230 @@
+# Configuration
+
+datacow runs with no config file at all. This page is the reference for when you
+want one, and for working out why a connection is not doing what you expect.
+
+`datacow config check` prints the resolved settings for every datasource without
+connecting, and `datacow config check --connect` also tries the connection. Neither
+ever prints a password.
+
+## Where the file lives
+
+datacow looks for, in order:
+
+1. the path given with `--config`
+2. `./datacow.yaml`
+3. `~/.datacow/config.yaml`
+
+Without `--config`, the first file that contains a datasource or a dataset wins.
+datacow writes the file with mode `0600`.
+
+## Top level
+
+```yaml
+query_log: ~/.datacow/queries.jsonl   # optional, see the README
+
+datasources:                          # named connections
+  - name: production
+    connection_string: postgres://datacow@db.internal:5432/app
+
+datasets:                             # optional named views
+  - name: recent_orders
+    datasource: production
+    table: orders
+```
+
+## Datasource keys
+
+| Key | Required | Meaning |
+|---|---|---|
+| `name` | yes | Shown in the picker, the header, and `datasets[].datasource`. |
+| `connection_string` | yes | Driver and endpoint. See the accepted forms below. |
+| `password_env` | no | Name of one environment variable holding the password. |
+| `password_file` | no | Path to a file holding only the password. Mode must be `0600` or tighter. |
+| `password_keyring` | no | `service/account` of an OS keychain item. datacow only reads. |
+| `credential_helper` | no | Argv list; the first line of stdout is the password. |
+| `tls` | no | Transport policy. See [TLS](#tls). |
+
+At most one of the four password keys may be set. Two at once is a config error
+that names both.
+
+Accepted `connection_string` forms:
+
+```
+postgres://user@host:5432/db
+postgresql://user@host/db?sslmode=disable
+mysql://user@host:3306/db
+user@tcp(host:3306)/db
+sqlite:///path/app.db
+file:app.db?mode=ro
+/path/app.db
+```
+
+A password embedded in the string still works and wins over every other source.
+Prefer one of the named sources so the file can be shared.
+
+## How a password is chosen
+
+| Order | Source | Per datasource |
+|---|---|---|
+| 1 | a password in `connection_string` | yes |
+| 2 | `password_env` | yes, one variable per entry |
+| 3 | `password_file` | yes, one file per entry |
+| 4 | `password_keyring` | yes, one item per entry |
+| 5 | `credential_helper` | yes, one command per entry |
+| 6 | the terminal prompt | yes, asked once |
+| 7 | the sources your database client already uses | only Postgres can serve several datasources this way |
+
+A source that is configured is authoritative. If the variable is unset or empty,
+the file is missing or too permissive, the keychain item is absent, or the helper
+fails, the connection stops with an error naming that source. datacow does not
+fall through to another one, because a stale variable silently connecting as a
+different account is worse than a clear failure.
+
+When nothing supplies a password and a terminal is attached, datacow asks once
+with echo off. `--no-ask` disables that; a run without a terminal never prompts and
+instead reports the sources it tried.
+
+`datacow` also reads the credential sources your database client already uses, so
+an existing setup keeps working. `datacow config check` shows which source won. The
+README does not teach those formats, because the two vendors' files behave
+differently.
+
+### Environment variable
+
+```yaml
+password_env: PROD_DB_PASSWORD
+```
+
+An empty variable counts as unset.
+
+### Password file
+
+```yaml
+password_file: ~/.datacow/prod.pw
+```
+
+One line, no quotes. A mode looser than `0600` is refused with an error naming the
+path and the mode. A leading `~` is expanded.
+
+### Keychain
+
+```yaml
+password_keyring: datacow/prod
+```
+
+The format is `service/account`. datacow only reads, so create the item yourself.
+
+macOS, with Keychain Access or:
+
+```bash
+security add-generic-password -U -s datacow -a prod -w
+```
+
+Linux, with a Secret Service provider such as GNOME Keyring:
+
+```bash
+secret-tool store --label='datacow prod' service datacow username prod
+secret-tool lookup service datacow username prod   # verify
+```
+
+Windows uses the Credential Manager through the same library. The keychain is
+best-effort: a missing backend is reported as unavailable, and the other sources
+still work. Only macOS is covered by the test suite.
+
+### Credential helper
+
+```yaml
+credential_helper: ["op", "read", "op://Engineering/prod-db/password"]
+```
+
+datacow runs the command and takes the first line of stdout. A non-zero exit is an
+error and includes the helper's stderr. The config file is trusted input, the same
+way git treats a credential helper.
+
+## TLS
+
+```yaml
+tls:
+  mode: verify-full            # disable | require | verify-full
+  root_cert: ~/certs/prod-ca.pem
+  client_cert: ~/certs/client.pem
+  client_key: ~/certs/client-key.pem
+  server_name: db.internal
+```
+
+| Field | Effect |
+|---|---|
+| `mode: disable` | No TLS. |
+| `mode: require` | Encrypted, certificate not verified. |
+| `mode: verify-full` | Chain and host name verified. `root_cert` defaults to the system roots. |
+| `root_cert` | CA bundle. Only valid with `verify-full`. |
+| `client_cert`, `client_key` | Client certificate pair. Set both or neither. |
+| `server_name` | Override the host name used for verification. |
+
+The block wins over `sslmode` or `tls` parameters in the connection string. With no
+block, driver defaults apply: Postgres may negotiate unverified TLS or fall back to
+plaintext, and MySQL is plaintext. datacow does not warn about that; add a block
+when it matters. SQLite rejects the block.
+
+`verify-ca` is not offered for MySQL because the driver has no clean equivalent;
+`verify-full` or `require` covers the real cases.
+
+## Checking a configuration
+
+```bash
+datacow config check
+datacow config check --config ./datacow.yaml
+datacow config check --connect
+datacow config check --connection-string 'postgres://datacow@db.internal/app'
+```
+
+Example output:
+
+```
+production
+  driver:   postgres
+  address:  db.internal:5432
+  database: app
+  user:     datacow
+  password: password_env PROD_DB_PASSWORD
+  tls:      verify-full
+  connect:  ok
+```
+
+`--connect` pings the server and reports a failure inline. The command exits
+non-zero if a source is missing or a connection fails, so it works as a preflight
+step.
+
+## Debug log
+
+```bash
+datacow --debug-log ~/.datacow/debug.log --config ./datacow.yaml
+```
+
+Lines are appended with mode `0600` and name only the source, never a value:
+
+```
+2026-12-12T09:14:03Z production: credential: password_env PROD_DB_PASSWORD
+2026-12-12T09:14:03Z production: tls: verify-full
+```
+
+This is the way to find out which source won when a connection succeeds but with
+the wrong account. Nothing is written unless the flag is set.
+
+## Troubleshooting
+
+| Message | What it means |
+|---|---|
+| `password_env X is empty or not set` | The variable is unset or empty. Export it, or change the key. |
+| `password_file ... has mode 0644, want 0600 or tighter` | Run `chmod 600` on the file. |
+| `password_file ... is empty` | The file has no content, or only a newline. |
+| `no keychain item for service ...` | Create the item, or correct `service/account`. |
+| `keychain unavailable on ...` | No Secret Service session. Use `password_file`, `password_env`, or a helper. |
+| `no password for ... and no terminal to ask on` | A script or headless run. Configure a source, or use `--no-ask` and expect the failure. |
+| `server does not support SSL` | `tls.mode` is `require` or `verify-full` but the server has no TLS. |
+| `failed to verify certificate` | Wrong CA, wrong host, or `server_name`; check `root_cert`. |
+| `permission denied for table ...` | The credential worked. The database user lacks a grant. |
+
+Run `datacow config check --connect` first; it separates a resolution problem from
+an authentication or permission problem.
