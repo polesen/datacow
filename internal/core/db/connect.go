@@ -28,7 +28,7 @@ func connect(dsn string, readOnly bool) (Client, error) {
 	case strings.HasPrefix(dsn, "mysql://"):
 		native, err := mysqlURLToNative(dsn)
 		if err != nil {
-			return nil, fmt.Errorf("parse mysql DSN: %w", err)
+			return nil, fmt.Errorf("parse mysql DSN: %w", redactURLError(err))
 		}
 		return newMySQLClient(native, readOnly)
 	case strings.Contains(dsn, "@tcp("):
@@ -36,7 +36,7 @@ func connect(dsn string, readOnly bool) (Client, error) {
 	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
 		return newSQLiteClient(dsn, readOnly)
 	default:
-		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", dsn)
+		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", RedactDSN(dsn))
 	}
 }
 
