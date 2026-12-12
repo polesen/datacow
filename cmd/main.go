@@ -65,13 +65,9 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newConfigCommand())
 	root.AddCommand(newDatasourcesCommand())
 	root.AddCommand(newDatasetsCommand())
+	root.AddCommand(newSchemaCommand())
 	root.AddCommand(newQueryCommand())
 	root.AddCommand(newExportCommand())
-	root.AddCommand(newTablesCommand())
-	root.AddCommand(newDescribeCommand())
-	root.AddCommand(newIndexesCommand())
-	root.AddCommand(newFKsCommand())
-	root.AddCommand(newStatsCommand())
 	return root
 }
 

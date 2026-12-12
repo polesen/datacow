@@ -22,13 +22,13 @@ func decodeJSON[T any](t *testing.T, stdout string) T {
 	return value
 }
 
-// AC: tables lists the physical tables and views with their kind.
-func TestAC_CLI07_Tables(t *testing.T) {
+// AC: schema list shows the physical tables and views with their kind.
+func TestAC_CLI07_SchemaList(t *testing.T) {
 	dsn, configPath := writeCLIFixture(t)
 	base := []string{"--config", configPath, "--connection-string", dsn}
 	setTerminal(t, false)
 
-	stdout, stderr, err := runCLI(t, append([]string{"tables", "-o", "json"}, base...)...)
+	stdout, stderr, err := runCLI(t, append([]string{"schema", "list", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("tables: %v\n%s", err, stderr)
 	}
@@ -46,7 +46,7 @@ func TestAC_CLI07_Tables(t *testing.T) {
 		t.Error("tables listed a configured SQL dataset")
 	}
 
-	stdout, stderr, err = runCLI(t, append([]string{"tables", "-o", "table"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"schema", "list", "-o", "table"}, base...)...)
 	if err != nil {
 		t.Fatalf("tables table: %v\n%s", err, stderr)
 	}
@@ -55,7 +55,7 @@ func TestAC_CLI07_Tables(t *testing.T) {
 	}
 
 	// A pipe defaults to JSON lines, one object per table.
-	stdout, stderr, err = runCLI(t, append([]string{"tables"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"schema", "list"}, base...)...)
 	if err != nil {
 		t.Fatalf("tables piped: %v\n%s", err, stderr)
 	}
@@ -64,13 +64,13 @@ func TestAC_CLI07_Tables(t *testing.T) {
 	}
 }
 
-// AC: describe reports a table's columns, primary key, indexes and foreign keys.
-func TestAC_CLI08_DescribeTable(t *testing.T) {
+// AC: datasets describe reports a table's columns, primary key, indexes, and keys.
+func TestAC_CLI08_DatasetsDescribe(t *testing.T) {
 	dsn, configPath := writeCLIFixture(t)
 	base := []string{"--config", configPath, "--connection-string", dsn}
 	setTerminal(t, false)
 
-	stdout, stderr, err := runCLI(t, append([]string{"describe", "members", "-o", "json"}, base...)...)
+	stdout, stderr, err := runCLI(t, append([]string{"datasets", "describe", "members", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe: %v\n%s", err, stderr)
 	}
@@ -104,7 +104,7 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 		t.Errorf("foreign keys = %+v", detail.ForeignKeys)
 	}
 
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "members", "-o", "table"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "members", "-o", "table"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe table: %v\n%s", err, stderr)
 	}
@@ -115,7 +115,7 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 	}
 
 	// A view has columns and an empty primary key, with no indexes.
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "active_members", "-o", "json"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "active_members", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe view: %v\n%s", err, stderr)
 	}
@@ -138,7 +138,7 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 
 	// A table with no primary key reports [] too: null stays reserved for a SQL
 	// dataset, so a consumer can tell "none" from "not applicable".
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "audit_lines", "-o", "json"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "audit_lines", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe no-pk table: %v\n%s", err, stderr)
 	}
@@ -161,7 +161,7 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 
 	// A configured table alias reports the catalog kind of the object it names,
 	// so an alias to a view says view, not table.
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "member_view_alias", "-o", "json"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "member_view_alias", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe view alias: %v\n%s", err, stderr)
 	}
@@ -174,14 +174,14 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 	}
 }
 
-// AC: describe answers a configured SQL dataset from its query, and says the
-// catalog sections do not apply.
-func TestAC_CLI09_DescribeDataset(t *testing.T) {
+// AC: datasets describe answers a configured SQL dataset from its query, and
+// says the catalog sections do not apply.
+func TestAC_CLI09_DatasetsDescribeSQL(t *testing.T) {
 	dsn, configPath := writeCLIFixture(t)
 	base := []string{"--config", configPath, "--connection-string", dsn}
 	setTerminal(t, false)
 
-	stdout, stderr, err := runCLI(t, append([]string{"describe", "recent_users", "-o", "json"}, base...)...)
+	stdout, stderr, err := runCLI(t, append([]string{"datasets", "describe", "recent_users", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe: %v\n%s", err, stderr)
 	}
@@ -205,7 +205,7 @@ func TestAC_CLI09_DescribeDataset(t *testing.T) {
 		}
 	}
 
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "recent_users", "-o", "table"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "recent_users", "-o", "table"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe table: %v\n%s", err, stderr)
 	}
@@ -214,7 +214,7 @@ func TestAC_CLI09_DescribeDataset(t *testing.T) {
 	}
 
 	// A perspective describes its parent table and reports its own kind.
-	stdout, stderr, err = runCLI(t, append([]string{"describe", "active_users", "-o", "json"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"datasets", "describe", "active_users", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe perspective: %v\n%s", err, stderr)
 	}
@@ -227,6 +227,116 @@ func TestAC_CLI09_DescribeDataset(t *testing.T) {
 	}
 }
 
+// AC: schema describe reads the physical catalog only. It reports table or view,
+// rejects an addressable-but-not-physical name with exit 3 and a pointer to
+// datasets describe, and bypasses config shadowing.
+func TestAC_CLI09b_SchemaDescribePhysicalOnly(t *testing.T) {
+	dsn, configPath := writeCLIFixture(t)
+	base := []string{"--config", configPath, "--connection-string", dsn}
+	setTerminal(t, false)
+
+	describe := func(t *testing.T, name string, extra ...string) string {
+		t.Helper()
+		args := append([]string{"schema", "describe", name}, extra...)
+		stdout, stderr, err := runCLI(t, append(args, base...)...)
+		if err != nil {
+			t.Fatalf("schema describe %s: %v\n%s", name, err, stderr)
+		}
+		return stdout
+	}
+
+	detail := decodeJSON[describeJSON](t, describe(t, "members", "-o", "json"))
+	if detail.Name != "members" || detail.Kind != "table" || detail.Table != "" {
+		t.Errorf("header = %+v", detail)
+	}
+	if strings.Join(detail.PrimaryKey, ",") != "id" {
+		t.Errorf("primary key = %v", detail.PrimaryKey)
+	}
+	foundIndex := false
+	for _, idx := range detail.Indexes {
+		if idx.Name == "members_email_idx" {
+			foundIndex = true
+		}
+	}
+	if !foundIndex {
+		t.Errorf("members_email_idx missing from %+v", detail.Indexes)
+	}
+	wantFK := foreignKeyJSON{Column: "account_id", ReferencesTable: "accounts", ReferencesColumn: "id"}
+	if len(detail.ForeignKeys) != 1 || detail.ForeignKeys[0] != wantFK {
+		t.Errorf("foreign keys = %+v", detail.ForeignKeys)
+	}
+
+	table := describe(t, "members", "-o", "table")
+	for _, want := range []string{"name: members", "kind: table", "members_email_idx", "account_id"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("table output missing %q:\n%s", want, table)
+		}
+	}
+
+	view := decodeJSON[describeJSON](t, describe(t, "active_members", "-o", "json"))
+	if view.Kind != "view" || view.Indexes == nil || len(view.Indexes) != 0 {
+		t.Errorf("view = %+v, want kind view and no indexes", view)
+	}
+
+	// A configured SQL dataset, a table alias, and a perspective are addressable
+	// but not part of the physical catalog. The error names the universal verb.
+	for _, name := range []string{"recent_users", "member_view_alias", "active_users"} {
+		_, stderr, err := runCLI(t, append([]string{"schema", "describe", name}, base...)...)
+		if err == nil {
+			t.Fatalf("schema describe %s: expected an error", name)
+		}
+		if code := exitCode(err); code != exitUnknownObject {
+			t.Errorf("schema describe %s: exit code = %d, want %d", name, code, exitUnknownObject)
+		}
+		if !strings.Contains(stderr, "`datacow datasets describe "+name+"`") {
+			t.Errorf("schema describe %s: stderr does not point at datasets describe: %q", name, stderr)
+		}
+	}
+
+	// An unknown name keeps the exit 3 suggestion.
+	_, stderr, err := runCLI(t, append([]string{"schema", "describe", "member"}, base...)...)
+	if err == nil || exitCode(err) != exitUnknownObject {
+		t.Fatalf("unknown name: err = %v, want exit %d", err, exitUnknownObject)
+	}
+	if !strings.Contains(stderr, "did you mean") {
+		t.Errorf("unknown name stderr = %q, want a suggestion", stderr)
+	}
+
+	// The configured dataset shadows the physical table of the same name:
+	// datasets describe answers the dataset, schema describe answers the table.
+	dsReport := decodeJSON[describeJSON](t, mustCLI(t, append([]string{"datasets", "describe", "shadowed", "-o", "json"}, base...)...))
+	if dsReport.Kind != "dataset" || len(dsReport.Columns) != 1 || dsReport.Columns[0].Name != "marker" {
+		t.Errorf("datasets describe shadowed = %+v, want the configured dataset", dsReport)
+	}
+	if dsReport.PrimaryKey != nil || dsReport.Indexes != nil || dsReport.ForeignKeys != nil {
+		t.Errorf("datasets describe shadowed has catalog sections: %+v", dsReport)
+	}
+	tableReport := decodeJSON[describeJSON](t, describe(t, "shadowed", "-o", "json"))
+	if tableReport.Kind != "table" {
+		t.Errorf("schema describe shadowed kind = %q, want table", tableReport.Kind)
+	}
+	var names []string
+	for _, c := range tableReport.Columns {
+		names = append(names, c.Name)
+	}
+	if strings.Join(names, ",") != "id,label" {
+		t.Errorf("schema describe shadowed columns = %v, want the physical table", names)
+	}
+	if strings.Join(tableReport.PrimaryKey, ",") != "id" {
+		t.Errorf("schema describe shadowed primary key = %v, want [id]", tableReport.PrimaryKey)
+	}
+}
+
+// mustCLI runs the CLI and fails the test on error.
+func mustCLI(t *testing.T, args ...string) string {
+	t.Helper()
+	stdout, stderr, err := runCLI(t, args...)
+	if err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, stderr)
+	}
+	return stdout
+}
+
 // AC: indexes, fks, and stats print JSON; unknown names exit 3; SQLite has no
 // statistics and says so.
 func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
@@ -235,7 +345,7 @@ func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
 	setTerminal(t, false)
 
 	t.Run("indexes json", func(t *testing.T) {
-		stdout, stderr, err := runCLI(t, append([]string{"indexes", "members", "-o", "json"}, base...)...)
+		stdout, stderr, err := runCLI(t, append([]string{"schema", "indexes", "members", "-o", "json"}, base...)...)
 		if err != nil {
 			t.Fatalf("indexes: %v\n%s", err, stderr)
 		}
@@ -252,7 +362,7 @@ func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
 	})
 
 	t.Run("fks json", func(t *testing.T) {
-		stdout, stderr, err := runCLI(t, append([]string{"fks", "members", "-o", "jsonl"}, base...)...)
+		stdout, stderr, err := runCLI(t, append([]string{"schema", "fks", "members", "-o", "jsonl"}, base...)...)
 		if err != nil {
 			t.Fatalf("fks: %v\n%s", err, stderr)
 		}
@@ -267,7 +377,7 @@ func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
 	})
 
 	t.Run("stats unsupported", func(t *testing.T) {
-		_, stderr, err := runCLI(t, append([]string{"stats", "members"}, base...)...)
+		_, stderr, err := runCLI(t, append([]string{"schema", "stats", "members"}, base...)...)
 		if err == nil {
 			t.Fatal("expected an error")
 		}
@@ -280,13 +390,13 @@ func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
 	})
 
 	t.Run("unknown name exits 3", func(t *testing.T) {
-		for _, args := range [][]string{{"describe", "member"}, {"indexes", "member"}, {"fks", "member"}, {"stats", "member"}} {
+		for _, args := range [][]string{{"datasets", "describe", "member"}, {"schema", "describe", "member"}, {"schema", "indexes", "member"}, {"schema", "fks", "member"}, {"schema", "stats", "member"}} {
 			_, stderr, err := runCLI(t, append(args, base...)...)
 			if err == nil {
 				t.Fatalf("%v: expected an error", args)
 			}
-			if code := exitCode(err); code != exitUnknownDataset {
-				t.Errorf("%v: exit code = %d, want %d", args, code, exitUnknownDataset)
+			if code := exitCode(err); code != exitUnknownObject {
+				t.Errorf("%v: exit code = %d, want %d", args, code, exitUnknownObject)
 			}
 			if !strings.Contains(stderr, "did you mean") || !strings.Contains(stderr, "members") {
 				t.Errorf("%v: stderr = %q, want a suggestion", args, stderr)
@@ -295,7 +405,7 @@ func TestAC_CLI10_SchemaJSONAndErrors(t *testing.T) {
 	})
 
 	t.Run("file format is usage", func(t *testing.T) {
-		_, stderr, err := runCLI(t, append([]string{"tables", "-o", "csv"}, base...)...)
+		_, stderr, err := runCLI(t, append([]string{"schema", "list", "-o", "csv"}, base...)...)
 		if err == nil {
 			t.Fatal("expected a usage error")
 		}
@@ -336,7 +446,7 @@ func TestAC_CLI10b_StatsJSONPostgres(t *testing.T) {
 
 	setTerminal(t, false)
 	emptyConfig := filepath.Join(t.TempDir(), "none.yaml")
-	stdout, stderr, err := runCLI(t, "stats", "cmd_stats_fixture", "-o", "json", "--config", emptyConfig, "--connection-string", dsn)
+	stdout, stderr, err := runCLI(t, "schema", "stats", "cmd_stats_fixture", "-o", "json", "--config", emptyConfig, "--connection-string", dsn)
 	if err != nil {
 		t.Fatalf("stats: %v\n%s", err, stderr)
 	}
@@ -354,7 +464,7 @@ func TestAC_CLI10b_StatsJSONPostgres(t *testing.T) {
 		t.Errorf("mysql-only fields = %+v, want null", stats)
 	}
 
-	stdout, stderr, err = runCLI(t, "stats", "cmd_stats_fixture", "-o", "jsonl", "--config", emptyConfig, "--connection-string", dsn)
+	stdout, stderr, err = runCLI(t, "schema", "stats", "cmd_stats_fixture", "-o", "jsonl", "--config", emptyConfig, "--connection-string", dsn)
 	if err != nil {
 		t.Fatalf("stats jsonl: %v\n%s", err, stderr)
 	}
@@ -387,7 +497,7 @@ func TestCLISchemaDatasourceFlag(t *testing.T) {
 	}
 	setTerminal(t, false)
 
-	stdout, stderr, err := runCLI(t, "tables", "-o", "json", "--config", configPath, "--datasource", "secondary")
+	stdout, stderr, err := runCLI(t, "schema", "list", "-o", "json", "--config", configPath, "--datasource", "secondary")
 	if err != nil {
 		t.Fatalf("tables: %v\n%s", err, stderr)
 	}
@@ -399,7 +509,7 @@ func TestCLISchemaDatasourceFlag(t *testing.T) {
 		t.Errorf("--datasource did not scope the catalog: %v", names)
 	}
 
-	_, stderr, err = runCLI(t, "tables", "--config", configPath)
+	_, stderr, err = runCLI(t, "schema", "list", "--config", configPath)
 	if err == nil {
 		t.Fatal("expected a usage error without --datasource")
 	}
@@ -440,7 +550,7 @@ func TestCLISchemaIgnoresBrokenSibling(t *testing.T) {
 	base := []string{"--config", emptyConfig, "--connection-string", dsn}
 	setTerminal(t, false)
 
-	stdout, stderr, err := runCLI(t, append([]string{"describe", "users", "-o", "json"}, base...)...)
+	stdout, stderr, err := runCLI(t, append([]string{"datasets", "describe", "users", "-o", "json"}, base...)...)
 	if err != nil {
 		t.Fatalf("describe: %v\n%s", err, stderr)
 	}
@@ -452,7 +562,7 @@ func TestCLISchemaIgnoresBrokenSibling(t *testing.T) {
 		t.Errorf("columns = %+v, want two", detail.Columns)
 	}
 
-	stdout, stderr, err = runCLI(t, append([]string{"tables", "-o", "jsonl"}, base...)...)
+	stdout, stderr, err = runCLI(t, append([]string{"schema", "list", "-o", "jsonl"}, base...)...)
 	if err != nil {
 		t.Fatalf("tables: %v\n%s", err, stderr)
 	}

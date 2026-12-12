@@ -322,61 +322,99 @@ else
   pass "config SQL dataset skips the catalog"
 fi
 
-# --- schema commands ---------------------------------------------------------
+# --- datasets and schema inspection ------------------------------------------
 S=(--connection-string="$DSN")
 
-check_stdout "tables table" tables.txt "$BIN" tables "${S[@]}" -o table
-check_stdout "tables json" tables.json "$BIN" tables "${S[@]}" -o json
-check_stdout "tables piped default" tables.jsonl "$BIN" tables "${S[@]}"
-check_stdout "describe table" describe_users.txt "$BIN" describe users "${S[@]}" -o table
-check_stdout "describe json" describe_users.json "$BIN" describe users "${S[@]}" -o json
-check_stdout "describe jsonl" describe_users.jsonl "$BIN" describe users "${S[@]}" -o jsonl
-check_stdout "indexes table" indexes_users.txt "$BIN" indexes users "${S[@]}" -o table
-check_stdout "indexes json" indexes_users.json "$BIN" indexes users "${S[@]}" -o json
-check_stdout "fks table" fks_users.txt "$BIN" fks users "${S[@]}" -o table
-check_stdout "fks json" fks_users.json "$BIN" fks users "${S[@]}" -o json
-check_stdout "describe sql dataset" describe_recent_orgs.txt \
-  "$BIN" describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o table
-check_stdout "describe_sql_dataset_json" describe_recent_orgs.json \
-  "$BIN" describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o json
+# datasets describe is the universal verb: it resolves like query, so a
+# configured dataset shadows a table of the same name.
+check_stdout "datasets_describe_table" datasets_describe_users.txt \
+  "$BIN" datasets describe users "${S[@]}" -o table
+check_stdout "datasets_describe_json" datasets_describe_users.json \
+  "$BIN" datasets describe users "${S[@]}" -o json
+check_stdout "datasets_describe_jsonl" datasets_describe_users.jsonl \
+  "$BIN" datasets describe users "${S[@]}" -o jsonl
+check_stdout "datasets_describe_sql" datasets_describe_recent_orgs.txt \
+  "$BIN" datasets describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o table
+check_stdout "datasets_describe_sql_json" datasets_describe_recent_orgs.json \
+  "$BIN" datasets describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o json
+
+# schema is the physical catalog.
+check_stdout "schema_list_table" schema_list.txt "$BIN" schema list "${S[@]}" -o table
+check_stdout "schema_list_json" schema_list.json "$BIN" schema list "${S[@]}" -o json
+check_stdout "schema_list_jsonl" schema_list.jsonl "$BIN" schema list "${S[@]}"
+check_stdout "schema_describe_table" schema_describe_users.txt \
+  "$BIN" schema describe users "${S[@]}" -o table
+check_stdout "schema_describe_json" schema_describe_users.json \
+  "$BIN" schema describe users "${S[@]}" -o json
+check_stdout "schema_indexes_table" schema_indexes_users.txt \
+  "$BIN" schema indexes users "${S[@]}" -o table
+check_stdout "schema_indexes_json" schema_indexes_users.json \
+  "$BIN" schema indexes users "${S[@]}" -o json
+check_stdout "schema_fks_table" schema_fks_users.txt \
+  "$BIN" schema fks users "${S[@]}" -o table
+check_stdout "schema_fks_json" schema_fks_users.json \
+  "$BIN" schema fks users "${S[@]}" -o json
 
 # A catalog-backed table with no primary key reports [] so a consumer can tell
 # "none" from the null a SQL dataset reports. This fixture is created here, not
 # taken from the seeded sample.
-python3 - "$WORK/nopk.db" <<'PY'
+python3 - "$WORK/nopk.db" <<'PYNK'
 import sqlite3, sys
 
 db = sqlite3.connect(sys.argv[1])
 db.executescript("CREATE TABLE no_pk (a INTEGER, b TEXT); INSERT INTO no_pk VALUES (1, 'x');")
 db.close()
-PY
-check_stdout "describe_no_pk_table" describe_no_pk.txt \
-  "$BIN" describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o table
-check_stdout "describe_no_pk_json" describe_no_pk.json \
-  "$BIN" describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o json
-if grep -qF '"primary_key": []' "$WORK/describe_no_pk_json.out"; then
+PYNK
+check_stdout "datasets_describe_no_pk_table" datasets_describe_no_pk.txt \
+  "$BIN" datasets describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o table
+check_stdout "datasets_describe_no_pk_json" datasets_describe_no_pk.json \
+  "$BIN" datasets describe no_pk --connection-string="sqlite://$WORK/nopk.db" -o json
+if grep -qF '"primary_key": []' "$WORK/datasets_describe_no_pk_json.out"; then
   pass "no-pk table reports an empty primary_key array"
 else
   fail "no-pk table primary_key is not []"
-  sed 's/^/     /' "$WORK/describe_no_pk_json.out"
+  sed 's/^/     /' "$WORK/datasets_describe_no_pk_json.out"
 fi
-if grep -qF '"primary_key": null' "$WORK/describe_sql_dataset_json.out"; then
+if grep -qF '"primary_key": null' "$WORK/datasets_describe_sql_json.out"; then
   pass "sql dataset reports a null primary_key"
 else
   fail "sql dataset primary_key is not null"
-  sed 's/^/     /' "$WORK/describe_sql_dataset_json.out"
+  sed 's/^/     /' "$WORK/datasets_describe_sql_json.out"
 fi
 
-check_exit "describe unknown exits 3" 3 "did you mean" \
-  "$BIN" describe usr "${S[@]}"
-check_exit "indexes unknown exits 3" 3 "not found" \
-  "$BIN" indexes no_such_table "${S[@]}"
-check_exit "stats unsupported on sqlite" 1 "statistics not available" \
-  "$BIN" stats users "${S[@]}"
+# Config shadowing is why both verbs exist: datasets describe answers the
+# configured dataset, schema describe answers the physical table of that name.
+cat >"$WORK/shadow.yaml" <<'YAML'
+datasets:
+  - name: alerts
+    sql: "SELECT 1 AS marker"
+YAML
+check_stdout "datasets_describe_shadowed" datasets_describe_shadowed.txt \
+  "$BIN" datasets describe alerts --config="$WORK/shadow.yaml" "${S[@]}" -o table
+check_stdout "schema_describe_shadowed" schema_describe_shadowed.txt \
+  "$BIN" schema describe alerts --config="$WORK/shadow.yaml" "${S[@]}" -o table
+if grep -qF 'kind: dataset' "$WORK/datasets_describe_shadowed.out" \
+  && grep -qF 'kind: table' "$WORK/schema_describe_shadowed.out"; then
+  pass "shadowed name resolves differently per verb"
+else
+  fail "shadowed name did not resolve per verb"
+  sed 's/^/     /' "$WORK/datasets_describe_shadowed.out" "$WORK/schema_describe_shadowed.out"
+fi
+
+check_exit "datasets describe unknown exits 3" 3 "did you mean" \
+  "$BIN" datasets describe usr "${S[@]}"
+check_exit "schema describe unknown exits 3" 3 "did you mean" \
+  "$BIN" schema describe usr "${S[@]}"
+check_exit "schema describe dataset exits 3" 3 '`datacow datasets describe recent_orgs`' \
+  "$BIN" schema describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}"
+check_exit "schema indexes unknown exits 3" 3 "not found" \
+  "$BIN" schema indexes no_such_table "${S[@]}"
+check_exit "schema stats unknown exits 3" 3 "not found" \
+  "$BIN" schema stats no_such_table "${S[@]}"
+check_exit "schema stats unsupported on sqlite" 1 "statistics not available" \
+  "$BIN" schema stats users "${S[@]}"
 check_exit "schema file format exits 2" 2 "unknown output format" \
-  "$BIN" tables "${S[@]}" -o csv
-check_exit "stats unknown exits 3" 3 "not found" \
-  "$BIN" stats no_such_table "${S[@]}"
+  "$BIN" schema list "${S[@]}" -o csv
 
 if [ "$failures" -ne 0 ]; then
   echo "verify-cli: $failures check(s) failed; output in $WORK" >&2

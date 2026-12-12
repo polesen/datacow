@@ -27,24 +27,13 @@ func schemaFlags(cmd *cobra.Command) {
 // schemaOutputPolicy resolves -o for the schema commands. They describe the
 // catalog rather than stream data, so there is no row cap and only the render
 // formats apply. A terminal gets a table; a pipe gets JSON lines, matching
-// query.
+// query. The name is case-insensitive, so -o JSON works.
 func schemaOutputPolicy(format string, isTerminal bool) (render.Format, error) {
-	if format == "" {
-		if isTerminal {
-			return render.FormatTable, nil
-		}
-		return render.FormatJSONL, nil
-	}
-	parsed, err := render.ParseFormat(strings.ToLower(format))
-	if err != nil {
-		return "", usageErrorf("%s", err)
-	}
-	return parsed, nil
+	return resolveFormat(strings.ToLower(format), isTerminal)
 }
 
-// exactArgs requires exactly n positional arguments and reports the status main
-// expects. The restructured root has no shared helper, so schema commands keep
-// their own.
+// exactArgs requires exactly n positional arguments with the usage status main
+// expects.
 func exactArgs(n int) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) != n {
@@ -54,21 +43,75 @@ func exactArgs(n int) cobra.PositionalArgs {
 	}
 }
 
-func newTablesCommand() *cobra.Command {
+func newSchemaCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "tables",
-		Short: "List the physical tables and views in the database",
-		Long: "List the physical tables and views the driver reports, with the kind of\n" +
-			"each one. This is the catalog; `datacow datasets` also lists configured\n" +
-			"datasets and perspectives.",
-		Args: noArgs,
-		RunE: runTables,
+		Use:   "schema",
+		Short: "Inspect the physical catalog",
+		Long: "Inspect the physical tables and views a datasource reports. These commands\n" +
+			"read the catalog only: a configured dataset or perspective is not addressable\n" +
+			"here, and `datacow datasets describe` is the universal form that resolves any\n" +
+			"name.",
+		Args: rootArgs,
+		RunE: parentHelp,
 	}
-	schemaFlags(cmd)
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List the physical tables and views",
+		Long: "List the physical tables and views the driver reports, with the kind of each\n" +
+			"one. `datacow datasets list` also lists configured datasets and perspectives.",
+		Args: noArgs,
+		RunE: runSchemaList,
+	}
+
+	describe := &cobra.Command{
+		Use:   "describe <table>",
+		Short: "Describe one physical table or view",
+		Long: "Report the columns, primary key, indexes, and outbound foreign keys of a\n" +
+			"physical table or view. The name must be in the catalog: a configured dataset\n" +
+			"or perspective is an error, and `datacow datasets describe` resolves those.\n" +
+			"This bypasses config shadowing, so a table with the same name as a configured\n" +
+			"dataset still describes the table.",
+		Args: exactArgs(1),
+		RunE: runSchemaDescribe,
+	}
+
+	indexes := &cobra.Command{
+		Use:   "indexes <table>",
+		Short: "Show the indexes on a table",
+		Args:  exactArgs(1),
+		RunE:  runSchemaIndexes,
+	}
+
+	fks := &cobra.Command{
+		Use:   "fks <table>",
+		Short: "Show the foreign keys a table holds",
+		Long: "List the outbound foreign keys on a table: the column, the table it\n" +
+			"references, and the referenced column. Reverse relationships are not\n" +
+			"listed.",
+		Args: exactArgs(1),
+		RunE: runSchemaFKs,
+	}
+
+	stats := &cobra.Command{
+		Use:   "stats <table>",
+		Short: "Show catalog statistics for a table",
+		Long: "Report estimates and sizes from the database catalog: row estimate, byte\n" +
+			"sizes, description, last analyze and vacuum, creation time, engine, and the\n" +
+			"next auto-increment value. A field the driver cannot report is null. A view\n" +
+			"has no statistics, and SQLite does not implement them; both exit 1.",
+		Args: exactArgs(1),
+		RunE: runSchemaStats,
+	}
+
+	for _, sub := range []*cobra.Command{list, describe, indexes, fks, stats} {
+		schemaFlags(sub)
+	}
+	cmd.AddCommand(list, describe, indexes, fks, stats)
 	return cmd
 }
 
-func runTables(cmd *cobra.Command, _ []string) error {
+func runSchemaList(cmd *cobra.Command, _ []string) error {
 	format, err := schemaOutput(cmd)
 	if err != nil {
 		return err
@@ -93,26 +136,7 @@ func runTables(cmd *cobra.Command, _ []string) error {
 	return writeList(cmd.OutOrStdout(), format, values, []string{"name", "kind"}, rows)
 }
 
-func newDescribeCommand() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "describe <name>",
-		Short: "Show columns, keys, and indexes for a dataset or table",
-		Long: "Resolve a dataset name and report its columns, primary key, indexes, and\n" +
-			"outbound foreign keys. A physical table or a perspective's parent table\n" +
-			"answers from the catalog. A configured SQL dataset answers with the\n" +
-			"columns its query returns; indexes and foreign keys do not apply to it.",
-		Args: exactArgs(1),
-		RunE: runDescribe,
-	}
-	schemaFlags(cmd)
-	return cmd
-}
-
-func runDescribe(cmd *cobra.Command, args []string) error {
-	name := strings.TrimSpace(args[0])
-	if name == "" {
-		return usageErrorf("describe: empty dataset name")
-	}
+func runSchemaDescribe(cmd *cobra.Command, args []string) error {
 	format, err := schemaOutput(cmd)
 	if err != nil {
 		return err
@@ -123,27 +147,59 @@ func runDescribe(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
-	ctx := cmd.Context()
-	ds, err := dataset.Lookup(ctx, conn.client, conn.cfg.Datasets, conn.datasource, name)
+	entry, err := resolveTable(cmd.Context(), conn, strings.TrimSpace(args[0]))
 	if err != nil {
-		if errors.Is(err, dataset.ErrNotFound) || errors.Is(err, dataset.ErrAmbiguous) {
+		// A configured dataset or perspective is addressable but not part of the
+		// physical catalog, so point at the universal verb with the same exit 3
+		// an unknown name gets.
+		var notPhysical *notPhysicalError
+		if errors.As(err, &notPhysical) {
 			return unknownObjectError(err)
 		}
 		return err
 	}
 
-	detail, err := describeDataset(ctx, conn.client, ds)
+	detail, err := describeCatalog(cmd.Context(), conn.client, entry.Name, string(entry.Kind), entry.Name)
 	if err != nil {
 		return err
 	}
 	return writeObject(cmd.OutOrStdout(), format, detail, renderDescribe)
 }
 
-// describeDataset builds the report for a resolved name. A SQL dataset gets its
-// columns from the executor and no catalog sections; everything else reads one
-// table's catalog metadata plus its primary key, which normalizes to an empty
-// array so null always means "not applicable to a SQL dataset". The kind comes
-// from the catalog, so a configured `table:` alias to a view reports view.
+// describeCatalog builds the report for the catalog-backed name `name`, which
+// resolves to the physical table `table`. The dataset kind supplies perspective,
+// and the catalog kind supplies table or view. The primary key normalizes to an
+// empty array so null always means "not applicable to a SQL dataset".
+func describeCatalog(ctx context.Context, client db.Client, name, kind, table string) (describeJSON, error) {
+	detail, err := schema.LoadTable(ctx, client, table)
+	if err != nil {
+		return describeJSON{}, err
+	}
+	primaryKey := detail.PrimaryKey
+	if primaryKey == nil {
+		primaryKey = []string{}
+	}
+	catalogKind := string(detail.Kind)
+	if kind == string(dataset.KindPerspective) {
+		catalogKind = kind
+	}
+	report := describeJSON{
+		Name:        name,
+		Kind:        catalogKind,
+		Columns:     columnsJSON(detail.Columns, true),
+		PrimaryKey:  primaryKey,
+		Indexes:     indexesJSON(detail.Indexes),
+		ForeignKeys: foreignKeysJSON(detail.ForeignKeys),
+	}
+	if table != name {
+		report.Table = table
+	}
+	return report, nil
+}
+
+// describeDataset builds the report for a name resolved through dataset.Lookup.
+// A SQL dataset answers with the columns its query returns and no catalog
+// sections; everything else reads the physical table it names.
 func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) (describeJSON, error) {
 	if ds.Kind == dataset.KindDataset {
 		cols, err := dataset.NewExecutor(client).Columns(ctx, ds)
@@ -157,45 +213,10 @@ func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) 
 			// PrimaryKey, Indexes, ForeignKeys stay nil: not applicable.
 		}, nil
 	}
-
-	table, err := schema.LoadTable(ctx, client, ds.Table)
-	if err != nil {
-		return describeJSON{}, err
-	}
-	primaryKey := table.PrimaryKey
-	if primaryKey == nil {
-		primaryKey = []string{}
-	}
-	kind := string(table.Kind)
-	if ds.Kind == dataset.KindPerspective {
-		kind = string(ds.Kind)
-	}
-	detail := describeJSON{
-		Name:        ds.Name,
-		Kind:        kind,
-		Columns:     columnsJSON(table.Columns, true),
-		PrimaryKey:  primaryKey,
-		Indexes:     indexesJSON(table.Indexes),
-		ForeignKeys: foreignKeysJSON(table.ForeignKeys),
-	}
-	if ds.Table != ds.Name {
-		detail.Table = ds.Table
-	}
-	return detail, nil
+	return describeCatalog(ctx, client, ds.Name, string(ds.Kind), ds.Table)
 }
 
-func newIndexesCommand() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "indexes <table>",
-		Short: "Show the indexes on a table",
-		Args:  exactArgs(1),
-		RunE:  runIndexes,
-	}
-	schemaFlags(cmd)
-	return cmd
-}
-
-func runIndexes(cmd *cobra.Command, args []string) error {
+func runSchemaIndexes(cmd *cobra.Command, args []string) error {
 	format, err := schemaOutput(cmd)
 	if err != nil {
 		return err
@@ -223,21 +244,7 @@ func runIndexes(cmd *cobra.Command, args []string) error {
 	return writeList(cmd.OutOrStdout(), format, values, []string{"name", "unique", "columns"}, rows)
 }
 
-func newFKsCommand() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "fks <table>",
-		Short: "Show the foreign keys a table holds",
-		Long: "List the outbound foreign keys on a table: the column, the table it\n" +
-			"references, and the referenced column. Reverse relationships are not\n" +
-			"listed.",
-		Args: exactArgs(1),
-		RunE: runFKs,
-	}
-	schemaFlags(cmd)
-	return cmd
-}
-
-func runFKs(cmd *cobra.Command, args []string) error {
+func runSchemaFKs(cmd *cobra.Command, args []string) error {
 	format, err := schemaOutput(cmd)
 	if err != nil {
 		return err
@@ -265,22 +272,7 @@ func runFKs(cmd *cobra.Command, args []string) error {
 	return writeList(cmd.OutOrStdout(), format, values, []string{"column", "references_table", "references_column"}, rows)
 }
 
-func newStatsCommand() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "stats <table>",
-		Short: "Show catalog statistics for a table",
-		Long: "Report estimates and sizes from the database catalog: row estimate, byte\n" +
-			"sizes, description, last analyze and vacuum, creation time, engine, and the\n" +
-			"next auto-increment value. A field the driver cannot report is null.\n" +
-			"SQLite does not implement statistics and fails with exit 1.",
-		Args: exactArgs(1),
-		RunE: runStats,
-	}
-	schemaFlags(cmd)
-	return cmd
-}
-
-func runStats(cmd *cobra.Command, args []string) error {
+func runSchemaStats(cmd *cobra.Command, args []string) error {
 	format, err := schemaOutput(cmd)
 	if err != nil {
 		return err
@@ -310,10 +302,19 @@ func runStats(cmd *cobra.Command, args []string) error {
 	return writeObject(cmd.OutOrStdout(), format, statsJSONFrom(entry.Name, stats), renderStats)
 }
 
+// notPhysicalError reports a name that is addressable but not in the physical
+// catalog, so a schema command cannot use it.
+type notPhysicalError struct{ name string }
+
+func (e *notPhysicalError) Error() string {
+	return fmt.Sprintf("%q is not a physical table; use `datacow datasets describe %s` to inspect a dataset or perspective", e.name, e.name)
+}
+
 // resolveTable maps a positional argument to a catalog entry. ListTables is the
 // whitelist: a name the driver does not report never reaches a catalog call. An
 // unknown name goes through dataset.Lookup so it carries the same exit 3 and
-// suggestion as query.
+// suggestion as query. A name that exists only as a configured dataset or
+// perspective returns a notPhysicalError for the caller to classify.
 func resolveTable(ctx context.Context, conn *cliConnection, name string) (db.TableEntry, error) {
 	if name == "" {
 		return db.TableEntry{}, usageErrorf("empty table name")
@@ -329,7 +330,7 @@ func resolveTable(ctx context.Context, conn *cliConnection, name string) (db.Tab
 	}
 	_, lookupErr := dataset.Lookup(ctx, conn.client, conn.cfg.Datasets, conn.datasource, name)
 	if lookupErr == nil {
-		return db.TableEntry{}, fmt.Errorf("%q is not a physical table; use describe to inspect a dataset or perspective", name)
+		return db.TableEntry{}, &notPhysicalError{name: name}
 	}
 	if errors.Is(lookupErr, dataset.ErrNotFound) || errors.Is(lookupErr, dataset.ErrAmbiguous) {
 		return db.TableEntry{}, unknownObjectError(lookupErr)
@@ -389,7 +390,7 @@ func writeObject[T any](w io.Writer, format render.Format, value T, view func(io
 	}
 }
 
-// tableJSON is one row of `datacow tables`.
+// tableJSON is one row of `datacow schema list`.
 type tableJSON struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`

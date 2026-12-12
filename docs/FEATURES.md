@@ -77,14 +77,20 @@ statistics are not available.
 
 ## Headless CLI
 
-`datasources`, `datasets`, `query`, and `export` run without the TUI. Output
-goes to stdout, diagnostics to stderr, and exit codes are stable for scripts.
-Commands are grouped by resource:
+`datasources`, `datasets`, `schema`, `query`, and `export` run without the TUI.
+Output goes to stdout, diagnostics to stderr, and exit codes are stable for
+scripts. Commands are grouped by resource:
 
 ```
 datacow datasources list
 datacow datasources describe <name> [--connect]
 datacow datasets list
+datacow datasets describe <name>
+datacow schema list
+datacow schema describe <table>
+datacow schema indexes <table>
+datacow schema fks <table>
+datacow schema stats <table>
 datacow query [<dataset>]
 datacow export [<dataset>] --to <path>
 ```
@@ -94,17 +100,15 @@ datacow export [<dataset>] --to <path>
 | List datasources | `datacow datasources list` | Name, driver, address, database, and a redacted error for a bad entry; no connection and no password | `TestAC_CLI11_Datasources`, `scripts/verify-cli.sh` |
 | Describe datasource | `datacow datasources describe <name>` | Driver, address, database, user, password source, TLS mode; `--connect` adds `connect: ok` or the failure | `TestAC_CLI11_Datasources` |
 | List names | `datacow datasets list` | Every addressable name with kind, plus the parent table when it differs; bare `datasets` prints help | `TestAC_CLI01_QueryOutput`, `TestDatasetsParentPrintsHelp` |
-| Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
-| List names | `datacow datasets` | Every addressable name with kind: table, view, dataset, or perspective | `cmd/cli_test.go`, `scripts/verify-cli.sh` |
-| Physical catalog | `datacow tables` | Every table and view with kind; no configured datasets or perspectives | `TestAC_CLI07_Tables`, `scripts/verify-cli.sh` |
-| Describe | `datacow describe <name>` | Catalog kind, columns with type and nullability, primary key, indexes, outbound foreign keys | `TestAC_CLI08_DescribeTable`, `scripts/verify-cli.sh` |
-| Describe a SQL dataset | `datacow describe <dataset>` | The query's columns in order; primary key, index, and FK sections are null and the table view says they do not apply | `TestAC_CLI09_DescribeDataset`, `scripts/verify-cli.sh` |
-| Indexes | `datacow indexes <table>` | Name, unique, columns per index | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
-| Foreign keys | `datacow fks <table>` | Column, referenced table, referenced column; outbound only | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
-| Statistics | `datacow stats <table>` | Row estimate, sizes, description, last analyze/vacuum, created, engine, next auto-increment; null when unknown; SQLite exits 1 | `TestAC_CLI10b_StatsJSONPostgres`, `scripts/verify-cli.sh` |
-| Schema formats | `-o table`, `-o json`, `-o jsonl` | Table on a terminal, JSON lines when piped; JSON shapes stable | `TestAC_CLI07_Tables`, `TestAC_CLI09_DescribeDataset` |
-| Unknown table | `datacow describe nope` | Exit 3 and a suggestion when a nearby name exists | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
-| Query rows | `datacow query <name>` | Rows on stdout, no TUI; a perspective's saved columns/filters/sort apply | `cmd/cli_test.go`, `internal/core/dataset/stream_test.go` |
+| Describe any name | `datacow datasets describe <name>` | Resolves like query. Catalog kind, columns with type and nullability, primary key, indexes, outbound foreign keys; a perspective reports `perspective` and its parent; a SQL dataset reports its columns and null catalog sections | `TestAC_CLI08_DatasetsDescribe`, `TestAC_CLI09_DatasetsDescribeSQL`, `scripts/verify-cli.sh` |
+| Physical catalog | `datacow schema list` | Every table and view with kind; no configured datasets or perspectives | `TestAC_CLI07_SchemaList`, `scripts/verify-cli.sh` |
+| Describe a physical table | `datacow schema describe <table>` | Same payload as `datasets describe`; a configured dataset or perspective exits 3 with a pointer to `datasets describe`; config shadowing is bypassed | `TestAC_CLI09b_SchemaDescribePhysicalOnly`, `scripts/verify-cli.sh` |
+| Indexes | `datacow schema indexes <table>` | Name, unique, columns per index | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Foreign keys | `datacow schema fks <table>` | Column, referenced table, referenced column; outbound only | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Statistics | `datacow schema stats <table>` | Row estimate, sizes, description, last analyze/vacuum, created, engine, next auto-increment; null when unknown; a view or SQLite exits 1 | `TestAC_CLI10b_StatsJSONPostgres`, `scripts/verify-cli.sh` |
+| Schema formats | `-o table`, `-o json`, `-o jsonl` | Table on a terminal, JSON lines when piped; JSON shapes stable; `-o JSON` accepted; `-o csv` exits 2 | `TestAC_CLI07_SchemaList`, `TestAC_CLI09_DatasetsDescribe` |
+| Unknown object | any describe or schema verb | Exit 3 and a suggestion when a nearby name exists | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; a perspective's saved columns/filters/sort apply | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
 | File formats | `-o csv`, `-o tsv`, `-o xlsx` | Delimited text or a workbook on stdout; a terminal never truncates a file format | `TestQueryCSVAndTSVToStdout`, `TestQueryCSVOnTerminalHasNoCap` |
 | Export command | `datacow export <dataset> --to PATH` | Rows go to the file, nothing to stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; `--to` is required | `TestAC_CLI13_ExportCommand`, `scripts/verify-cli.sh` |
@@ -116,7 +120,6 @@ datacow export [<dataset>] --to <path>
 | Interrupted export | Ctrl-C during `--export` | Partial file removed, exit non-zero | `TestAC_CLI05_InterruptedExportRemovesPartialFile`, `scripts/verify-cli.sh` |
 | Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100, and a file export is never capped | `TestAC_CLI03_TTYPipePolicy`, `TestQueryCSVOnTerminalHasNoCap` |
 | Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
-| Unknown object | unknown dataset or datasource | Exit 3, with a suggestion when a nearby name exists | `TestAC_CLI02_UnknownNameExit3`, `TestAC_CLI11_Datasources` |
 | Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`

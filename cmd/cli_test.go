@@ -67,6 +67,9 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
 		`CREATE TABLE audit_lines (body TEXT)`,
 		`CREATE VIEW active_members AS SELECT id, email FROM members`,
 
+		// A physical table shadowed by a configured SQL dataset of the same name.
+		`CREATE TABLE shadowed (id INTEGER PRIMARY KEY, label TEXT)`,
+
 		// Values that exercise CSV/TSV quoting and formula-like prefixes.
 		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)`,
 		`INSERT INTO notes VALUES (1, 'plain')`,
@@ -96,6 +99,8 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
     sql: "SELECT * FROM no_such_table"
   - name: member_view_alias
     table: active_members
+  - name: shadowed
+    sql: "SELECT 1 AS marker"
   - name: users
     table: users
     perspectives:
@@ -869,7 +874,7 @@ func TestRootHasTUI(t *testing.T) {
 	for _, c := range root.Commands() {
 		names[c.Name()] = true
 	}
-	for _, want := range []string{"query", "export", "datasets", "datasources", "config", "serve"} {
+	for _, want := range []string{"query", "export", "datasets", "schema", "datasources", "config", "serve"} {
 		if !names[want] {
 			t.Errorf("%s not registered", want)
 		}
@@ -893,7 +898,7 @@ func TestCommandTree(t *testing.T) {
 	}
 
 	rootCommands := subcommands(root)
-	for _, want := range []string{"datasources", "datasets", "query", "export", "serve", "config"} {
+	for _, want := range []string{"datasources", "datasets", "schema", "query", "export", "serve", "config"} {
 		if rootCommands[want] == nil {
 			t.Errorf("root is missing %s", want)
 		}
@@ -902,16 +907,23 @@ func TestCommandTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help: %v\n%s", err, stderr)
 	}
-	for _, want := range []string{"datasources", "datasets", "query", "export", "serve", "config", "completion"} {
+	for _, want := range []string{"datasources", "datasets", "schema", "query", "export", "serve", "config", "completion"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("root help does not show %s:\n%s", want, help)
 		}
 	}
-	if got := subcommands(rootCommands["datasets"]); got["list"] == nil {
-		t.Error("datasets is missing list")
+	datasets := subcommands(rootCommands["datasets"])
+	if datasets["list"] == nil || datasets["describe"] == nil {
+		t.Errorf("datasets verbs = %v, want list and describe", datasets)
 	}
 	datasources := subcommands(rootCommands["datasources"])
 	if datasources["list"] == nil || datasources["describe"] == nil {
 		t.Errorf("datasources verbs = %v, want list and describe", datasources)
+	}
+	schema := subcommands(rootCommands["schema"])
+	for _, want := range []string{"list", "describe", "indexes", "fks", "stats"} {
+		if schema[want] == nil {
+			t.Errorf("schema is missing %s", want)
+		}
 	}
 }
