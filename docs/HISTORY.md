@@ -42,3 +42,6 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000035-sqlite-driver](history/000035-sqlite-driver.md) — SQLite Driver
 - [000036-readonly-connections](history/000036-readonly-connections.md) — Every datasource connection is read-only at the driver level
 - [000037-fix-sqlite-sample-ids](history/000037-fix-sqlite-sample-ids.md) — Fix: SQLite Sample Tables Get NULL ids
+- [000038-cli-query](history/000038-cli-query.md) — Headless CLI: datasources, datasets list, and query
+- [000039-cli-export](history/000039-cli-export.md) — Headless export: every output format, written atomically
+- [000040-cli-schema](history/000040-cli-schema.md) — Headless schema inspection: datasets describe and the schema commands

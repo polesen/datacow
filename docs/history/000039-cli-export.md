@@ -1,12 +1,11 @@
 # Export a dataset to a file from the headless CLI
 
-- **slug:** `cli-export` · **branch:** `story/cli-export` · **depends on:** `cli-query` (merged into this branch)
-- **size:** M
-- **touches:** core, docs
+- **Shipped:** 2026-12-12
+- **PR:** [#92](https://github.com/polesen/datacow/pull/92)
 
 > **TL;DR** — `datacow export <dataset> --to <path>` writes csv, tsv, xlsx, json,
 > jsonl, or a table to a file, choosing the format from `-o` or the extension.
-> This PR adds `query --export` and the `export` verb, sharing one writer and one
+> This change adds `query --export` and the `export` verb, sharing one writer and one
 > flag parser. Files are written atomically, so a failed, cancelled, or
 > concurrent export never leaves a mixed or truncated destination.
 
@@ -23,7 +22,7 @@ a noun-verb surface that matches `query` and `datasets list`. Reusing the
 exporter, `dataset.Stream`, and one atomic-write helper keeps quoting, value
 formatting, pagination, and failure behavior in one place.
 
-## In scope
+## What shipped
 
 - `datacow export [<dataset>] --to <path>` with the same flags as `query`:
   `--filter`, `--sort`, `--columns`, `--limit`, `--datasource`, `--dataset`,
@@ -48,19 +47,18 @@ formatting, pagination, and failure behavior in one place.
   filters.
 - `signal.NotifyContext` in `main`, so `cmd.Context()` cancels an export.
 
-## Out of scope / What NOT to change
+## Not in this story
 
 - Schema commands (`datasets describe`, `schema list|describe|indexes|fks|stats`);
-  the next PR owns them.
+  those shipped in [000040](000040-cli-schema.md).
 - TUI keys, screens, and layout. The TUI export keeps producing the same files.
 - The flat `datasets` command; the tree is `datasets list`.
 - A new dependency, a new config key, or SQL built in `cmd`.
 - Formula-like prefixes stay as data. CSV is written as-is, including a leading
   `=`, `+`, `-`, or `@`; neutralising them would change the value for every
   consumer to protect one.
-- `docs/HISTORY.md`. The story moves there after merge.
 
-## Acceptance criteria
+## Verification
 
 - `datacow export users --to out.csv` writes the rows and prints nothing to
   stdout; `export --dataset users --to …` and `DATACOW_DATASET=users export --to
@@ -78,8 +76,3 @@ formatting, pagination, and failure behavior in one place.
   `TestConcurrentRenderExportSameDestination`).
 - CSV from `query -o csv` is byte-identical to `Exporter.Export` for the same
   dataset and filters (`TestAC_CLI06_CSVParityWithExporter`).
-
-## Definition of Done
-
-Run [`.agents/playbooks/finish.md`](../../.agents/playbooks/finish.md), then pstack's
-Opening a PR playbook.

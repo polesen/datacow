@@ -1,8 +1,7 @@
 # Inspect datasets and schema from the command line
 
-- **slug:** `cli-schema` · **branch:** `story/cli-schema` · **depends on:** `cli-export` (PR #92)
-- **size:** M — one session
-- **touches:** core | docs
+- **Shipped:** 2026-12-12
+- **PR:** [#93](https://github.com/polesen/datacow/pull/93)
 
 > **TL;DR** — `datacow datasets describe <name>` answers any name `query`
 > accepts, and `datacow schema list|describe|indexes|fks|stats <table>` answers
@@ -23,7 +22,7 @@ commands follow the same rules as `query`: read-only connections, name
 resolution through `dataset.Lookup` where the name is universal, typed exit
 codes, and no SQL in `cmd`.
 
-## In scope
+## What shipped
 
 - `datasets describe <name>` — the universal verb. Resolves like `query`:
   configured dataset, then physical table or view, then perspective. A table or
@@ -46,16 +45,16 @@ codes, and no SQL in `cmd`.
 - `render.WriteTable`, so the schema commands and the dataset writer share one
   table renderer.
 
-## Out of scope / What NOT to change
+## Not in this story
 
 - Inbound and reverse foreign keys (`referenced_by`).
 - Table sizes on SQLite; the driver has no statistics provider and the command
   exits 1 with a clear message.
 - Arbitrary SQL input, config changes, TUI changes, new dependencies.
-- `schema.Load`, the executors, and the query/export behaviour from PR 1 and 2.
-- `docs/HISTORY.md` until the stack merges.
+- `schema.Load`, the executors, and the query/export behaviour from
+  [000038](000038-cli-query.md) and [000039](000039-cli-export.md).
 
-## Acceptance criteria
+## Verification
 
 - `datacow schema list` lists every physical table and view with `table` or
   `view`, and never a configured SQL dataset or perspective.
@@ -80,8 +79,3 @@ codes, and no SQL in `cmd`.
 - Piped output defaults to JSON lines; a terminal defaults to a table; `-o JSON`
   works and `-o csv` exits 2.
 - `internal/architecture` passes: no raw SQL in `cmd`.
-
-## Definition of Done
-
-Run [`.agents/playbooks/finish.md`](../../.agents/playbooks/finish.md), then pstack's
-Opening a PR playbook.
