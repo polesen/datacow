@@ -88,6 +88,17 @@ def random_text_large() -> str:
         paragraphs.append(" ".join(random_string(8) for _ in range(50)))
     return ("\\n".join(paragraphs)).replace("'", "''")
 
+DIALECT_NAMES = {'postgres': 'PostgreSQL', 'mysql': 'MySQL', 'sqlite': 'SQLite'}
+
+ID_COLUMNS = {
+    'postgres': "id BIGSERIAL PRIMARY KEY",
+    'mysql': "id BIGINT PRIMARY KEY AUTO_INCREMENT",
+    # SQLite treats BIGSERIAL as a plain nullable column, so ids stay NULL.
+    'sqlite': "id INTEGER PRIMARY KEY AUTOINCREMENT",
+}
+
+JSON_COLUMNS = {'postgres': "JSONB", 'mysql': "JSON", 'sqlite': "JSON"}
+
 class DatabaseGenerator:
     def __init__(self):
         self.org_ids = list(range(1, 11))  # 10 orgs
@@ -97,69 +108,40 @@ class DatabaseGenerator:
         self.integration_ids = []  # Track created integration IDs
         self.table_count = 0
 
-    def generate_postgres(self) -> str:
-        """Generate PostgreSQL init script."""
-        sql = "-- Datacow Sample Database (PostgreSQL) — database: datacow_sample\n"
+    def generate(self, dialect: str) -> str:
+        sql = f"-- Datacow Sample Database ({DIALECT_NAMES[dialect]}) — database: datacow_sample\n"
         sql += "-- Theme: SaaS Analytics Platform\n"
         sql += "-- 100+ tables with FK relationships, large JSON, and empty tables\n\n"
-        sql += self.generate_core_tables('postgres')
-        sql += self.generate_multi_tenant_tables('postgres')
-        sql += self.generate_events_tables('postgres')
-        sql += self.generate_content_tables('postgres')
-        sql += self.generate_analytics_tables('postgres')
-        sql += self.generate_configuration_tables('postgres')
-        sql += self.generate_audit_tables('postgres')
-        sql += self.generate_integration_tables('postgres')
-        sql += self.generate_collaboration_tables('postgres')
-        sql += self.generate_reporting_tables('postgres')
-        sql += self.generate_products_tables('postgres')
-        sql += self.generate_orders_tables('postgres')
-        sql += self.generate_billing_tables('postgres')
-        sql += self.generate_inventory_tables('postgres')
-        sql += self.generate_monitoring_tables('postgres')
-        sql += self.generate_custom_fields_tables('postgres')
-        sql += self.generate_file_storage_tables('postgres')
-        sql += self.generate_usage_tables('postgres')
-        sql += self.generate_support_tables('postgres')
-        sql += self.generate_performance_tables('postgres')
-        return sql
-
-    def generate_mysql(self) -> str:
-        """Generate MySQL init script."""
-        sql = "-- Datacow Sample Database (MySQL) — database: datacow_sample\n"
-        sql += "-- Theme: SaaS Analytics Platform\n"
-        sql += "-- 100+ tables with FK relationships, large JSON, and empty tables\n\n"
-        sql += self.generate_core_tables('mysql')
-        sql += self.generate_multi_tenant_tables('mysql')
-        sql += self.generate_events_tables('mysql')
-        sql += self.generate_content_tables('mysql')
-        sql += self.generate_analytics_tables('mysql')
-        sql += self.generate_configuration_tables('mysql')
-        sql += self.generate_audit_tables('mysql')
-        sql += self.generate_integration_tables('mysql')
-        sql += self.generate_collaboration_tables('mysql')
-        sql += self.generate_reporting_tables('mysql')
-        sql += self.generate_products_tables('mysql')
-        sql += self.generate_orders_tables('mysql')
-        sql += self.generate_billing_tables('mysql')
-        sql += self.generate_inventory_tables('mysql')
-        sql += self.generate_monitoring_tables('mysql')
-        sql += self.generate_custom_fields_tables('mysql')
-        sql += self.generate_file_storage_tables('mysql')
-        sql += self.generate_usage_tables('mysql')
-        sql += self.generate_support_tables('mysql')
-        sql += self.generate_performance_tables('mysql')
+        for section in (
+            self.generate_core_tables,
+            self.generate_multi_tenant_tables,
+            self.generate_events_tables,
+            self.generate_content_tables,
+            self.generate_analytics_tables,
+            self.generate_configuration_tables,
+            self.generate_audit_tables,
+            self.generate_integration_tables,
+            self.generate_collaboration_tables,
+            self.generate_reporting_tables,
+            self.generate_products_tables,
+            self.generate_orders_tables,
+            self.generate_billing_tables,
+            self.generate_inventory_tables,
+            self.generate_monitoring_tables,
+            self.generate_custom_fields_tables,
+            self.generate_file_storage_tables,
+            self.generate_usage_tables,
+            self.generate_support_tables,
+            self.generate_performance_tables,
+        ):
+            sql += section(dialect)
         return sql
 
     def make_id_col(self, dialect: str) -> str:
-        if dialect == 'postgres':
-            return "id BIGSERIAL PRIMARY KEY"
-        return "id BIGINT PRIMARY KEY AUTO_INCREMENT"
+        return ID_COLUMNS[dialect]
 
     def make_json_col(self, dialect: str) -> str:
-        if dialect == 'postgres':
-            return "JSONB"
-        return "JSON"
+        return JSON_COLUMNS[dialect]
 
     def generate_core_tables(self, dialect: str) -> str:
         sql = "-- Core: Organizations, Users, Teams, Roles\n\n"
@@ -1711,12 +1693,10 @@ INSERT INTO plans (name, description, price, billing_interval) VALUES
 def main():
     import sys
 
-    gen = DatabaseGenerator()
-
-    if len(sys.argv) > 1 and sys.argv[1] == 'mysql':
-        print(gen.generate_mysql())
-    else:
-        print(gen.generate_postgres())
+    dialect = sys.argv[1] if len(sys.argv) > 1 else 'postgres'
+    if dialect not in DIALECT_NAMES:
+        sys.exit(f"unknown dialect {dialect!r}; expected one of: {', '.join(DIALECT_NAMES)}")
+    print(DatabaseGenerator().generate(dialect))
 
 
 if __name__ == '__main__':

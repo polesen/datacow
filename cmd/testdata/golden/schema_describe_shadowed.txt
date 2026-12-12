@@ -4,7 +4,7 @@ kind: table
 columns
 name             type          nullable
 ---------------  ------------  --------
-id               BIGSERIAL     no
+id               INTEGER       no
 organization_id  BIGINT        no
 alert_type       VARCHAR(100)  yes
 severity         VARCHAR(50)   yes
@@ -17,9 +17,7 @@ primary key
 id
 
 indexes
-name                       unique  columns
--------------------------  ------  -------
-sqlite_autoindex_alerts_1  yes     id
+(none)
 
 foreign keys
 column           references_table  references_column
