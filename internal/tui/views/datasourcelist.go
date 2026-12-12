@@ -47,6 +47,12 @@ type DatasourceErrorMsg struct {
 	Err  error
 }
 
+// DatasourceCancelledMsg clears a pending connect when the user backs out of the
+// password prompt.
+type DatasourceCancelledMsg struct {
+	Name string
+}
+
 // DatasourceListModel renders a list of configured datasources with connection status.
 type DatasourceListModel struct {
 	theme       *style.Theme
@@ -108,6 +114,10 @@ func (m DatasourceListModel) Update(msg tea.Msg) (DatasourceListModel, tea.Cmd) 
 	case DatasourceErrorMsg:
 		m.statuses[msg.Name] = StatusError
 		m.errors[msg.Name] = msg.Err
+
+	case DatasourceCancelledMsg:
+		m.statuses[msg.Name] = StatusDisconnected
+		delete(m.errors, msg.Name)
 	}
 
 	return m, nil

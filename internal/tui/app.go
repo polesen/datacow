@@ -505,7 +505,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if a.screen == screenPassword {
 			switch {
+			case msg.String() == "ctrl+c":
+				return a, tea.Quit
 			case key.Matches(msg, a.keys.Back):
+				a.datasourcePicker, _ = a.datasourcePicker.Update(views.DatasourceCancelledMsg{Name: a.pwTarget.name})
 				a.screen = screenDatasourcePicker
 				return a, nil
 			case msg.String() == "enter":

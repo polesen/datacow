@@ -30,6 +30,7 @@ func TestRedactDSN(t *testing.T) {
 		{"memory", ":memory:", ":memory:"},
 		{"empty", "", ""},
 		{"garbage", "bogus " + secret + " string", "[connection string hidden]"},
+		{"native mysql unix socket", "u:" + secret + "@unix(/tmp/mysql.sock)/app.db", "u:xxxxx@unix(/tmp/mysql.sock)/app.db"},
 	}
 
 	for _, c := range cases {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -32,14 +33,9 @@ func newPostgresClient(dsn string, params connectParams) (Client, error) {
 		cfg.Password = *params.cred.password
 	}
 	if params.tls != nil {
-		tlsConfig, err := params.tls.build(cfg.Host)
-		if err != nil {
+		if err := applyTLS(cfg, params.tls); err != nil {
 			return nil, err
 		}
-		cfg.TLSConfig = tlsConfig
-		// Fallbacks carry the sslmode=prefer downgrade path. The tls block is
-		// authoritative, so drop them.
-		cfg.Fallbacks = nil
 	}
 	var opts []stdlib.OptionOpenDB
 	if params.readOnly {
@@ -56,6 +52,46 @@ func newPostgresClient(dsn string, params connectParams) (Client, error) {
 
 func (c *postgresClient) Ping(ctx context.Context) error {
 	return c.db.PingContext(ctx)
+}
+
+// applyTLS makes the tls block authoritative. pgx stores both the sslmode
+// downgrade entries and any additional hosts in Fallbacks, so rebuild one entry
+// per host carrying our TLS config instead of dropping failover with them.
+func applyTLS(cfg *pgx.ConnConfig, t *TLSConfig) error {
+	primary, err := t.build(cfg.Host)
+	if err != nil {
+		return err
+	}
+
+	type hostPort struct {
+		host string
+		port uint16
+	}
+	seen := map[hostPort]bool{{host: cfg.Host, port: cfg.Port}: true}
+	var hosts []hostPort
+	for _, fb := range cfg.Fallbacks {
+		hp := hostPort{host: fb.Host, port: fb.Port}
+		if seen[hp] {
+			continue
+		}
+		seen[hp] = true
+		hosts = append(hosts, hp)
+	}
+
+	cfg.TLSConfig = primary
+	cfg.Fallbacks = nil
+	for _, hp := range hosts {
+		tlsConfig, err := t.build(hp.host)
+		if err != nil {
+			return err
+		}
+		cfg.Fallbacks = append(cfg.Fallbacks, &pgconn.FallbackConfig{
+			Host:      hp.host,
+			Port:      hp.port,
+			TLSConfig: tlsConfig,
+		})
+	}
+	return nil
 }
 
 func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {

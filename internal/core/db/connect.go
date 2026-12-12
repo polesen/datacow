@@ -27,18 +27,23 @@ func ConnectWritable(dsn string) (Client, error) {
 	return connectWith(dsn, ConnectOptions{}, false)
 }
 
+// connectWith resolves credentials and TLS. A password supplied by the caller
+// (an interactive prompt) overrides the password field but keeps everything else
+// resolution found, such as the user from ~/.my.cnf.
 func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
-	params := connectParams{tls: opts.TLS, readOnly: readOnly}
-	if opts.Password != nil {
-		params.cred = credential{password: opts.Password}
-		return connect(dsn, params)
-	}
 	cred, err := resolveCredential(dsn, opts.Credential)
 	if err != nil {
-		return nil, err
+		if opts.Password == nil {
+			return nil, err
+		}
+		// The prompt only runs when no configured source exists, so a partial
+		// resolution is still useful for the retry.
+		cred = credential{}
 	}
-	params.cred = cred
-	return connect(dsn, params)
+	if opts.Password != nil {
+		cred.password = opts.Password
+	}
+	return connect(dsn, connectParams{cred: cred, tls: opts.TLS, readOnly: readOnly})
 }
 
 func connect(dsn string, params connectParams) (Client, error) {

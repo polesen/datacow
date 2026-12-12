@@ -30,6 +30,14 @@ func TestLoad_ValidTLS(t *testing.T) {
 	}
 }
 
+func TestLoad_TLSPostgresDatabaseNamedLikeSQLite(t *testing.T) {
+	// A database name ending in .db is not a SQLite path.
+	_, err := loadWithTLS(t, "postgres://u@h/analytics.db", "    tls:\n      mode: require")
+	if err != nil {
+		t.Fatalf("valid Postgres DSN rejected: %v", err)
+	}
+}
+
 func TestLoad_InvalidTLS(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -163,6 +163,10 @@ func validateTLS(ds DatasourceConfig) error {
 }
 
 func isSQLiteConnStr(cs string) bool {
+	if strings.HasPrefix(cs, "postgres://") || strings.HasPrefix(cs, "postgresql://") ||
+		strings.HasPrefix(cs, "mysql://") || strings.Contains(cs, "@tcp(") {
+		return false
+	}
 	if cs == ":memory:" || strings.HasPrefix(cs, "sqlite:") || strings.HasPrefix(cs, "file:") {
 		return true
 	}
