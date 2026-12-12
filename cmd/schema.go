@@ -147,15 +147,8 @@ func runSchemaDescribe(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
-	entry, err := resolveTable(cmd.Context(), conn, strings.TrimSpace(args[0]))
+	entry, err := catalogEntry(cmd.Context(), conn, strings.TrimSpace(args[0]))
 	if err != nil {
-		// A configured dataset or perspective is addressable but not part of the
-		// physical catalog, so point at the universal verb with the same exit 3
-		// an unknown name gets.
-		var notPhysical *notPhysicalError
-		if errors.As(err, &notPhysical) {
-			return unknownObjectError(err)
-		}
 		return err
 	}
 
@@ -227,7 +220,7 @@ func runSchemaIndexes(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
-	entry, err := resolveTable(cmd.Context(), conn, strings.TrimSpace(args[0]))
+	entry, err := catalogEntry(cmd.Context(), conn, strings.TrimSpace(args[0]))
 	if err != nil {
 		return err
 	}
@@ -255,7 +248,7 @@ func runSchemaFKs(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
-	entry, err := resolveTable(cmd.Context(), conn, strings.TrimSpace(args[0]))
+	entry, err := catalogEntry(cmd.Context(), conn, strings.TrimSpace(args[0]))
 	if err != nil {
 		return err
 	}
@@ -283,7 +276,7 @@ func runSchemaStats(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
-	entry, err := resolveTable(cmd.Context(), conn, strings.TrimSpace(args[0]))
+	entry, err := catalogEntry(cmd.Context(), conn, strings.TrimSpace(args[0]))
 	if err != nil {
 		return err
 	}
@@ -300,6 +293,22 @@ func runSchemaStats(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeObject(cmd.OutOrStdout(), format, statsJSONFrom(entry.Name, stats), renderStats)
+}
+
+// catalogEntry resolves a schema verb's table argument. A name that exists only
+// as a configured dataset or perspective is addressable but not part of the
+// physical catalog, so it gets the same exit 3 as an unknown name and the
+// message points at the universal verb.
+func catalogEntry(ctx context.Context, conn *cliConnection, name string) (db.TableEntry, error) {
+	entry, err := resolveTable(ctx, conn, name)
+	if err != nil {
+		var notPhysical *notPhysicalError
+		if errors.As(err, &notPhysical) {
+			return db.TableEntry{}, unknownObjectError(err)
+		}
+		return db.TableEntry{}, err
+	}
+	return entry, nil
 }
 
 // notPhysicalError reports a name that is addressable but not in the physical

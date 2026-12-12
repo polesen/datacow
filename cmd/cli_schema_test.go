@@ -279,17 +279,29 @@ func TestAC_CLI09b_SchemaDescribePhysicalOnly(t *testing.T) {
 	}
 
 	// A configured SQL dataset, a table alias, and a perspective are addressable
-	// but not part of the physical catalog. The error names the universal verb.
-	for _, name := range []string{"recent_users", "member_view_alias", "active_users"} {
-		_, stderr, err := runCLI(t, append([]string{"schema", "describe", name}, base...)...)
-		if err == nil {
-			t.Fatalf("schema describe %s: expected an error", name)
-		}
-		if code := exitCode(err); code != exitUnknownObject {
-			t.Errorf("schema describe %s: exit code = %d, want %d", name, code, exitUnknownObject)
-		}
-		if !strings.Contains(stderr, "`datacow datasets describe "+name+"`") {
-			t.Errorf("schema describe %s: stderr does not point at datasets describe: %q", name, stderr)
+	// but not part of the physical catalog. Every schema verb gives them exit 3
+	// and names the universal verb.
+	verbs := [][]string{
+		{"schema", "describe"},
+		{"schema", "indexes"},
+		{"schema", "fks"},
+		{"schema", "stats"},
+	}
+	for _, verb := range verbs {
+		for _, name := range []string{"recent_users", "member_view_alias", "active_users"} {
+			t.Run(strings.Join(verb, "_")+"_"+name, func(t *testing.T) {
+				args := append(append([]string{}, verb...), name)
+				_, stderr, err := runCLI(t, append(args, base...)...)
+				if err == nil {
+					t.Fatalf("%s %s: expected an error", strings.Join(verb, " "), name)
+				}
+				if code := exitCode(err); code != exitUnknownObject {
+					t.Errorf("%s %s: exit code = %d, want %d", strings.Join(verb, " "), name, code, exitUnknownObject)
+				}
+				if !strings.Contains(stderr, "`datacow datasets describe "+name+"`") {
+					t.Errorf("%s %s: stderr does not point at datasets describe: %q", strings.Join(verb, " "), name, stderr)
+				}
+			})
 		}
 	}
 

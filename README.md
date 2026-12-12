@@ -278,6 +278,16 @@ dataset, where the catalog cannot answer; `[]` means a catalog-backed table or
 view that has none. `kind` is the object's catalog kind, so a configured
 `table:` alias to a view says `view`, and a perspective says `perspective`.
 
+Exit codes are stable for scripts:
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | query or runtime failure |
+| 2 | usage or flag error |
+| 3 | unknown dataset, table, or datasource |
+| 4 | connection or authentication failure |
+
 ### Keybindings
 
 | Key | Action |

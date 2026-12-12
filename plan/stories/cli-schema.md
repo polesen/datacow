@@ -69,8 +69,8 @@ codes, and no SQL in `cmd`.
   table; a perspective reports `kind: perspective`.
 - `datacow schema describe <table>` describes the physical table even when a
   configured dataset shadows the name; the two verbs are tested side by side.
-- `datacow schema describe <sql dataset>` and any perspective exit 3 and name
-  `datasets describe`.
+- `datacow schema describe|indexes|fks|stats <sql dataset>` and any
+  perspective exit 3 and name `datasets describe`.
 - `datacow schema indexes members -o json`, `datacow schema fks members -o json`,
   and `datacow schema stats <table> -o json` emit the documented shapes; unknown
   fields are `null`, never a sentinel zero.

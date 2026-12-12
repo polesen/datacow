@@ -107,7 +107,7 @@ datacow export [<dataset>] --to <path>
 | Foreign keys | `datacow schema fks <table>` | Column, referenced table, referenced column; outbound only | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
 | Statistics | `datacow schema stats <table>` | Row estimate, sizes, description, last analyze/vacuum, created, engine, next auto-increment; null when unknown; a view or SQLite exits 1 | `TestAC_CLI10b_StatsJSONPostgres`, `scripts/verify-cli.sh` |
 | Schema formats | `-o table`, `-o json`, `-o jsonl` | Table on a terminal, JSON lines when piped; JSON shapes stable; `-o JSON` accepted; `-o csv` exits 2 | `TestAC_CLI07_SchemaList`, `TestAC_CLI09_DatasetsDescribe` |
-| Unknown object | any describe or schema verb | Exit 3 and a suggestion when a nearby name exists | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Unknown object | any describe or schema verb | Exit 3 with a suggestion for an unknown name; an addressable-but-not-physical name exits 3 with a pointer to `datasets describe` | `TestAC_CLI09b_SchemaDescribePhysicalOnly`, `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; a perspective's saved columns/filters/sort apply | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
 | File formats | `-o csv`, `-o tsv`, `-o xlsx` | Delimited text or a workbook on stdout; a terminal never truncates a file format | `TestQueryCSVAndTSVToStdout`, `TestQueryCSVOnTerminalHasNoCap` |
