@@ -83,14 +83,17 @@ datasources:
     connection_string: postgres://datacow@prod-host/mydb
     password_env: PROD_DB_PASSWORD        # one environment variable
     # password_file: ~/.datacow/prod.pw   # 0600 file, one line
+    # password_keyring: datacow/prod      # service/account in the OS keychain
     # credential_helper: ["op", "read", "op://Eng/prod-db/password"]
 ```
 
 Set at most one per datasource. A source that is set is authoritative: if the
-variable is unset, the file is missing or readable by anyone else, or the helper
-fails, datacow reports that instead of trying another source. A password already in
-`connection_string` wins over all of them. `datacow` writes the config file with
-mode `0600`.
+variable is unset, the file is missing or readable by anyone else, the keychain
+item is absent, or the helper fails, datacow reports that instead of trying
+another source. A password already in `connection_string` wins over all of them.
+`datacow` writes the config file with mode `0600`, and never writes to the
+keychain, so create that item yourself with Keychain Access or `secret-tool`. The
+keychain is best-effort on macOS, Linux, and Windows; only macOS is tested here.
 
 ### Query log file
 
