@@ -109,6 +109,8 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 		"DROP VIEW IF EXISTS dc_active_customers",
 		"DROP TABLE IF EXISTS dc_orders",
 		"DROP TABLE IF EXISTS dc_pair",
+		"DROP TABLE IF EXISTS dc_sites",
+		"DROP TABLE IF EXISTS dc_regions",
 		"DROP TABLE IF EXISTS dc_customers",
 		"DROP TABLE IF EXISTS dc_probe",
 		`CREATE TABLE dc_customers (
@@ -123,8 +125,21 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 			CONSTRAINT fk_customer FOREIGN KEY (customer_id) REFERENCES dc_customers(id)
 		)`,
 		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
+		"CREATE INDEX dc_customers_lower_name_idx ON dc_customers ((lower(name)))",
 		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
 		"CREATE TABLE dc_pair (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (a, b))",
+		`CREATE TABLE dc_regions (
+			country VARCHAR(255) NOT NULL,
+			code    VARCHAR(255) NOT NULL,
+			PRIMARY KEY (country, code)
+		)`,
+		`CREATE TABLE dc_sites (
+			id          INT AUTO_INCREMENT PRIMARY KEY,
+			country     VARCHAR(255) NOT NULL,
+			region_code VARCHAR(255) NOT NULL,
+			CONSTRAINT fk_site_region FOREIGN KEY (country, region_code)
+				REFERENCES dc_regions(country, code)
+		)`,
 		"CREATE TABLE dc_probe (i BIGINT, f DOUBLE, s TEXT, b BLOB, n TEXT, t DATETIME)",
 		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
@@ -140,6 +155,8 @@ func mysqlConformanceFixture(t *testing.T) conformanceFixture {
 			"DROP VIEW IF EXISTS dc_active_customers",
 			"DROP TABLE IF EXISTS dc_orders",
 			"DROP TABLE IF EXISTS dc_pair",
+			"DROP TABLE IF EXISTS dc_sites",
+			"DROP TABLE IF EXISTS dc_regions",
 			"DROP TABLE IF EXISTS dc_customers",
 			"DROP TABLE IF EXISTS dc_probe",
 		} {

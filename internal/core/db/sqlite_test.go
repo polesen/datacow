@@ -35,6 +35,19 @@ func sqliteConformanceFixture(t *testing.T) conformanceFixture {
 		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
 		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
 		"CREATE TABLE dc_pair (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))",
+		`CREATE TABLE dc_regions (
+			country TEXT NOT NULL,
+			code    TEXT NOT NULL,
+			PRIMARY KEY (country, code)
+		)`,
+		`CREATE TABLE dc_sites (
+			id          INTEGER PRIMARY KEY,
+			country     TEXT NOT NULL,
+			region_code TEXT NOT NULL,
+			CONSTRAINT fk_site_region FOREIGN KEY (country, region_code)
+				REFERENCES dc_regions(country, code)
+		)`,
+		"CREATE INDEX dc_customers_lower_name_idx ON dc_customers(lower(name))",
 		"CREATE TABLE dc_probe (i INTEGER, f REAL, s TEXT, b BLOB, n TEXT, t DATETIME)",
 		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
 		`INSERT INTO dc_probe (i, f, s, b, n, t)

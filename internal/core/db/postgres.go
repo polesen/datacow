@@ -14,6 +14,7 @@ import (
 
 var (
 	_ Client        = (*postgresClient)(nil)
+	_ Introspector  = (*postgresClient)(nil)
 	_ StatsProvider = (*postgresClient)(nil)
 )
 
@@ -122,6 +123,121 @@ func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	return entries, rows.Err()
 }
 
+// IntrospectSchema returns every table's metadata in four catalog queries: one
+// for the table list and one each for columns, foreign keys and indexes. The
+// results match the per-table methods without their per-table round trips; the
+// FK query uses pg_constraint because the information_schema form is far
+// slower at scale.
+func (c *postgresClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	entries, err := c.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cols, err := c.introspectColumns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fks, err := c.introspectForeignKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idxs, err := c.introspectIndexes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return assembleTables(entries, cols, fks, idxs), nil
+}
+
+func (c *postgresClient) introspectColumns(ctx context.Context) (map[string][]Column, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT table_name, column_name, data_type, is_nullable
+		FROM information_schema.columns
+		WHERE table_schema = 'public'
+		ORDER BY table_name, ordinal_position
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	cols := map[string][]Column{}
+	for rows.Next() {
+		var table string
+		var col Column
+		var isNullable string
+		if err := rows.Scan(&table, &col.Name, &col.Type, &isNullable); err != nil {
+			return nil, err
+		}
+		col.Nullable = isNullable == "YES"
+		cols[table] = append(cols[table], col)
+	}
+	return cols, rows.Err()
+}
+
+func (c *postgresClient) introspectForeignKeys(ctx context.Context) (map[string][]ForeignKey, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT rel.relname AS table_name, a.attname AS column_name,
+		       ref.relname AS ref_table, ra.attname AS ref_col
+		FROM pg_constraint con
+		JOIN pg_class rel ON rel.oid = con.conrelid
+		JOIN pg_namespace n ON n.oid = rel.relnamespace
+		JOIN pg_class ref ON ref.oid = con.confrelid
+		JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN LATERAL unnest(con.confkey) WITH ORDINALITY AS rk(attnum, ord) ON rk.ord = k.ord
+		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+		JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = rk.attnum
+		WHERE con.contype = 'f' AND n.nspname = 'public'
+		ORDER BY rel.relname, a.attname
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect foreign keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	fks := map[string][]ForeignKey{}
+	for rows.Next() {
+		var table string
+		var fk ForeignKey
+		if err := rows.Scan(&table, &fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+			return nil, err
+		}
+		fks[table] = append(fks[table], fk)
+	}
+	return fks, rows.Err()
+}
+
+func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT t.relname AS table_name, i.relname AS index_name,
+		       ix.indisunique AS is_unique, a.attname AS column_name
+		FROM pg_class t
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_index ix ON ix.indrelid = t.oid
+		JOIN pg_class i ON i.oid = ix.indexrelid
+		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+		WHERE n.nspname = 'public'
+		ORDER BY t.relname, i.relname, array_position(ix.indkey, a.attnum)
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect indexes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	b := &indexBuilder{}
+	for rows.Next() {
+		var table, name, column string
+		var unique bool
+		if err := rows.Scan(&table, &name, &unique, &column); err != nil {
+			return nil, err
+		}
+		b.add(table, name, unique, column)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return b.byTable(), nil
+}
+
 func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
 		SELECT
@@ -203,21 +319,21 @@ func (c *postgresClient) Describe(ctx context.Context, table string) ([]Column, 
 
 func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT
-			kcu.column_name,
-			ccu.table_name  AS referenced_table,
-			ccu.column_name AS referenced_column
-		FROM information_schema.table_constraints AS tc
-		JOIN information_schema.key_column_usage AS kcu
-			ON tc.constraint_name = kcu.constraint_name
-			AND tc.table_schema   = kcu.table_schema
-		JOIN information_schema.constraint_column_usage AS ccu
-			ON ccu.constraint_name = tc.constraint_name
-			AND ccu.table_schema   = tc.table_schema
-		WHERE tc.constraint_type = 'FOREIGN KEY'
-		  AND tc.table_schema    = 'public'
-		  AND tc.table_name      = $1
-		ORDER BY kcu.column_name
+		SELECT a.attname AS column_name,
+		       ref.relname AS referenced_table,
+		       ra.attname AS referenced_column
+		FROM pg_constraint con
+		JOIN pg_class rel ON rel.oid = con.conrelid
+		JOIN pg_namespace n ON n.oid = rel.relnamespace
+		JOIN pg_class ref ON ref.oid = con.confrelid
+		JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN LATERAL unnest(con.confkey) WITH ORDINALITY AS rk(attnum, ord) ON rk.ord = k.ord
+		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+		JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = rk.attnum
+		WHERE con.contype = 'f'
+		  AND n.nspname = 'public'
+		  AND rel.relname = $1
+		ORDER BY a.attname
 	`, table)
 	if err != nil {
 		return nil, fmt.Errorf("foreign keys %s: %w", table, err)

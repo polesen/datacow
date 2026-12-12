@@ -23,8 +23,28 @@ type Table struct {
 	Indexes      []db.Index
 }
 
-// Load returns schema information for every table in the database.
+// Load returns schema information for every table in the database. A client
+// that implements db.Introspector answers in a fixed number of catalog queries;
+// otherwise Load falls back to the per-table methods.
 func Load(ctx context.Context, client db.Client) ([]Table, error) {
+	if introspector, ok := client.(db.Introspector); ok {
+		schemas, err := introspector.IntrospectSchema(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tables := make([]Table, 0, len(schemas))
+		for _, s := range schemas {
+			tables = append(tables, Table{
+				Name:        s.Name,
+				Kind:        s.Kind,
+				Columns:     s.Columns,
+				ForeignKeys: s.ForeignKeys,
+				Indexes:     s.Indexes,
+			})
+		}
+		return withReferencedBy(tables), nil
+	}
+
 	entries, err := client.ListTables(ctx)
 	if err != nil {
 		return nil, err
@@ -57,7 +77,11 @@ func Load(ctx context.Context, client db.Client) ([]Table, error) {
 		})
 	}
 
-	// Second pass: build ReferencedBy from every table's outgoing FKs.
+	return withReferencedBy(tables), nil
+}
+
+// withReferencedBy fills ReferencedBy from every table's outgoing FKs.
+func withReferencedBy(tables []Table) []Table {
 	refByMap := make(map[string][]InboundFK, len(tables))
 	for _, t := range tables {
 		for _, fk := range t.ForeignKeys {
@@ -71,6 +95,5 @@ func Load(ctx context.Context, client db.Client) ([]Table, error) {
 	for i := range tables {
 		tables[i].ReferencedBy = refByMap[tables[i].Name]
 	}
-
-	return tables, nil
+	return tables
 }

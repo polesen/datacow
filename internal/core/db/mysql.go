@@ -12,6 +12,7 @@ import (
 
 var (
 	_ Client        = (*mysqlClient)(nil)
+	_ Introspector  = (*mysqlClient)(nil)
 	_ StatsProvider = (*mysqlClient)(nil)
 )
 
@@ -89,6 +90,113 @@ func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	return entries, rows.Err()
 }
 
+// IntrospectSchema returns every table's metadata in four catalog queries: one
+// for the table list and one each for columns, foreign keys and indexes.
+func (c *mysqlClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	entries, err := c.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cols, err := c.introspectColumns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fks, err := c.introspectForeignKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idxs, err := c.introspectIndexes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return assembleTables(entries, cols, fks, idxs), nil
+}
+
+func (c *mysqlClient) introspectColumns(ctx context.Context) (map[string][]Column, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
+		FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE()
+		ORDER BY TABLE_NAME, ORDINAL_POSITION
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	cols := map[string][]Column{}
+	for rows.Next() {
+		var table string
+		var col Column
+		var isNullable string
+		if err := rows.Scan(&table, &col.Name, &col.Type, &isNullable); err != nil {
+			return nil, err
+		}
+		col.Nullable = isNullable == "YES"
+		cols[table] = append(cols[table], col)
+	}
+	return cols, rows.Err()
+}
+
+func (c *mysqlClient) introspectForeignKeys(ctx context.Context) (map[string][]ForeignKey, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT kcu.TABLE_NAME, kcu.COLUMN_NAME,
+		       kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME
+		FROM information_schema.KEY_COLUMN_USAGE kcu
+		JOIN information_schema.TABLE_CONSTRAINTS tc
+			ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+			AND tc.TABLE_SCHEMA   = kcu.TABLE_SCHEMA
+			AND tc.TABLE_NAME     = kcu.TABLE_NAME
+		WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY'
+		  AND kcu.TABLE_SCHEMA   = DATABASE()
+		ORDER BY kcu.TABLE_NAME, kcu.COLUMN_NAME
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect foreign keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	fks := map[string][]ForeignKey{}
+	for rows.Next() {
+		var table string
+		var fk ForeignKey
+		if err := rows.Scan(&table, &fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+			return nil, err
+		}
+		fks[table] = append(fks[table], fk)
+	}
+	return fks, rows.Err()
+}
+
+func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+		FROM information_schema.STATISTICS
+		WHERE TABLE_SCHEMA = DATABASE()
+		ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect indexes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	b := &indexBuilder{}
+	for rows.Next() {
+		var table, name string
+		var nonUnique int
+		// A functional index reports a NULL column name.
+		var column sql.NullString
+		if err := rows.Scan(&table, &name, &nonUnique, &column); err != nil {
+			return nil, err
+		}
+		b.add(table, name, nonUnique == 0, column.String)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return b.byTable(), nil
+}
+
 func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
 		SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
@@ -109,8 +217,10 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 	byName := map[string]*partial{}
 	var order []string
 	for rows.Next() {
-		var name, col string
+		var name string
 		var nonUnique int
+		// A functional index reports a NULL column name.
+		var col sql.NullString
 		if err := rows.Scan(&name, &nonUnique, &col); err != nil {
 			return nil, err
 		}
@@ -120,7 +230,9 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 			byName[name] = p
 			order = append(order, name)
 		}
-		p.cols = append(p.cols, col)
+		if col.Valid {
+			p.cols = append(p.cols, col.String)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

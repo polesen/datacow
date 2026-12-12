@@ -88,6 +88,22 @@ type Index struct {
 	Unique  bool
 }
 
+// TableSchema holds the complete catalog metadata for one table or view.
+type TableSchema struct {
+	Name        string
+	Kind        TableKind
+	Columns     []Column
+	ForeignKeys []ForeignKey
+	Indexes     []Index
+}
+
+// Introspector is an optional interface drivers can implement to return the
+// whole schema in a fixed number of catalog queries. Callers must type-assert
+// the Client to Introspector before calling.
+type Introspector interface {
+	IntrospectSchema(ctx context.Context) ([]TableSchema, error)
+}
+
 // StatsProvider is an optional interface drivers can implement to return
 // cheap, catalog-sourced statistics for a single table. Callers must
 // type-assert the Client to StatsProvider before calling.

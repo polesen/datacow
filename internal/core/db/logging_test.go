@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -300,5 +301,107 @@ func TestLoggingClient_PrimaryKeyColumns(t *testing.T) {
 	}
 	if history[0].Kind != QueryKindSystem {
 		t.Errorf("want QueryKindSystem, got %v", history[0].Kind)
+	}
+}
+
+// introspectingStubClient implements Introspector and records SQL through the
+// ctx recorder, the way a real driver does.
+type introspectingStubClient struct {
+	stubClient
+	schemas []TableSchema
+}
+
+func (s *introspectingStubClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	for _, sql := range []string{
+		"SELECT table_name FROM information_schema.tables",
+		"SELECT column_name FROM information_schema.columns",
+		"SELECT index_name FROM pg_index",
+	} {
+		finish := recordQuery(ctx, sql, nil)
+		finish()
+	}
+	return s.schemas, nil
+}
+
+func TestLoggingClient_IntrospectSchema(t *testing.T) {
+	stub := &introspectingStubClient{schemas: []TableSchema{
+		{Name: "orders", Kind: KindTable},
+		{Name: "active_orders", Kind: KindView},
+	}}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	schemas, err := lc.IntrospectSchema(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(schemas) != 2 {
+		t.Fatalf("want 2 tables, got %d", len(schemas))
+	}
+
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	e := history[0]
+	if e.Label != "schema" {
+		t.Errorf("want label 'schema', got %q", e.Label)
+	}
+	if e.Kind != QueryKindSystem {
+		t.Errorf("want QueryKindSystem, got %v", e.Kind)
+	}
+	if e.RowCount != 2 {
+		t.Errorf("want rowCount=2, got %d", e.RowCount)
+	}
+	if len(e.Statements) != 3 {
+		t.Errorf("want 3 recorded statements, got %+v", e.Statements)
+	}
+}
+
+func TestLoggingClient_IntrospectSchemaPerTable(t *testing.T) {
+	stub := &stubClient{
+		tables: []TableEntry{
+			{Name: "orders", Kind: KindTable},
+			{Name: "order_totals", Kind: KindView},
+		},
+		cols:    []Column{{Name: "id", Type: "integer"}},
+		fks:     []ForeignKey{{Column: "user_id", ReferencedTable: "users", ReferencedColumn: "id"}},
+		indexes: []Index{{Name: "orders_pkey", Columns: []string{"id"}, Unique: true}},
+	}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	schemas, err := lc.IntrospectSchema(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(schemas) != 2 {
+		t.Fatalf("want 2 tables, got %d", len(schemas))
+	}
+	if schemas[0].Name != "orders" || schemas[1].Name != "order_totals" {
+		t.Errorf("want ListTables order, got %s, %s", schemas[0].Name, schemas[1].Name)
+	}
+	if len(schemas[0].Indexes) != 1 {
+		t.Errorf("orders: want 1 index, got %+v", schemas[0].Indexes)
+	}
+	if len(schemas[1].Indexes) != 0 {
+		t.Errorf("view: want no indexes, got %+v", schemas[1].Indexes)
+	}
+
+	_, history := ql.Snapshot()
+	var labels []string
+	for i := len(history) - 1; i >= 0; i-- {
+		labels = append(labels, history[i].Label)
+		if history[i].Kind != QueryKindSystem {
+			t.Errorf("%q: want QueryKindSystem, got %v", history[i].Label, history[i].Kind)
+		}
+	}
+	want := []string{
+		"list tables",
+		"describe orders", "FK orders", "indexes orders",
+		"describe order_totals", "FK order_totals",
+	}
+	if !slices.Equal(labels, want) {
+		t.Errorf("labels: got %v, want %v", labels, want)
 	}
 }

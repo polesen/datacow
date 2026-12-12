@@ -114,6 +114,8 @@ func postgresConformanceFixture(t *testing.T) conformanceFixture {
 		"DROP VIEW IF EXISTS dc_active_customers",
 		"DROP TABLE IF EXISTS dc_orders",
 		"DROP TABLE IF EXISTS dc_pair",
+		"DROP TABLE IF EXISTS dc_sites",
+		"DROP TABLE IF EXISTS dc_regions",
 		"DROP TABLE IF EXISTS dc_customers",
 		"DROP TABLE IF EXISTS dc_probe",
 		`CREATE TABLE dc_customers (
@@ -129,6 +131,18 @@ func postgresConformanceFixture(t *testing.T) conformanceFixture {
 		"CREATE UNIQUE INDEX dc_customers_email_idx ON dc_customers(email)",
 		"CREATE VIEW dc_active_customers AS SELECT * FROM dc_customers",
 		"CREATE TABLE dc_pair (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (a, b))",
+		`CREATE TABLE dc_regions (
+			country TEXT NOT NULL,
+			code    TEXT NOT NULL,
+			PRIMARY KEY (country, code)
+		)`,
+		`CREATE TABLE dc_sites (
+			id          SERIAL PRIMARY KEY,
+			country     TEXT NOT NULL,
+			region_code TEXT NOT NULL,
+			CONSTRAINT fk_site_region FOREIGN KEY (country, region_code)
+				REFERENCES dc_regions(country, code)
+		)`,
 		"CREATE TABLE dc_probe (i BIGINT, f DOUBLE PRECISION, s TEXT, b BYTEA, n TEXT, t TIMESTAMP)",
 		"INSERT INTO dc_customers (name, email) VALUES ('Alice', NULL)",
 		`INSERT INTO dc_probe (i, f, s, b, n, t)
@@ -144,6 +158,8 @@ func postgresConformanceFixture(t *testing.T) conformanceFixture {
 			"DROP VIEW IF EXISTS dc_active_customers",
 			"DROP TABLE IF EXISTS dc_orders",
 			"DROP TABLE IF EXISTS dc_pair",
+			"DROP TABLE IF EXISTS dc_sites",
+			"DROP TABLE IF EXISTS dc_regions",
 			"DROP TABLE IF EXISTS dc_customers",
 			"DROP TABLE IF EXISTS dc_probe",
 		} {
