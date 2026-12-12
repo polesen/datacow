@@ -1,0 +1,75 @@
+package db_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/polesen/datacow/internal/core/db"
+)
+
+// These tests exercise the paths that fail before a connection is attempted, so
+// they need no database.
+
+func TestConnectWith_PasswordEnvNotSet(t *testing.T) {
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{Env: "DATACOW_TEST_UNSET_PASSWORD"},
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "password_env DATACOW_TEST_UNSET_PASSWORD is not set") {
+		t.Fatalf("error does not name the variable: %v", err)
+	}
+}
+
+func TestConnectWith_PasswordFileLooseMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(path, []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{File: path},
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "want 0600 or tighter") {
+		t.Fatalf("error does not name the mode problem: %v", err)
+	}
+}
+
+func TestConnectWith_PasswordFileMissing(t *testing.T) {
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{File: filepath.Join(t.TempDir(), "nope")},
+	})
+	if err == nil || !strings.Contains(err.Error(), "password_file") {
+		t.Fatalf("expected a password_file error, got %v", err)
+	}
+}
+
+func TestConnectWith_PasswordFileEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{File: path},
+	})
+	if err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Fatalf("expected an empty-file error, got %v", err)
+	}
+}
+
+func TestConnectWith_HelperFailure(t *testing.T) {
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{Helper: []string{"/bin/sh", "-c", "echo boom >&2; exit 3"}},
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "credential_helper") || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("error does not name the helper or its stderr: %v", err)
+	}
+}

@@ -250,13 +250,29 @@ func (a *App) cacheRefreshCmd() tea.Cmd {
 
 // connectCmd fires an async connection attempt and returns the result as a message.
 func (a *App) connectCmd(name, connStr string) tea.Cmd {
+	cred := a.credentialFor(name)
 	return func() tea.Msg {
-		client, err := db.Connect(connStr)
+		client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred})
 		if err != nil {
 			return views.DatasourceErrorMsg{Name: name, Err: err}
 		}
 		return views.DatasourceConnectedMsg{Name: name, Client: client}
 	}
+}
+
+// credentialFor returns the credential configuration for a named datasource, or
+// the zero value when the name is not in the config.
+func (a *App) credentialFor(name string) db.CredentialSource {
+	for _, ds := range a.cfg.Datasources {
+		if ds.Name == name {
+			return db.CredentialSource{
+				Env:    ds.PasswordEnv,
+				File:   ds.PasswordFile,
+				Helper: ds.CredentialHelper,
+			}
+		}
+	}
+	return db.CredentialSource{}
 }
 
 // Close releases all open database connections managed by the App.

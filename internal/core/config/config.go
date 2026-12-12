@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -16,8 +17,11 @@ type Config struct {
 }
 
 type DatasourceConfig struct {
-	Name             string `yaml:"name"`
-	ConnectionString string `yaml:"connection_string"`
+	Name             string   `yaml:"name"`
+	ConnectionString string   `yaml:"connection_string"`
+	PasswordEnv      string   `yaml:"password_env,omitempty"`
+	PasswordFile     string   `yaml:"password_file,omitempty"`
+	CredentialHelper []string `yaml:"credential_helper,omitempty"`
 }
 
 type DatasetConfig struct {
@@ -61,6 +65,12 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 
+	for _, ds := range cfg.Datasources {
+		if err := validateCredentialSource(ds); err != nil {
+			return nil, err
+		}
+	}
+
 	for _, ds := range cfg.Datasets {
 		if ds.Name == "" {
 			return nil, fmt.Errorf("dataset missing required field: name")
@@ -82,6 +92,29 @@ func Load(path string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+// validateCredentialSource rejects a datasource that names more than one place to
+// find its password. A source that is configured but missing is a connect-time
+// error, not a validation error.
+func validateCredentialSource(ds DatasourceConfig) error {
+	var set []string
+	if ds.PasswordEnv != "" {
+		set = append(set, "password_env")
+	}
+	if ds.PasswordFile != "" {
+		set = append(set, "password_file")
+	}
+	if len(ds.CredentialHelper) > 0 {
+		set = append(set, "credential_helper")
+	}
+	if len(set) > 1 {
+		return fmt.Errorf("datasource %q: %s are mutually exclusive", ds.Name, strings.Join(set, " and "))
+	}
+	if len(ds.CredentialHelper) > 0 && ds.CredentialHelper[0] == "" {
+		return fmt.Errorf("datasource %q: credential_helper must start with a command", ds.Name)
+	}
+	return nil
 }
 
 // Save writes cfg to path atomically (write to .tmp, then rename).

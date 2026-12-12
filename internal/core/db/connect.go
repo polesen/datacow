@@ -12,27 +12,41 @@ import (
 // (user:pass@tcp(host:port)/db), sqlite: and sqlite:// paths, native file: URIs,
 // and bare paths ending in .db, .sqlite or .sqlite3.
 func Connect(dsn string) (Client, error) {
-	return connect(dsn, true)
+	return connectWith(dsn, ConnectOptions{}, true)
+}
+
+// ConnectWith connects like Connect, resolving a password from opts when the DSN
+// does not already carry one.
+func ConnectWith(dsn string, opts ConnectOptions) (Client, error) {
+	return connectWith(dsn, opts, true)
 }
 
 // ConnectWritable connects like Connect without the read-only guard. Tests use
 // it to create and drop their own fixtures.
 func ConnectWritable(dsn string) (Client, error) {
-	return connect(dsn, false)
+	return connectWith(dsn, ConnectOptions{}, false)
 }
 
-func connect(dsn string, readOnly bool) (Client, error) {
+func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
+	cred, err := resolveCredential(dsn, opts.Credential)
+	if err != nil {
+		return nil, err
+	}
+	return connect(dsn, cred, readOnly)
+}
+
+func connect(dsn string, cred credential, readOnly bool) (Client, error) {
 	switch {
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
-		return newPostgresClient(dsn, readOnly)
+		return newPostgresClient(dsn, cred, readOnly)
 	case strings.HasPrefix(dsn, "mysql://"):
 		native, err := mysqlURLToNative(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("parse mysql DSN: %w", redactURLError(err))
 		}
-		return newMySQLClient(native, readOnly)
+		return newMySQLClient(native, cred, readOnly)
 	case strings.Contains(dsn, "@tcp("):
-		return newMySQLClient(dsn, readOnly)
+		return newMySQLClient(dsn, cred, readOnly)
 	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
 		return newSQLiteClient(dsn, readOnly)
 	default:

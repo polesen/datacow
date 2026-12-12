@@ -18,10 +18,16 @@ type mysqlClient struct {
 	db *sql.DB
 }
 
-func newMySQLClient(dsn string, readOnly bool) (Client, error) {
+func newMySQLClient(dsn string, cred credential, readOnly bool) (Client, error) {
 	cfg, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse mysql DSN: %w", err)
+	}
+	if cred.user != nil && cfg.User == "" {
+		cfg.User = *cred.user
+	}
+	if cred.password != nil {
+		cfg.Passwd = *cred.password
 	}
 	// Required so datetime columns from information_schema scan into time.Time.
 	cfg.ParseTime = true

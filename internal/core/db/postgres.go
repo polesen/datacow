@@ -20,10 +20,16 @@ type postgresClient struct {
 	db *sql.DB
 }
 
-func newPostgresClient(dsn string, readOnly bool) (Client, error) {
+func newPostgresClient(dsn string, cred credential, readOnly bool) (Client, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres DSN: %w", err)
+	}
+	if cred.user != nil && cfg.User == "" {
+		cfg.User = *cred.user
+	}
+	if cred.password != nil {
+		cfg.Password = *cred.password
 	}
 	var opts []stdlib.OptionOpenDB
 	if readOnly {

@@ -89,9 +89,12 @@ func runTUI(cmd *cobra.Command, args []string) error {
 
 	case len(cfg.Datasources) == 1:
 		// Exactly one configured datasource — connect automatically.
-		connStr = cfg.Datasources[0].ConnectionString
-		activeDatasource = cfg.Datasources[0].Name
-		client, connErr = db.Connect(connStr)
+		ds := cfg.Datasources[0]
+		connStr = ds.ConnectionString
+		activeDatasource = ds.Name
+		client, connErr = db.ConnectWith(connStr, db.ConnectOptions{
+			Credential: credentialSource(ds),
+		})
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -118,6 +121,14 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	p := tea.NewProgram(app)
 	_, err = p.Run()
 	return err
+}
+
+func credentialSource(ds config.DatasourceConfig) db.CredentialSource {
+	return db.CredentialSource{
+		Env:    ds.PasswordEnv,
+		File:   ds.PasswordFile,
+		Helper: ds.CredentialHelper,
+	}
 }
 
 func expandHome(path string) (string, error) {

@@ -37,8 +37,10 @@ path rather than a hack.
   echo for the duration of the read.
 - The entered password lives in memory for the life of the process and is not
   written anywhere.
-- A non-TTY failure message lists `password_env`, the vendor ambient sources, the
-  keychain, and the helper.
+- A non-TTY failure message lists `password_env`, `password_file`, the keychain,
+  the helper, and the vendor ambient sources, neutral sources first.
+- A no-credential failure on any path names the neutral sources first and the
+  vendor files second, in one list.
 
 ## Out of scope / What NOT to change
 
