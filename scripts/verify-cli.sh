@@ -15,6 +15,7 @@ GOLDEN="$ROOT/cmd/testdata/golden"
 
 rm -rf "$WORK"
 mkdir -p "$WORK" "$GOLDEN"
+: >"$WORK/empty.yaml"
 export UPDATE_GOLDEN="${UPDATE_GOLDEN:-0}"
 
 if ! python3 -c 'import sqlite3, sys
@@ -82,6 +83,8 @@ check_exit "unknown dataset exits 3" 3 "not found" \
   "$BIN" query no_such_table --connection-string="$DSN"
 check_exit "missing argument exits 2" 2 "expected 1 argument" \
   "$BIN" query --connection-string="$DSN"
+check_exit "no connection target exits 2" 2 "no connection" \
+  "$BIN" query users --config="$WORK/empty.yaml"
 check_exit "bad connection exits 4" 4 "no such file" \
   "$BIN" query organizations --connection-string="sqlite:///no/such/file.db"
 check_exit "injection-shaped column exits 1" 1 "invalid filter column" \
@@ -99,6 +102,20 @@ elif [ -s "$out" ]; then
   sed 's/^/     /' "$out"
 else
   pass "injection-shaped value stays a parameter"
+fi
+
+# A LIKE pattern may contain =, >, or < without being read as a comparison.
+out="$WORK/like-value.out" err="$WORK/like-value.err" code=0
+"$BIN" query users --connection-string="$DSN" -o jsonl \
+  --filter "email like %=%@no-such-host.invalid" >"$out" 2>"$err" || code=$?
+if [ "$code" -ne 0 ]; then
+  fail "LIKE pattern with comparison characters (exit $code)"
+  sed 's/^/     /' "$err"
+elif [ -s "$out" ]; then
+  fail "LIKE pattern with comparison characters matched rows"
+  sed 's/^/     /' "$out"
+else
+  pass "LIKE pattern keeps comparison characters"
 fi
 
 # A config SQL dataset resolves without a catalog scan; a physical table needs one.

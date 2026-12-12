@@ -301,6 +301,8 @@ func TestParseFilters(t *testing.T) {
 		{raw: "id<5", column: "id", operator: "<", value: "5"},
 		{raw: "name like Ali%", column: "name", operator: "like", value: "Ali%"},
 		{raw: "name LIKE Ali%", column: "name", operator: "like", value: "Ali%"},
+		{raw: "email like %=%@acme.com", column: "email", operator: "like", value: "%=%@acme.com"},
+		{raw: "name like a>b", column: "name", operator: "like", value: "a>b"},
 		{raw: "name=a=b", column: "name", operator: "=", value: "a=b"},
 		{raw: "amount=1>=2", column: "amount", operator: "=", value: "1>=2"},
 		{raw: "note=a like b", column: "note", operator: "=", value: "a like b"},
@@ -419,8 +421,8 @@ func TestConnectionTargetResolution(t *testing.T) {
 	if _, err := resolveTarget(cfg, "", ""); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("ambiguous datasource: got %v, want usage", err)
 	}
-	if _, err := resolveTarget(&config.Config{}, "", ""); err == nil || exitCode(err) != exitConnect {
-		t.Errorf("no datasource: got %v, want connect", err)
+	if _, err := resolveTarget(&config.Config{}, "", ""); err == nil || exitCode(err) != exitUsage {
+		t.Errorf("no datasource: got %v, want usage", err)
 	}
 }
 
@@ -480,6 +482,20 @@ func TestQueryEmptyNameIsUsage(t *testing.T) {
 		if !strings.Contains(stderr, "empty dataset name") {
 			t.Errorf("query %q stderr = %q, want the empty name named", name, stderr)
 		}
+	}
+}
+
+func TestQueryWithoutTargetIsUsage(t *testing.T) {
+	emptyConfig := filepath.Join(t.TempDir(), "none.yaml")
+	_, stderr, err := runCLI(t, "query", "users", "--config", emptyConfig)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := exitCode(err); got != exitUsage {
+		t.Fatalf("exit code = %d, want %d", got, exitUsage)
+	}
+	if !strings.Contains(stderr, "no connection") {
+		t.Errorf("stderr = %q, want connection guidance", stderr)
 	}
 }
 

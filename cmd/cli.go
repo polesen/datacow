@@ -70,13 +70,18 @@ func parseFilter(raw string) (dataset.Filter, error) {
 	if expr == "" {
 		return dataset.Filter{}, usageErrorf("--filter: empty expression")
 	}
-	if index, operator := firstOperator(expr); index > 0 {
-		column := strings.TrimSpace(expr[:index])
-		value := strings.TrimSpace(expr[index+len(operator):])
-		return newFilter(column, operator, value, raw)
+	opIndex, operator := firstOperator(expr)
+	likeIndex, likeColumn, likeValue, hasLike := splitLike(expr)
+	// LIKE wins when its column is a single token and " like " starts before
+	// any comparison operator. That lets a pattern contain =, >, or <, while
+	// "col=a like b" still parses as a comparison whose value contains " like ".
+	if hasLike && (opIndex < 0 || likeIndex < opIndex) && !strings.ContainsAny(likeColumn, " \t") {
+		return newFilter(likeColumn, "like", likeValue, raw)
 	}
-	if column, value, ok := splitLike(expr); ok {
-		return newFilter(column, "like", value, raw)
+	if opIndex > 0 {
+		column := strings.TrimSpace(expr[:opIndex])
+		value := strings.TrimSpace(expr[opIndex+len(operator):])
+		return newFilter(column, operator, value, raw)
 	}
 	return dataset.Filter{}, usageErrorf("--filter %q: expected column=value, column>value, column<value, or 'column like value'", raw)
 }
@@ -97,15 +102,16 @@ func firstOperator(expr string) (int, string) {
 	return index, operator
 }
 
-// splitLike accepts "column like value" with any casing.
-func splitLike(expr string) (string, string, bool) {
+// splitLike accepts "column like value" with any casing and reports where the
+// " like " separator starts.
+func splitLike(expr string) (int, string, string, bool) {
 	index := strings.Index(strings.ToLower(expr), " like ")
 	if index <= 0 {
-		return "", "", false
+		return 0, "", "", false
 	}
 	column := strings.TrimSpace(expr[:index])
 	value := strings.TrimSpace(expr[index+len(" like "):])
-	return column, value, true
+	return index, column, value, true
 }
 
 func newFilter(column, operator, value, raw string) (dataset.Filter, error) {
@@ -276,7 +282,7 @@ func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connecti
 	}
 	switch len(cfg.Datasources) {
 	case 0:
-		return connectionTarget{}, connectError(fmt.Errorf("no connection: pass --connection-string or configure a datasource"))
+		return connectionTarget{}, usageErrorf("no connection: pass --connection-string or configure a datasource")
 	case 1:
 		return targetFromConfig(cfg.Datasources[0]), nil
 	default:
