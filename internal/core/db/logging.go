@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-var _ Client = (*LoggingClient)(nil)
+var (
+	_ Client       = (*LoggingClient)(nil)
+	_ Introspector = (*LoggingClient)(nil)
+)
 
 // LoggingClient wraps a db.Client and logs all calls to a QueryLog.
 type LoggingClient struct {
@@ -49,6 +52,48 @@ func (c *LoggingClient) Indexes(ctx context.Context, table string) ([]Index, err
 	idx, err := c.inner.Indexes(ctx, table)
 	c.log.end(id, int64(len(idx)), err)
 	return idx, err
+}
+
+// IntrospectSchema logs the whole introspect as one entry when the wrapped
+// client can do it in bulk, and falls back to the per-table methods, which log
+// one entry each, when it cannot.
+func (c *LoggingClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	inner, ok := c.inner.(Introspector)
+	if !ok {
+		return c.introspectPerTable(ctx)
+	}
+	ctx, id := c.log.begin(ctx, "schema", "", QueryKindSystem)
+	schemas, err := inner.IntrospectSchema(ctx)
+	c.log.end(id, int64(len(schemas)), err)
+	return schemas, err
+}
+
+func (c *LoggingClient) introspectPerTable(ctx context.Context) ([]TableSchema, error) {
+	entries, err := c.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	schemas := make([]TableSchema, 0, len(entries))
+	for _, e := range entries {
+		cols, err := c.Describe(ctx, e.Name)
+		if err != nil {
+			return nil, err
+		}
+		fks, err := c.ForeignKeys(ctx, e.Name)
+		if err != nil {
+			return nil, err
+		}
+		s := TableSchema{Name: e.Name, Kind: e.Kind, Columns: cols, ForeignKeys: fks}
+		if e.Kind != KindView {
+			idxs, err := c.Indexes(ctx, e.Name)
+			if err != nil {
+				return nil, err
+			}
+			s.Indexes = idxs
+		}
+		schemas = append(schemas, s)
+	}
+	return schemas, nil
 }
 
 func (c *LoggingClient) Query(ctx context.Context, sql string, args ...any) ([]map[string]any, error) {

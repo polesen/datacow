@@ -114,6 +114,62 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 		}
 	})
 
+	t.Run("IntrospectSchema", func(t *testing.T) {
+		introspector, ok := client.(db.Introspector)
+		if !ok {
+			t.Fatal("client does not implement Introspector")
+		}
+		schemas, err := introspector.IntrospectSchema(ctx)
+		if err != nil {
+			t.Fatalf("IntrospectSchema: %v", err)
+		}
+		entries, err := client.ListTables(ctx)
+		if err != nil {
+			t.Fatalf("ListTables: %v", err)
+		}
+		if len(schemas) != len(entries) {
+			t.Fatalf("got %d tables, want %d", len(schemas), len(entries))
+		}
+		for i, e := range entries {
+			s := schemas[i]
+			if s.Name != e.Name || s.Kind != e.Kind {
+				t.Errorf("schema[%d] = %s/%s, want %s/%s", i, s.Name, s.Kind, e.Name, e.Kind)
+				continue
+			}
+
+			cols, err := client.Describe(ctx, e.Name)
+			if err != nil {
+				t.Fatalf("Describe(%s): %v", e.Name, err)
+			}
+			if !slices.Equal(s.Columns, cols) {
+				t.Errorf("%s columns: got %+v, want %+v", e.Name, s.Columns, cols)
+			}
+
+			fks, err := client.ForeignKeys(ctx, e.Name)
+			if err != nil {
+				t.Fatalf("ForeignKeys(%s): %v", e.Name, err)
+			}
+			if !slices.Equal(s.ForeignKeys, fks) {
+				t.Errorf("%s foreign keys: got %+v, want %+v", e.Name, s.ForeignKeys, fks)
+			}
+
+			if e.Kind == db.KindView {
+				if len(s.Indexes) != 0 {
+					t.Errorf("%s is a view but has %d indexes", e.Name, len(s.Indexes))
+				}
+				continue
+			}
+
+			idxs, err := client.Indexes(ctx, e.Name)
+			if err != nil {
+				t.Fatalf("Indexes(%s): %v", e.Name, err)
+			}
+			if !sameIndexes(s.Indexes, idxs) {
+				t.Errorf("%s indexes: got %+v, want %+v", e.Name, s.Indexes, idxs)
+			}
+		}
+	})
+
 	t.Run("PrimaryKeyColumns", func(t *testing.T) {
 		for table, want := range map[string][]string{
 			"dc_customers": {"id"},
@@ -203,4 +259,17 @@ func valueString(v any) string {
 	default:
 		return fmt.Sprint(v)
 	}
+}
+
+// sameIndexes compares index metadata, ignoring nil versus empty slices.
+func sameIndexes(a, b []db.Index) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Unique != b[i].Unique || !slices.Equal(a[i].Columns, b[i].Columns) {
+			return false
+		}
+	}
+	return true
 }

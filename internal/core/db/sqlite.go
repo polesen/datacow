@@ -14,7 +14,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var _ Client = (*sqliteClient)(nil)
+var (
+	_ Client       = (*sqliteClient)(nil)
+	_ Introspector = (*sqliteClient)(nil)
+)
 
 // ErrSQLiteMemory rejects in-memory databases. The driver opens one database
 // per pooled connection, and the executor runs COUNT and data queries
@@ -169,6 +172,121 @@ func (c *sqliteClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 		entries = append(entries, TableEntry{Name: name, Kind: t})
 	}
 	return entries, rows.Err()
+}
+
+// IntrospectSchema returns every table's metadata in four catalog queries: one
+// for the table list and one each for columns, foreign keys and indexes.
+func (c *sqliteClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	entries, err := c.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cols, err := c.introspectColumns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fks, err := c.introspectForeignKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idxs, err := c.introspectIndexes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return assembleTables(entries, cols, fks, idxs), nil
+}
+
+func (c *sqliteClient) introspectColumns(ctx context.Context) (map[string][]Column, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT m.name AS table_name, p.name AS column_name, p.type AS data_type,
+		       p."notnull" AS not_null, p.pk AS pk
+		FROM pragma_table_list m
+		JOIN pragma_table_info(m.name) p
+		WHERE m.schema = 'main'
+		  AND m.type IN ('table', 'view', 'virtual')
+		  AND m.name NOT LIKE 'sqlite_%'
+		ORDER BY m.name, p.cid
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	cols := map[string][]Column{}
+	for rows.Next() {
+		var table string
+		var col Column
+		var notNull, pk int
+		if err := rows.Scan(&table, &col.Name, &col.Type, &notNull, &pk); err != nil {
+			return nil, err
+		}
+		// A rowid alias reports notnull=0 but a primary key is never NULL.
+		col.Nullable = notNull == 0 && pk == 0
+		cols[table] = append(cols[table], col)
+	}
+	return cols, rows.Err()
+}
+
+func (c *sqliteClient) introspectForeignKeys(ctx context.Context) (map[string][]ForeignKey, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT m.name AS table_name, f."from" AS from_col,
+		       f."table" AS ref_table, f."to" AS ref_col
+		FROM pragma_table_list m
+		JOIN pragma_foreign_key_list(m.name) f
+		WHERE m.schema = 'main'
+		  AND m.type IN ('table', 'view', 'virtual')
+		  AND m.name NOT LIKE 'sqlite_%'
+		ORDER BY m.name, f.id, f.seq
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect foreign keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	fks := map[string][]ForeignKey{}
+	for rows.Next() {
+		var table string
+		var fk ForeignKey
+		if err := rows.Scan(&table, &fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+			return nil, err
+		}
+		fks[table] = append(fks[table], fk)
+	}
+	return fks, rows.Err()
+}
+
+func (c *sqliteClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT m.name AS table_name, il.name AS index_name,
+		       il."unique" AS is_unique, ii.name AS column_name
+		FROM pragma_table_list m
+		JOIN pragma_index_list(m.name) il
+		JOIN pragma_index_info(il.name) ii
+		WHERE m.schema = 'main'
+		  AND m.type IN ('table', 'virtual')
+		  AND m.name NOT LIKE 'sqlite_%'
+		ORDER BY m.name, il.name, ii.seqno
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("introspect indexes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	b := &indexBuilder{}
+	for rows.Next() {
+		var table, name string
+		var unique bool
+		// An expression index reports a NULL column name.
+		var column sql.NullString
+		if err := rows.Scan(&table, &name, &unique, &column); err != nil {
+			return nil, err
+		}
+		b.add(table, name, unique, column.String)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return b.byTable(), nil
 }
 
 func (c *sqliteClient) Describe(ctx context.Context, table string) ([]Column, error) {
