@@ -1,0 +1,10 @@
+name: recent_orgs
+kind: dataset
+
+columns
+name  type  nullable
+----  ----  --------
+name        unknown
+plan        unknown
+
+indexes and foreign keys are not applicable to a sql dataset

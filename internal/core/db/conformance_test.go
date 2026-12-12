@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/schema"
 )
 
 // conformanceFixture is a database that already holds the conformance schema.
@@ -182,6 +183,63 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 			if !slices.Equal(got, want) {
 				t.Errorf("PrimaryKeyColumns(%s) = %v, want %v", table, got, want)
 			}
+		}
+	})
+
+	// LoadTable lives here rather than in the schema package so every driver's
+	// assertion runs against this suite's fixture. A separate fixture in that
+	// package would create and drop tables in the shared test database while
+	// this suite enumerates it.
+	t.Run("LoadTable", func(t *testing.T) {
+		customers, err := schema.LoadTable(ctx, client, "dc_customers")
+		if err != nil {
+			t.Fatalf("LoadTable(dc_customers): %v", err)
+		}
+		if customers.Kind != db.KindTable || len(customers.Columns) != 3 {
+			t.Errorf("dc_customers = %+v", customers.Table)
+		}
+		if !slices.Equal(customers.PrimaryKey, []string{"id"}) {
+			t.Errorf("dc_customers primary key = %v, want [id]", customers.PrimaryKey)
+		}
+		foundIndex := false
+		for _, idx := range customers.Indexes {
+			if idx.Name == "dc_customers_email_idx" && idx.Unique && slices.Equal(idx.Columns, []string{"email"}) {
+				foundIndex = true
+			}
+		}
+		if !foundIndex {
+			t.Errorf("dc_customers_email_idx missing from %+v", customers.Indexes)
+		}
+
+		orders, err := schema.LoadTable(ctx, client, "dc_orders")
+		if err != nil {
+			t.Fatalf("LoadTable(dc_orders): %v", err)
+		}
+		wantFK := db.ForeignKey{Column: "customer_id", ReferencedTable: "dc_customers", ReferencedColumn: "id"}
+		if len(orders.ForeignKeys) != 1 || orders.ForeignKeys[0] != wantFK {
+			t.Errorf("dc_orders foreign keys = %+v, want [%+v]", orders.ForeignKeys, wantFK)
+		}
+
+		if pair, err := schema.LoadTable(ctx, client, "dc_pair"); err != nil {
+			t.Fatalf("LoadTable(dc_pair): %v", err)
+		} else if !slices.Equal(pair.PrimaryKey, []string{"a", "b"}) {
+			t.Errorf("dc_pair primary key = %v, want [a b]", pair.PrimaryKey)
+		}
+
+		if probe, err := schema.LoadTable(ctx, client, "dc_probe"); err != nil {
+			t.Fatalf("LoadTable(dc_probe): %v", err)
+		} else if len(probe.PrimaryKey) != 0 {
+			t.Errorf("dc_probe primary key = %v, want none", probe.PrimaryKey)
+		}
+
+		if view, err := schema.LoadTable(ctx, client, "dc_active_customers"); err != nil {
+			t.Fatalf("LoadTable(view): %v", err)
+		} else if view.Kind != db.KindView || len(view.Indexes) != 0 {
+			t.Errorf("view = %+v, want kind view and no indexes", view.Table)
+		}
+
+		if _, err := schema.LoadTable(ctx, client, "dc_missing"); err == nil {
+			t.Error("LoadTable(dc_missing) succeeded, want an error")
 		}
 	})
 

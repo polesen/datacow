@@ -322,6 +322,33 @@ else
   pass "config SQL dataset skips the catalog"
 fi
 
+# --- schema commands ---------------------------------------------------------
+S=(--connection-string="$DSN")
+
+check_stdout "tables table" tables.txt "$BIN" tables "${S[@]}" -o table
+check_stdout "tables json" tables.json "$BIN" tables "${S[@]}" -o json
+check_stdout "tables piped default" tables.jsonl "$BIN" tables "${S[@]}"
+check_stdout "describe table" describe_users.txt "$BIN" describe users "${S[@]}" -o table
+check_stdout "describe json" describe_users.json "$BIN" describe users "${S[@]}" -o json
+check_stdout "describe jsonl" describe_users.jsonl "$BIN" describe users "${S[@]}" -o jsonl
+check_stdout "indexes table" indexes_users.txt "$BIN" indexes users "${S[@]}" -o table
+check_stdout "indexes json" indexes_users.json "$BIN" indexes users "${S[@]}" -o json
+check_stdout "fks table" fks_users.txt "$BIN" fks users "${S[@]}" -o table
+check_stdout "fks json" fks_users.json "$BIN" fks users "${S[@]}" -o json
+check_stdout "describe sql dataset" describe_recent_orgs.txt \
+  "$BIN" describe recent_orgs --config="$WORK/datacow.yaml" "${S[@]}" -o table
+
+check_exit "describe unknown exits 3" 3 "did you mean" \
+  "$BIN" describe usr "${S[@]}"
+check_exit "indexes unknown exits 3" 3 "not found" \
+  "$BIN" indexes no_such_table "${S[@]}"
+check_exit "stats unsupported on sqlite" 1 "statistics not available" \
+  "$BIN" stats users "${S[@]}"
+check_exit "schema file format exits 2" 2 "unknown output format" \
+  "$BIN" tables "${S[@]}" -o csv
+check_exit "stats unknown exits 3" 3 "not found" \
+  "$BIN" stats no_such_table "${S[@]}"
+
 if [ "$failures" -ne 0 ]; then
   echo "verify-cli: $failures check(s) failed; output in $WORK" >&2
   exit 1

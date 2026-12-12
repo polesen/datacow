@@ -1,0 +1,31 @@
+name: users
+kind: table
+
+columns
+name             type          nullable
+---------------  ------------  --------
+id               BIGSERIAL     no
+organization_id  BIGINT        no
+email            VARCHAR(255)  no
+first_name       VARCHAR(100)  yes
+last_name        VARCHAR(100)  yes
+full_name        VARCHAR(255)  yes
+avatar_url       TEXT          yes
+status           VARCHAR(50)   yes
+last_login       TIMESTAMP     yes
+created_at       TIMESTAMP     yes
+updated_at       TIMESTAMP     yes
+
+primary key
+id
+
+indexes
+name                      unique  columns
+------------------------  ------  -------
+sqlite_autoindex_users_1  yes     id
+sqlite_autoindex_users_2  yes     email
+
+foreign keys
+column           references_table  references_column
+---------------  ----------------  -----------------
+organization_id  organizations     id

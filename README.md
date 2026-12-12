@@ -183,6 +183,20 @@ datacow query orders --connection-string="$DATACOW_DSN" --export out.xlsx
 
 # Every name query and export accept, with its kind and parent table
 datacow datasets list --config datacow.yaml
+
+# What physical tables and views the datasource has
+datacow tables --connection-string="$DATACOW_DSN"
+
+# Columns, primary key, indexes, and foreign keys for one name
+datacow describe users --connection-string="$DATACOW_DSN"
+
+# Indexes and foreign keys as JSON, for a script
+datacow indexes users --connection-string="$DATACOW_DSN" -o json
+datacow fks users --connection-string="$DATACOW_DSN" -o json \
+  | jq -r '.[] | "\(.column) -> \(.references_table).\(.references_column)"'
+
+# Catalog statistics: row estimate, sizes, last analyze/vacuum (not SQLite)
+datacow stats users --connection-string="$DATACOW_DSN" -o json
 ```
 
 `--filter` takes `column=value`, `column>value`, `column<value`,
@@ -222,6 +236,25 @@ filter replaces the saved filter on the same column and keeps the others.
 
 A positional argument or a flag is never replaced by an environment value.
 Passing both a dataset argument and `--dataset` is a usage error.
+
+`tables` lists the physical catalog, not the names `query` accepts. `describe
+<name>` resolves any name `query` accepts: a table or view reads the catalog, a
+perspective describes its parent table, and a configured SQL dataset reports the
+columns its query returns, with types empty and nullability unknown, and says
+that indexes and foreign keys do not apply. `indexes <table>` and `fks <table>`
+take a physical table and print one row per index or outbound foreign key. An
+unknown name exits 3 with a suggestion when a nearby name exists.
+
+`stats <table>` reports the catalog's row estimate, byte sizes, description, last
+analyze and vacuum, creation time, engine, and next auto-increment. A field the
+driver cannot report is `null`, never `0`. SQLite does not implement statistics,
+so the command exits 1 with `statistics not available`. The other four work on
+every driver.
+
+All five schema commands accept `-o table`, `-o json`, or `-o jsonl`, plus
+`--datasource`. A terminal defaults to a table and a pipe to JSON lines, matching
+`query`. The JSON shapes are stable: `tables`, `indexes`, and `fks` are arrays,
+`describe` and `stats` are single objects.
 
 Exit codes: `0` success, `1` query or runtime failure, `2` usage error, `3`
 unknown dataset, table, or datasource, `4` connection or authentication failure.

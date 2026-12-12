@@ -55,6 +55,18 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
 		`CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, total REAL)`,
 		`CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT)`,
 
+		// Schema fixtures: a foreign key, an index, a view, and a table with no
+		// primary key.
+		`CREATE TABLE accounts (id INTEGER PRIMARY KEY, label TEXT NOT NULL)`,
+		`CREATE TABLE members (
+			id         INTEGER PRIMARY KEY,
+			account_id INTEGER NOT NULL REFERENCES accounts(id),
+			email      TEXT
+		)`,
+		`CREATE INDEX members_email_idx ON members(email)`,
+		`CREATE TABLE audit_lines (body TEXT)`,
+		`CREATE VIEW active_members AS SELECT id, email FROM members`,
+
 		// Values that exercise CSV/TSV quoting and formula-like prefixes.
 		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)`,
 		`INSERT INTO notes VALUES (1, 'plain')`,

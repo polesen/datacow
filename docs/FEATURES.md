@@ -95,6 +95,16 @@ datacow export [<dataset>] --to <path>
 | Describe datasource | `datacow datasources describe <name>` | Driver, address, database, user, password source, TLS mode; `--connect` adds `connect: ok` or the failure | `TestAC_CLI11_Datasources` |
 | List names | `datacow datasets list` | Every addressable name with kind, plus the parent table when it differs; bare `datasets` prints help | `TestAC_CLI01_QueryOutput`, `TestDatasetsParentPrintsHelp` |
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
+| List names | `datacow datasets` | Every addressable name with kind: table, view, dataset, or perspective | `cmd/cli_test.go`, `scripts/verify-cli.sh` |
+| Physical catalog | `datacow tables` | Every table and view with kind; no configured datasets or perspectives | `TestAC_CLI07_Tables`, `scripts/verify-cli.sh` |
+| Describe | `datacow describe <name>` | Columns with type and nullability, primary key, indexes, outbound foreign keys | `TestAC_CLI08_DescribeTable`, `scripts/verify-cli.sh` |
+| Describe a SQL dataset | `datacow describe <dataset>` | The query's columns in order; primary key, index, and FK sections are null and the table view says they do not apply | `TestAC_CLI09_DescribeDataset`, `scripts/verify-cli.sh` |
+| Indexes | `datacow indexes <table>` | Name, unique, columns per index | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Foreign keys | `datacow fks <table>` | Column, referenced table, referenced column; outbound only | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Statistics | `datacow stats <table>` | Row estimate, sizes, description, last analyze/vacuum, created, engine, next auto-increment; null when unknown; SQLite exits 1 | `TestAC_CLI10b_StatsJSONPostgres`, `scripts/verify-cli.sh` |
+| Schema formats | `-o table`, `-o json`, `-o jsonl` | Table on a terminal, JSON lines when piped; JSON shapes stable | `TestAC_CLI07_Tables`, `TestAC_CLI09_DescribeDataset` |
+| Unknown table | `datacow describe nope` | Exit 3 and a suggestion when a nearby name exists | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
+| Query rows | `datacow query <name>` | Rows on stdout, no TUI; a perspective's saved columns/filters/sort apply | `cmd/cli_test.go`, `internal/core/dataset/stream_test.go` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
 | File formats | `-o csv`, `-o tsv`, `-o xlsx` | Delimited text or a workbook on stdout; a terminal never truncates a file format | `TestQueryCSVAndTSVToStdout`, `TestQueryCSVOnTerminalHasNoCap` |
 | Export command | `datacow export <dataset> --to PATH` | Rows go to the file, nothing to stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; `--to` is required | `TestAC_CLI13_ExportCommand`, `scripts/verify-cli.sh` |

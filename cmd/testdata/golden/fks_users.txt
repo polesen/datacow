@@ -1,0 +1,3 @@
+column           references_table  references_column
+---------------  ----------------  -----------------
+organization_id  organizations     id

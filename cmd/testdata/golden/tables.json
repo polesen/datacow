@@ -1,0 +1,318 @@
+[
+  {
+    "name": "alert_assignments",
+    "kind": "table"
+  },
+  {
+    "name": "alerts",
+    "kind": "table"
+  },
+  {
+    "name": "analytics_events",
+    "kind": "table"
+  },
+  {
+    "name": "analytics_snapshots",
+    "kind": "table"
+  },
+  {
+    "name": "api_keys",
+    "kind": "table"
+  },
+  {
+    "name": "api_logs",
+    "kind": "table"
+  },
+  {
+    "name": "articles",
+    "kind": "table"
+  },
+  {
+    "name": "audit_logs",
+    "kind": "table"
+  },
+  {
+    "name": "change_logs",
+    "kind": "table"
+  },
+  {
+    "name": "comments",
+    "kind": "table"
+  },
+  {
+    "name": "conversions",
+    "kind": "table"
+  },
+  {
+    "name": "custom_field_definitions",
+    "kind": "table"
+  },
+  {
+    "name": "custom_field_values",
+    "kind": "table"
+  },
+  {
+    "name": "dashboards",
+    "kind": "table"
+  },
+  {
+    "name": "data_connections",
+    "kind": "table"
+  },
+  {
+    "name": "documents",
+    "kind": "table"
+  },
+  {
+    "name": "endpoint_performance",
+    "kind": "table"
+  },
+  {
+    "name": "entity_metadata",
+    "kind": "table"
+  },
+  {
+    "name": "error_logs",
+    "kind": "table"
+  },
+  {
+    "name": "events",
+    "kind": "table"
+  },
+  {
+    "name": "export_jobs",
+    "kind": "table"
+  },
+  {
+    "name": "feature_flags",
+    "kind": "table"
+  },
+  {
+    "name": "feature_usage",
+    "kind": "table"
+  },
+  {
+    "name": "file_permissions",
+    "kind": "table"
+  },
+  {
+    "name": "file_shares",
+    "kind": "table"
+  },
+  {
+    "name": "file_versions",
+    "kind": "table"
+  },
+  {
+    "name": "files",
+    "kind": "table"
+  },
+  {
+    "name": "help_articles",
+    "kind": "table"
+  },
+  {
+    "name": "integrations",
+    "kind": "table"
+  },
+  {
+    "name": "invoice_items",
+    "kind": "table"
+  },
+  {
+    "name": "invoices",
+    "kind": "table"
+  },
+  {
+    "name": "mentions",
+    "kind": "table"
+  },
+  {
+    "name": "metrics",
+    "kind": "table"
+  },
+  {
+    "name": "notifications",
+    "kind": "table"
+  },
+  {
+    "name": "optimization_suggestions",
+    "kind": "table"
+  },
+  {
+    "name": "order_items",
+    "kind": "table"
+  },
+  {
+    "name": "orders",
+    "kind": "table"
+  },
+  {
+    "name": "organizations",
+    "kind": "table"
+  },
+  {
+    "name": "page_views",
+    "kind": "table"
+  },
+  {
+    "name": "pages",
+    "kind": "table"
+  },
+  {
+    "name": "payments",
+    "kind": "table"
+  },
+  {
+    "name": "performance_metrics",
+    "kind": "table"
+  },
+  {
+    "name": "plans",
+    "kind": "table"
+  },
+  {
+    "name": "product_images",
+    "kind": "table"
+  },
+  {
+    "name": "product_pricing",
+    "kind": "table"
+  },
+  {
+    "name": "product_reviews",
+    "kind": "table"
+  },
+  {
+    "name": "product_variants",
+    "kind": "table"
+  },
+  {
+    "name": "products",
+    "kind": "table"
+  },
+  {
+    "name": "projects",
+    "kind": "table"
+  },
+  {
+    "name": "query_performance",
+    "kind": "table"
+  },
+  {
+    "name": "report_results",
+    "kind": "table"
+  },
+  {
+    "name": "reports",
+    "kind": "table"
+  },
+  {
+    "name": "resource_usage",
+    "kind": "table"
+  },
+  {
+    "name": "roles",
+    "kind": "table"
+  },
+  {
+    "name": "scheduled_reports",
+    "kind": "table"
+  },
+  {
+    "name": "settings",
+    "kind": "table"
+  },
+  {
+    "name": "shipments",
+    "kind": "table"
+  },
+  {
+    "name": "stock_forecasts",
+    "kind": "table"
+  },
+  {
+    "name": "stock_levels",
+    "kind": "table"
+  },
+  {
+    "name": "stock_movements",
+    "kind": "table"
+  },
+  {
+    "name": "subscriptions",
+    "kind": "table"
+  },
+  {
+    "name": "support_tickets",
+    "kind": "table"
+  },
+  {
+    "name": "sync_job_runs",
+    "kind": "table"
+  },
+  {
+    "name": "sync_jobs",
+    "kind": "table"
+  },
+  {
+    "name": "teams",
+    "kind": "table"
+  },
+  {
+    "name": "templates",
+    "kind": "table"
+  },
+  {
+    "name": "ticket_messages",
+    "kind": "table"
+  },
+  {
+    "name": "uptime_checks",
+    "kind": "table"
+  },
+  {
+    "name": "usage_billing",
+    "kind": "table"
+  },
+  {
+    "name": "usage_quotas",
+    "kind": "table"
+  },
+  {
+    "name": "user_feedback",
+    "kind": "table"
+  },
+  {
+    "name": "user_team_memberships",
+    "kind": "table"
+  },
+  {
+    "name": "users",
+    "kind": "table"
+  },
+  {
+    "name": "visualizations",
+    "kind": "table"
+  },
+  {
+    "name": "warehouses",
+    "kind": "table"
+  },
+  {
+    "name": "watches",
+    "kind": "table"
+  },
+  {
+    "name": "webhooks",
+    "kind": "table"
+  },
+  {
+    "name": "workspace_members",
+    "kind": "table"
+  },
+  {
+    "name": "workspaces",
+    "kind": "table"
+  }
+]
