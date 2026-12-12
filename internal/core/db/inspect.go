@@ -1,6 +1,7 @@
 package db
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -43,7 +44,7 @@ func Inspect(dsn string, opts ConnectOptions) Inspection {
 	case isPostgresDSN(dsn):
 		cfg, perr := pgx.ParseConfig(dsn)
 		if perr != nil {
-			insp.Err = firstError(insp.Err, perr)
+			insp.Err = firstError(insp.Err, redactParseError(perr, dsn))
 			return insp
 		}
 		insp.Driver = "postgres"
@@ -60,14 +61,14 @@ func Inspect(dsn string, opts ConnectOptions) Inspection {
 		if strings.HasPrefix(dsn, "mysql://") {
 			converted, cerr := mysqlURLToNative(dsn)
 			if cerr != nil {
-				insp.Err = firstError(insp.Err, cerr)
+				insp.Err = firstError(insp.Err, redactParseError(cerr, dsn))
 				return insp
 			}
 			native = converted
 		}
 		cfg, cerr := mysql.ParseDSN(native)
 		if cerr != nil {
-			insp.Err = firstError(insp.Err, cerr)
+			insp.Err = firstError(insp.Err, redactParseError(cerr, native))
 			return insp
 		}
 		insp.Driver = "mysql"
@@ -100,4 +101,22 @@ func firstError(a, b error) error {
 		return a
 	}
 	return b
+}
+
+// redactParseError removes credentials from a parser error. Some parsers echo
+// the DSN they were given, so the raw input is replaced with its redacted form.
+// This keeps Inspection.Err safe to print from config check and describe.
+func redactParseError(err error, raw string) error {
+	if err == nil {
+		return nil
+	}
+	err = redactURLError(err)
+	message := err.Error()
+	if redacted := RedactDSN(raw); redacted != raw {
+		message = strings.ReplaceAll(message, raw, redacted)
+	}
+	if message == err.Error() {
+		return err
+	}
+	return errors.New(message)
 }

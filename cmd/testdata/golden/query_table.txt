@@ -1,0 +1,5 @@
+name              plan
+----------------  ----------
+Acme Corp         enterprise
+Digital Ventures  pro
+Education Hub     starter

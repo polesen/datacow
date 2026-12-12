@@ -89,6 +89,37 @@ func TestInspect_ConfiguredSourceError(t *testing.T) {
 	}
 }
 
+func TestInspect_MalformedMySQLRedactsPassword(t *testing.T) {
+	const secret = "sup3rsecret"
+
+	t.Run("url form", func(t *testing.T) {
+		insp := db.Inspect("mysql://datacow:"+secret+"@127.0.0.1:bad/app", db.ConnectOptions{})
+		if insp.Err == nil {
+			t.Fatal("expected a parse error")
+		}
+		assertRedacted(t, insp.Err.Error(), secret)
+	})
+
+	t.Run("postgres url form", func(t *testing.T) {
+		insp := db.Inspect("postgres://datacow:"+secret+"@127.0.0.1:bad/app", db.ConnectOptions{})
+		if insp.Err == nil {
+			t.Fatal("expected a parse error")
+		}
+		assertRedacted(t, insp.Err.Error(), secret)
+	})
+}
+
+// assertRedacted fails when message carries secret or lacks the redaction mark.
+func assertRedacted(t *testing.T, message, secret string) {
+	t.Helper()
+	if strings.Contains(message, secret) {
+		t.Fatalf("error leaks the password: %s", message)
+	}
+	if !strings.Contains(message, "xxxxx") {
+		t.Fatalf("error does not show the redacted form: %s", message)
+	}
+}
+
 func TestInspect_Unsupported(t *testing.T) {
 	insp := db.Inspect("bogus sup3rsecret string", db.ConnectOptions{})
 	if insp.Err == nil {

@@ -193,6 +193,29 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 		}
 	})
 
+	t.Run("QueryColumnNames", func(t *testing.T) {
+		provider, ok := client.(db.QueryColumnProvider)
+		if !ok {
+			t.Fatal("client does not implement QueryColumnProvider")
+		}
+		const query = "SELECT name, email FROM dc_customers"
+		names, err := provider.QueryColumnNames(ctx, query)
+		if err != nil {
+			t.Fatalf("QueryColumnNames: %v", err)
+		}
+		if !slices.Equal(names, []string{"name", "email"}) {
+			t.Errorf("names = %v, want [name email]", names)
+		}
+		// An empty result still reports the columns, unlike a query that reads rows.
+		names, err = provider.QueryColumnNames(ctx, query+" WHERE name = "+client.Placeholder(1), "Nobody")
+		if err != nil {
+			t.Fatalf("QueryColumnNames empty: %v", err)
+		}
+		if !slices.Equal(names, []string{"name", "email"}) {
+			t.Errorf("names on empty result = %v, want [name email]", names)
+		}
+	})
+
 	t.Run("Query", func(t *testing.T) {
 		rows, err := client.Query(ctx, "SELECT name, email FROM dc_customers WHERE name = "+client.Placeholder(1), "Alice")
 		if err != nil {

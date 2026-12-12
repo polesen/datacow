@@ -75,6 +75,31 @@ statistics are not available.
 | Help | `?` | Full-screen `Keybindings` overlay; `?`/`Esc` closes | `views` tests |
 | Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `TestE2E_SmokeFlow` |
 
+## Headless CLI
+
+`datasources`, `datasets`, and `query` run without the TUI. Output goes to
+stdout, diagnostics to stderr, and exit codes are stable for scripts. Commands
+are grouped by resource:
+
+```
+datacow datasources list
+datacow datasources describe <name> [--connect]
+datacow datasets list
+datacow query [<dataset>]
+```
+
+| Flow | Command | Expected output | Tests |
+|---|---|---|---|
+| List datasources | `datacow datasources list` | Name, driver, address, database, and a redacted error for a bad entry; no connection and no password | `TestAC_CLI11_Datasources`, `scripts/verify-cli.sh` |
+| Describe datasource | `datacow datasources describe <name>` | Driver, address, database, user, password source, TLS mode; `--connect` adds `connect: ok` or the failure | `TestAC_CLI11_Datasources` |
+| List names | `datacow datasets list` | Every addressable name with kind, plus the parent table when it differs; bare `datasets` prints help | `TestAC_CLI01_QueryOutput`, `TestDatasetsParentPrintsHelp` |
+| Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
+| Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
+| Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100 | `TestAC_CLI03_TTYPipePolicy` |
+| Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
+| Unknown object | unknown dataset or datasource | Exit 3, with a suggestion when a nearby name exists | `TestAC_CLI02_UnknownNameExit3`, `TestAC_CLI11_Datasources` |
+| Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
+
 ## Smoke flow used by `scripts/verify-tui.sh`
 
 `TestE2E_SmokeFlow` runs the real binary on a pseudo-terminal and asserts on the

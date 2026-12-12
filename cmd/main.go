@@ -18,13 +18,27 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
+	if err := newRootCommand().Execute(); err != nil {
+		os.Exit(exitCode(err))
+	}
+}
+
+func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:          "datacow",
 		Short:        "Like k9s or lazygit, but for databases.",
 		Version:      version,
 		SilenceUsage: true,
+		Args:         rootArgs,
 		RunE:         runTUI,
 	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return &exitError{code: exitUsage, err: err}
+	})
+	// Cobra applies this default inside its legacy unknown-command path, which
+	// rootArgs replaces when it validates arguments. Set it here to keep the
+	// "did you mean" hint.
+	root.SuggestionsMinimumDistance = 2
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
@@ -44,10 +58,10 @@ func main() {
 
 	root.AddCommand(serve)
 	root.AddCommand(newConfigCommand())
-
-	if err := root.Execute(); err != nil {
-		os.Exit(1)
-	}
+	root.AddCommand(newDatasourcesCommand())
+	root.AddCommand(newDatasetsCommand())
+	root.AddCommand(newQueryCommand())
+	return root
 }
 
 func runTUI(cmd *cobra.Command, args []string) error {
@@ -68,19 +82,8 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	if queryLogPath == "" {
 		queryLogPath = cfg.QueryLog
 	}
-	var queryLogSink db.QuerySink
-	if queryLogPath != "" {
-		if path, err := expandHome(queryLogPath); err != nil {
-			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
-		} else if sink, err := db.NewFileSink(path); err != nil {
-			fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
-		} else {
-			queryLogSink = sink
-			// Best effort: the session is ending and there is no caller left
-			// to report a close error to.
-			defer func() { _ = sink.Close() }()
-		}
-	}
+	queryLogSink, closeQueryLog := openQueryLogSink(queryLogPath)
+	defer closeQueryLog()
 
 	var (
 		client           db.Client

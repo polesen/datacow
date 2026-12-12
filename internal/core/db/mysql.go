@@ -11,9 +11,10 @@ import (
 )
 
 var (
-	_ Client        = (*mysqlClient)(nil)
-	_ Introspector  = (*mysqlClient)(nil)
-	_ StatsProvider = (*mysqlClient)(nil)
+	_ Client              = (*mysqlClient)(nil)
+	_ Introspector        = (*mysqlClient)(nil)
+	_ StatsProvider       = (*mysqlClient)(nil)
+	_ QueryColumnProvider = (*mysqlClient)(nil)
 )
 
 type mysqlClient struct {
@@ -357,6 +358,15 @@ func (c *mysqlClient) Query(ctx context.Context, query string, args ...any) ([]m
 		result = append(result, row)
 	}
 	return result, rows.Err()
+}
+
+func (c *mysqlClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := queryContext(ctx, c.db, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return rows.Columns()
 }
 
 func (c *mysqlClient) Placeholder(_ int) string {

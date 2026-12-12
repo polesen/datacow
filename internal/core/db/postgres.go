@@ -13,9 +13,10 @@ import (
 )
 
 var (
-	_ Client        = (*postgresClient)(nil)
-	_ Introspector  = (*postgresClient)(nil)
-	_ StatsProvider = (*postgresClient)(nil)
+	_ Client              = (*postgresClient)(nil)
+	_ Introspector        = (*postgresClient)(nil)
+	_ StatsProvider       = (*postgresClient)(nil)
+	_ QueryColumnProvider = (*postgresClient)(nil)
 )
 
 type postgresClient struct {
@@ -409,6 +410,15 @@ func (c *postgresClient) Query(ctx context.Context, query string, args ...any) (
 		result = append(result, row)
 	}
 	return result, rows.Err()
+}
+
+func (c *postgresClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := queryContext(ctx, c.db, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query columns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return rows.Columns()
 }
 
 func (c *postgresClient) Placeholder(n int) string {

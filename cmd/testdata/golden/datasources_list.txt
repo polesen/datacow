@@ -1,0 +1,5 @@
+name    driver   address  database                           error
+------  -------  -------  ---------------------------------  ---------------------------------------------------------------------
+sample  sqlite            sqlite://.tmp/datacow_sample.db
+other   sqlite            sqlite://.tmp/cli-verify/other.db
+broken  unknown                                              parse "mysql:xxxxx@127.0.0.1:bad/app": invalid port ":bad" after host

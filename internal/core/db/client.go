@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -95,6 +96,18 @@ type TableSchema struct {
 	Columns     []Column
 	ForeignKeys []ForeignKey
 	Indexes     []Index
+}
+
+// ErrColumnNamesUnsupported reports that a client cannot report a query's
+// column names. A wrapper such as LoggingClient returns it when the client it
+// wraps does not implement QueryColumnProvider, so callers can fall back.
+var ErrColumnNamesUnsupported = errors.New("query column names not supported")
+
+// QueryColumnProvider is an optional interface drivers can implement to report
+// the column names a query returns, in order, without reading its rows. Callers
+// must type-assert the Client to QueryColumnProvider before calling.
+type QueryColumnProvider interface {
+	QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error)
 }
 
 // Introspector is an optional interface drivers can implement to return the

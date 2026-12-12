@@ -2,8 +2,10 @@ package dataset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/polesen/datacow/internal/core/db"
@@ -186,7 +188,9 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 }
 
 // columns returns column metadata for the dataset.
-// For table datasets it uses Describe; for SQL datasets it fetches one row to read map keys.
+// For table datasets it uses Describe. For SQL datasets it asks the driver for
+// the query's column names, which keeps their order; clients that cannot report
+// names fall back to the map keys of one probe row, sorted for stability.
 func (e *Executor) columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
 		if !identRe.MatchString(ds.Table) {
@@ -194,20 +198,39 @@ func (e *Executor) columns(ctx context.Context, ds Dataset) ([]db.Column, error)
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
-	// SQL dataset: Query returns []map[string]any — column names come from map keys.
+	probe := "SELECT * FROM (" + ds.SQL + ") AS _dc_schema LIMIT 1"
+	if provider, ok := e.client.(db.QueryColumnProvider); ok {
+		names, err := provider.QueryColumnNames(ctx, probe)
+		if err == nil {
+			return columnsFromNames(names), nil
+		}
+		if !errors.Is(err, db.ErrColumnNamesUnsupported) {
+			return nil, fmt.Errorf("schema probe: %w", err)
+		}
+	}
 	// LIMIT 1 is the minimum needed; LIMIT 0 always returns empty with no key metadata.
-	rows, err := e.client.Query(ctx, "SELECT * FROM ("+ds.SQL+") AS _dc_schema LIMIT 1")
+	rows, err := e.client.Query(ctx, probe)
 	if err != nil {
 		return nil, fmt.Errorf("schema probe: %w", err)
 	}
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	cols := make([]db.Column, 0, len(rows[0]))
+	names := make([]string, 0, len(rows[0]))
 	for name := range rows[0] {
-		cols = append(cols, db.Column{Name: name})
+		names = append(names, name)
 	}
-	return cols, nil
+	sort.Strings(names)
+	return columnsFromNames(names), nil
+}
+
+// columnsFromNames builds unnamed column metadata in the given order.
+func columnsFromNames(names []string) []db.Column {
+	cols := make([]db.Column, len(names))
+	for i, name := range names {
+		cols[i] = db.Column{Name: name}
+	}
+	return cols
 }
 
 // fromClause returns the SQL FROM target for a dataset.

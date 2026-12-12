@@ -1,0 +1,401 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
+	"github.com/polesen/datacow/internal/core/config"
+	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/render"
+)
+
+// ttyRowCap is the default number of rows a query prints to a terminal. A pipe
+// gets every row.
+const ttyRowCap = 100
+
+// stdoutIsTerminal is a seam for tests; the process uses the real stdout.
+var stdoutIsTerminal = func() bool { return term.IsTerminal(os.Stdout.Fd()) }
+
+// resolveFormat picks the output format: the flag value, or a table on a
+// terminal and JSON lines when piped.
+func resolveFormat(format string, isTerminal bool) (render.Format, error) {
+	if format == "" {
+		format = string(render.FormatJSONL)
+		if isTerminal {
+			format = string(render.FormatTable)
+		}
+	}
+	parsed, err := render.ParseFormat(format)
+	if err != nil {
+		return "", usageErrorf("%v", err)
+	}
+	return parsed, nil
+}
+
+// outputPolicy resolves the format and row cap from the flags and whether
+// stdout is a terminal. A terminal gets a readable table capped at a screenful;
+// a pipe gets JSON lines and no cap, so the run follows the data.
+func outputPolicy(format string, limit int, limitSet, isTerminal bool) (render.Format, *int, error) {
+	parsed, err := resolveFormat(format, isTerminal)
+	if err != nil {
+		return "", nil, err
+	}
+	if !limitSet {
+		if isTerminal {
+			rows := ttyRowCap
+			return parsed, &rows, nil
+		}
+		return parsed, nil, nil
+	}
+	if limit < 0 {
+		return "", nil, usageErrorf("--limit must be zero or greater")
+	}
+	if limit == 0 {
+		return parsed, nil, nil
+	}
+	return parsed, &limit, nil
+}
+
+// parseFilters turns repeatable --filter values into query conditions. Values
+// stay strings: the executor passes them as parameters.
+func parseFilters(values []string) ([]dataset.Filter, error) {
+	filters := make([]dataset.Filter, 0, len(values))
+	for _, raw := range values {
+		filter, err := parseFilter(raw)
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, filter)
+	}
+	return filters, nil
+}
+
+func parseFilter(raw string) (dataset.Filter, error) {
+	expr := strings.TrimSpace(raw)
+	if expr == "" {
+		return dataset.Filter{}, usageErrorf("--filter: empty expression")
+	}
+	opIndex, operator := firstOperator(expr)
+	likeIndex, likeColumn, likeValue, hasLike := splitLike(expr)
+	// LIKE wins when its column is a single token and " like " starts before
+	// any comparison operator. That lets a pattern contain =, >, or <, while
+	// "col=a like b" still parses as a comparison whose value contains " like ".
+	if hasLike && (opIndex < 0 || likeIndex < opIndex) && !strings.ContainsAny(likeColumn, " \t") {
+		return newFilter(likeColumn, "like", likeValue, raw)
+	}
+	if opIndex > 0 {
+		column := strings.TrimSpace(expr[:opIndex])
+		value := strings.TrimSpace(expr[opIndex+len(operator):])
+		return newFilter(column, operator, value, raw)
+	}
+	return dataset.Filter{}, usageErrorf("--filter %q: expected column=value, column>value, column<value, or 'column like value'", raw)
+}
+
+// firstOperator finds the earliest comparison operator. On a tie it takes the
+// longer one, so "a>=1" is >= rather than >.
+func firstOperator(expr string) (int, string) {
+	index, operator := -1, ""
+	for _, candidate := range []string{">=", "<=", "=", ">", "<"} {
+		i := strings.Index(expr, candidate)
+		if i <= 0 {
+			continue
+		}
+		if index < 0 || i < index || (i == index && len(candidate) > len(operator)) {
+			index, operator = i, candidate
+		}
+	}
+	return index, operator
+}
+
+// splitLike accepts "column like value" with any casing and reports where the
+// " like " separator starts.
+func splitLike(expr string) (int, string, string, bool) {
+	index := strings.Index(strings.ToLower(expr), " like ")
+	if index <= 0 {
+		return 0, "", "", false
+	}
+	column := strings.TrimSpace(expr[:index])
+	value := strings.TrimSpace(expr[index+len(" like "):])
+	return index, column, value, true
+}
+
+func newFilter(column, operator, value, raw string) (dataset.Filter, error) {
+	if column == "" {
+		return dataset.Filter{}, usageErrorf("--filter %q: missing column", raw)
+	}
+	return dataset.Filter{Column: column, Operator: operator, Value: value}, nil
+}
+
+// parseSorts turns repeatable --sort values into order clauses. "col" ascends;
+// "col:desc" descends.
+func parseSorts(values []string) ([]dataset.Sort, error) {
+	sorts := make([]dataset.Sort, 0, len(values))
+	for _, raw := range values {
+		column, direction, hasDirection := strings.Cut(strings.TrimSpace(raw), ":")
+		column = strings.TrimSpace(column)
+		if column == "" {
+			return nil, usageErrorf("--sort %q: missing column", raw)
+		}
+		sort := dataset.Sort{Column: column}
+		if hasDirection {
+			switch strings.ToLower(strings.TrimSpace(direction)) {
+			case "asc":
+			case "desc":
+				sort.Desc = true
+			default:
+				return nil, usageErrorf("--sort %q: direction must be asc or desc", raw)
+			}
+		}
+		sorts = append(sorts, sort)
+	}
+	return sorts, nil
+}
+
+// parseColumns splits --columns on commas.
+func parseColumns(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	columns := make([]string, 0, len(parts))
+	for _, part := range parts {
+		column := strings.TrimSpace(part)
+		if column == "" {
+			return nil, usageErrorf("--columns %q: empty column name", raw)
+		}
+		columns = append(columns, column)
+	}
+	return columns, nil
+}
+
+// applyPreset seeds QueryOptions from a perspective's preset, then overlays the
+// flags. A flag filter replaces the preset filter on the same column and keeps
+// the rest; explicit columns and sorts replace the preset selection.
+func applyPreset(opts *dataset.QueryOptions, ds dataset.Dataset, flagFilters []dataset.Filter, flagSorts []dataset.Sort, flagColumns []string) {
+	if ds.Preset == nil {
+		return
+	}
+	if len(flagColumns) == 0 {
+		opts.Columns = ds.Preset.Columns
+	}
+	if len(flagSorts) == 0 {
+		opts.Sort = ds.Preset.Sort
+	}
+	if len(flagFilters) == 0 {
+		opts.Filters = ds.Preset.Filters
+		return
+	}
+	replaced := make(map[string]bool, len(flagFilters))
+	for _, f := range flagFilters {
+		replaced[f.Column] = true
+	}
+	filters := make([]dataset.Filter, 0, len(ds.Preset.Filters)+len(flagFilters))
+	for _, f := range ds.Preset.Filters {
+		if !replaced[f.Column] {
+			filters = append(filters, f)
+		}
+	}
+	opts.Filters = append(filters, flagFilters...)
+}
+
+// cliConnection is one open, read-only connection plus what was needed to build
+// it. Close releases the client and any log sinks.
+type cliConnection struct {
+	client     db.Client
+	cfg        *config.Config
+	datasource string
+	close      func()
+}
+
+func (c *cliConnection) Close() { c.close() }
+
+// openConnection resolves the connection target: --connection-string first,
+// then --datasource, then DATACOW_DATASOURCE, then a single configured
+// datasource. A run whose stdout is not a terminal never prompts for a
+// password.
+func openConnection(cmd *cobra.Command) (*cliConnection, error) {
+	connStr, _ := cmd.Flags().GetString("connection-string") // error only if flag unregistered or wrong type, impossible here
+	configPath, _ := cmd.Flags().GetString("config")         // same
+	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
+	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
+	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
+	datasourceName, _ := cmd.Flags().GetString("datasource") // same
+
+	// An explicit flag is never replaced by the environment, and an explicitly
+	// empty flag is a usage error rather than a fallback to env.
+	switch {
+	case cmd.Flags().Changed("datasource"):
+		datasourceName = strings.TrimSpace(datasourceName)
+		if datasourceName == "" {
+			return nil, usageErrorf("--datasource: empty datasource name")
+		}
+	default:
+		datasourceName = strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE"))
+	}
+
+	trace, closeTrace := openTraceLog(debugLogPath)
+	cfg, _, err := loadConfig(configPath)
+	if err != nil {
+		closeTrace()
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+	if queryLogPath == "" {
+		queryLogPath = cfg.QueryLog
+	}
+	sink, closeSink := openQueryLogSink(queryLogPath)
+	cleanup := func() {
+		closeSink()
+		closeTrace()
+	}
+
+	target, err := resolveTarget(cfg, connStr, datasourceName)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+
+	// A non-terminal run cannot show a password prompt, so fail with the
+	// sources that were tried instead.
+	noAsk = noAsk || !stdoutIsTerminal()
+	raw, err := connectWithPrompt(target.label, target.dsn, target.cred, target.tls, noAsk, trace)
+	if err != nil {
+		cleanup()
+		return nil, connectError(err)
+	}
+
+	queryLog := db.NewQueryLog()
+	queryLog.Configure(target.label, sink)
+	client := db.NewLoggingClient(raw, queryLog)
+	return &cliConnection{
+		client:     client,
+		cfg:        cfg,
+		datasource: target.name,
+		close: func() {
+			_ = client.Close()
+			cleanup()
+		},
+	}, nil
+}
+
+type connectionTarget struct {
+	name  string
+	label string
+	dsn   string
+	cred  db.CredentialSource
+	tls   *db.TLSConfig
+}
+
+func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
+	if connStr != "" {
+		return connectionTarget{label: connectionLabel("", connStr), dsn: connStr}, nil
+	}
+	if datasourceName != "" {
+		ds, ok := findDatasource(cfg, datasourceName)
+		if !ok {
+			return connectionTarget{}, unknownObjectError(unknownDatasourceError(cfg, datasourceName))
+		}
+		return targetFromConfig(ds), nil
+	}
+	switch len(cfg.Datasources) {
+	case 0:
+		return connectionTarget{}, usageErrorf("no connection: pass --connection-string or configure a datasource")
+	case 1:
+		return targetFromConfig(cfg.Datasources[0]), nil
+	default:
+		return connectionTarget{}, usageErrorf("multiple datasources configured; pass --datasource or set DATACOW_DATASOURCE (%s)", datasourceNames(cfg))
+	}
+}
+
+func findDatasource(cfg *config.Config, name string) (config.DatasourceConfig, bool) {
+	for _, ds := range cfg.Datasources {
+		if ds.Name == name {
+			return ds, true
+		}
+	}
+	return config.DatasourceConfig{}, false
+}
+
+// unknownDatasourceError names the missing datasource and what exists.
+func unknownDatasourceError(cfg *config.Config, name string) error {
+	if configured := datasourceNames(cfg); configured != "" {
+		return fmt.Errorf("unknown datasource %q (configured: %s)", name, configured)
+	}
+	return fmt.Errorf("unknown datasource %q (no datasources configured)", name)
+}
+
+func targetFromConfig(ds config.DatasourceConfig) connectionTarget {
+	return connectionTarget{
+		name:  ds.Name,
+		label: ds.Name,
+		dsn:   ds.ConnectionString,
+		cred:  credentialSource(ds),
+		tls:   tlsOptions(ds.TLS),
+	}
+}
+
+func datasourceNames(cfg *config.Config) string {
+	names := make([]string, len(cfg.Datasources))
+	for i, ds := range cfg.Datasources {
+		names[i] = ds.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+// openQueryLogSink opens path for JSON-line logging. A path that cannot be
+// opened warns on stderr and disables logging; it never fails the run.
+func openQueryLogSink(path string) (db.QuerySink, func()) {
+	if path == "" {
+		return nil, func() {}
+	}
+	expanded, err := expandHome(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
+		return nil, func() {}
+	}
+	sink, err := db.NewFileSink(expanded)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "datacow: query log disabled: %v\n", err)
+		return nil, func() {}
+	}
+	return sink, func() { _ = sink.Close() }
+}
+
+// maxArgs allows at most n positional arguments and reports the rest as usage.
+func maxArgs(n int) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if len(args) > n {
+			return usageErrorf("%s: expected at most %d argument(s), got %d", cmd.CommandPath(), n, len(args))
+		}
+		return nil
+	}
+}
+
+func noArgs(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return usageErrorf("%s: unexpected argument %q", cmd.CommandPath(), args[0])
+	}
+	return nil
+}
+
+// rootArgs rejects positional arguments because the root command starts the
+// TUI and takes none. Without it Cobra reports an unknown subcommand through
+// its legacy validator, whose error carries no exit status for main to map.
+// SuggestionsFor keeps the "did you mean" hint without matching error text.
+func rootArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	message := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		message += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	return usageErrorf("%s", message)
+}
+
+// parentHelp prints a noun command's help when it is run without a verb.
+func parentHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }

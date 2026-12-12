@@ -13,7 +13,7 @@ TEST_POSTGRES_TLS_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5433/dataco
 TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
 export TEST_POSTGRES_DSN TEST_POSTGRES_TLS_DSN TEST_MYSQL_DSN
 
-.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui wait-for-db seed seed-sqlite clean
+.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui verify-cli wait-for-db seed seed-sqlite clean
 
 build:
 	go build -o $(BINARY) $(CMD)
@@ -50,6 +50,9 @@ pstack-check:
 
 verify-tui:
 	bash scripts/verify-tui.sh
+
+verify-cli:
+	bash scripts/verify-cli.sh
 
 wait-for-db:
 	@echo "Waiting for Postgres..."
