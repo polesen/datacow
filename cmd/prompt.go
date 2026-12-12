@@ -17,8 +17,9 @@ const pingTimeout = 5 * time.Second
 // connectWithPrompt opens a connection and, when the server rejects an empty
 // credential and no source can supply one, asks the terminal once. A run with no
 // terminal, or with --no-ask, fails fast and names the sources instead.
-func connectWithPrompt(label, dsn string, cred db.CredentialSource, tlsCfg *db.TLSConfig, noAsk bool) (db.Client, error) {
-	client, err := db.ConnectWith(dsn, db.ConnectOptions{Credential: cred, TLS: tlsCfg})
+func connectWithPrompt(label, dsn string, cred db.CredentialSource, tlsCfg *db.TLSConfig, noAsk bool, trace func(string)) (db.Client, error) {
+	traced := labeledTrace(label, trace)
+	client, err := db.ConnectWith(dsn, db.ConnectOptions{Credential: cred, TLS: tlsCfg, Trace: traced})
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func connectWithPrompt(label, dsn string, cred db.CredentialSource, tlsCfg *db.T
 		return nil, err
 	}
 
-	client, err = db.ConnectWith(dsn, db.ConnectOptions{Credential: cred, Password: &password, TLS: tlsCfg})
+	client, err = db.ConnectWith(dsn, db.ConnectOptions{Credential: cred, Password: &password, TLS: tlsCfg, Trace: traced})
 	if err != nil {
 		return nil, err
 	}

@@ -73,6 +73,28 @@ func TestConnectWith_PasswordFileEmpty(t *testing.T) {
 	}
 }
 
+func TestConnectWith_TraceNamesSourceNotSecret(t *testing.T) {
+	var lines []string
+	client, err := db.ConnectWith("postgres://datacow:sup3rsecret@127.0.0.1:1/app", db.ConnectOptions{
+		Trace: func(line string) { lines = append(lines, line) },
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	_ = client.Close()
+
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "credential: connection_string") {
+		t.Fatalf("trace does not name the source:\n%s", joined)
+	}
+	if !strings.Contains(joined, "tls: driver default") {
+		t.Fatalf("trace does not report TLS:\n%s", joined)
+	}
+	if strings.Contains(joined, "sup3rsecret") {
+		t.Fatalf("trace contains the secret:\n%s", joined)
+	}
+}
+
 func TestConnectWith_KeyringMissingItem(t *testing.T) {
 	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
 		Credential: db.CredentialSource{Keyring: "datacow-test/missing"},

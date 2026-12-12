@@ -30,6 +30,7 @@ func main() {
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
+	root.PersistentFlags().String("debug-log", "", "Append credential-resolution lines to this file (0600, names only, never secrets)")
 
 	serve := &cobra.Command{
 		Use:   "serve",
@@ -42,6 +43,7 @@ func main() {
 	serve.Flags().Int("port", 8080, "Port to listen on")
 
 	root.AddCommand(serve)
+	root.AddCommand(newConfigCommand())
 
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -53,6 +55,10 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
+	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
+
+	trace, closeTrace := openTraceLog(debugLogPath)
+	defer closeTrace()
 
 	cfg, loadedConfigPath, err := loadConfig(configPath)
 	if err != nil {
@@ -85,7 +91,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	switch {
 	case connStr != "":
 		// Explicit connection string — connect immediately, ignore config datasources.
-		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, nil, noAsk)
+		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, nil, noAsk, trace)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -95,7 +101,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		ds := cfg.Datasources[0]
 		connStr = ds.ConnectionString
 		activeDatasource = ds.Name
-		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), tlsOptions(ds.TLS), noAsk)
+		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), tlsOptions(ds.TLS), noAsk, trace)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -115,6 +121,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		ConfigPath:       loadedConfigPath,
 		QueryLogSink:     queryLogSink,
 		NoAsk:            noAsk,
+		Trace:            trace,
 	}
 
 	// A headless run cannot render the TUI, so surface the connection error

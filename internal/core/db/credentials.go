@@ -33,6 +33,9 @@ type ConnectOptions struct {
 	Credential CredentialSource
 	Password   *string
 	TLS        *TLSConfig
+	// Trace, when set, receives one line per resolution decision. Lines name
+	// sources and never contain a secret.
+	Trace func(string)
 }
 
 // connectParams is what the driver constructors need after resolution.
@@ -43,45 +46,47 @@ type connectParams struct {
 }
 
 // credential is a resolved value. A nil field means "leave whatever the driver
-// parsed", which is not the same as an empty password.
+// parsed", which is not the same as an empty password. source names where the
+// password came from, for diagnostics; it never contains a value.
 type credential struct {
 	user     *string
 	password *string
+	source   string
 }
 
 func resolveCredential(dsn string, src CredentialSource) (credential, error) {
 	if hasDSNPassword(dsn) {
-		return credential{}, nil
+		return credential{source: "connection_string"}, nil
 	}
 
 	switch {
 	case src.Env != "":
 		value, ok := os.LookupEnv(src.Env)
 		if !ok || value == "" {
-			return credential{}, fmt.Errorf("password_env %s is empty or not set", src.Env)
+			return credential{source: "password_env " + src.Env}, fmt.Errorf("password_env %s is empty or not set", src.Env)
 		}
-		return credential{password: &value}, nil
+		return credential{password: &value, source: "password_env " + src.Env}, nil
 
 	case src.File != "":
 		value, err := readPasswordFile(src.File)
 		if err != nil {
-			return credential{}, err
+			return credential{source: "password_file " + src.File}, err
 		}
-		return credential{password: &value}, nil
+		return credential{password: &value, source: "password_file " + src.File}, nil
 
 	case src.Keyring != "":
 		value, err := keyringPassword(src.Keyring)
 		if err != nil {
-			return credential{}, err
+			return credential{source: "password_keyring " + src.Keyring}, err
 		}
-		return credential{password: &value}, nil
+		return credential{password: &value, source: "password_keyring " + src.Keyring}, nil
 
 	case len(src.Helper) > 0:
 		value, err := runCredentialHelper(src.Helper)
 		if err != nil {
-			return credential{}, err
+			return credential{source: "credential_helper " + src.Helper[0]}, err
 		}
-		return credential{password: &value}, nil
+		return credential{password: &value, source: "credential_helper " + src.Helper[0]}, nil
 	}
 
 	// pgx resolves PGPASSWORD, PGUSER, PGPASSFILE and ~/.pgpass itself, so
@@ -90,7 +95,7 @@ func resolveCredential(dsn string, src CredentialSource) (credential, error) {
 	if isMySQLDSN(dsn) {
 		return mysqlAmbientCredential()
 	}
-	return credential{}, nil
+	return credential{source: "none"}, nil
 }
 
 // hasDSNPassword reports whether the DSN already names a password. Any DSN form
@@ -194,14 +199,14 @@ func runCredentialHelper(argv []string) (string, error) {
 func mysqlAmbientCredential() (credential, error) {
 	// An empty MYSQL_PWD is treated as unset so the next source can run.
 	if value, ok := os.LookupEnv("MYSQL_PWD"); ok && value != "" {
-		return credential{password: &value}, nil
+		return credential{password: &value, source: "MYSQL_PWD"}, nil
 	}
 	cnf, err := readMyCnf()
 	if err != nil {
 		return credential{}, err
 	}
 	if cnf.user == "" && cnf.password == "" {
-		return credential{}, nil
+		return credential{source: "none"}, nil
 	}
 	cred := credential{}
 	if cnf.user != "" {
@@ -209,6 +214,7 @@ func mysqlAmbientCredential() (credential, error) {
 	}
 	if cnf.password != "" {
 		cred.password = &cnf.password
+		cred.source = "~/.my.cnf [client]"
 	}
 	return cred, nil
 }
