@@ -95,6 +95,26 @@ another source. A password already in `connection_string` wins over all of them.
 keychain, so create that item yourself with Keychain Access or `secret-tool`. The
 keychain is best-effort on macOS, Linux, and Windows; only macOS is tested here.
 
+Encryption is configured the same way for both vendors:
+
+```yaml
+datasources:
+  - name: production
+    connection_string: postgres://datacow@prod-host/mydb
+    tls:
+      mode: verify-full            # disable | require | verify-full
+      root_cert: ~/certs/prod-ca.pem
+      # client_cert: ~/certs/client.pem
+      # client_key: ~/certs/client-key.pem
+      # server_name: db.internal
+```
+
+Without a `tls` block datacow leaves the driver defaults alone, which means
+Postgres may negotiate unverified TLS or fall back to plaintext, and MySQL is
+plaintext. `require` encrypts without verifying the certificate; `verify-full`
+checks the chain and the host name. The block wins over `sslmode` or `tls`
+parameters in the connection string.
+
 ### Query log file
 
 `datacow --query-log ~/.datacow/queries.jsonl` (or `query_log:` in the config

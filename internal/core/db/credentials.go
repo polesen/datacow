@@ -32,6 +32,14 @@ type CredentialSource struct {
 type ConnectOptions struct {
 	Credential CredentialSource
 	Password   *string
+	TLS        *TLSConfig
+}
+
+// connectParams is what the driver constructors need after resolution.
+type connectParams struct {
+	cred     credential
+	tls      *TLSConfig
+	readOnly bool
 }
 
 // credential is a resolved value. A nil field means "leave whatever the driver

@@ -9,8 +9,9 @@ PYTHON        ?= python3
 # in the environment. Tests skip the
 # DB-backed cases when these are unset.
 TEST_POSTGRES_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5432/datacow?sslmode=disable
+TEST_POSTGRES_TLS_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5433/datacow?sslmode=disable
 TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
-export TEST_POSTGRES_DSN TEST_MYSQL_DSN
+export TEST_POSTGRES_DSN TEST_POSTGRES_TLS_DSN TEST_MYSQL_DSN
 
 .PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui wait-for-db seed seed-sqlite clean
 

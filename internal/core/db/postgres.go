@@ -20,19 +20,29 @@ type postgresClient struct {
 	db *sql.DB
 }
 
-func newPostgresClient(dsn string, cred credential, readOnly bool) (Client, error) {
+func newPostgresClient(dsn string, params connectParams) (Client, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres DSN: %w", err)
 	}
-	if cred.user != nil && cfg.User == "" {
-		cfg.User = *cred.user
+	if params.cred.user != nil && cfg.User == "" {
+		cfg.User = *params.cred.user
 	}
-	if cred.password != nil {
-		cfg.Password = *cred.password
+	if params.cred.password != nil {
+		cfg.Password = *params.cred.password
+	}
+	if params.tls != nil {
+		tlsConfig, err := params.tls.build(cfg.Host)
+		if err != nil {
+			return nil, err
+		}
+		cfg.TLSConfig = tlsConfig
+		// Fallbacks carry the sslmode=prefer downgrade path. The tls block is
+		// authoritative, so drop them.
+		cfg.Fallbacks = nil
 	}
 	var opts []stdlib.OptionOpenDB
-	if readOnly {
+	if params.readOnly {
 		// Run after the startup packet so a DSN option or PGOPTIONS value
 		// cannot turn the session writable again. Every pooled connection is
 		// guarded before database/sql hands it to a caller.

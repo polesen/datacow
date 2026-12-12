@@ -28,30 +28,33 @@ func ConnectWritable(dsn string) (Client, error) {
 }
 
 func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
+	params := connectParams{tls: opts.TLS, readOnly: readOnly}
 	if opts.Password != nil {
-		return connect(dsn, credential{password: opts.Password}, readOnly)
+		params.cred = credential{password: opts.Password}
+		return connect(dsn, params)
 	}
 	cred, err := resolveCredential(dsn, opts.Credential)
 	if err != nil {
 		return nil, err
 	}
-	return connect(dsn, cred, readOnly)
+	params.cred = cred
+	return connect(dsn, params)
 }
 
-func connect(dsn string, cred credential, readOnly bool) (Client, error) {
+func connect(dsn string, params connectParams) (Client, error) {
 	switch {
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
-		return newPostgresClient(dsn, cred, readOnly)
+		return newPostgresClient(dsn, params)
 	case strings.HasPrefix(dsn, "mysql://"):
 		native, err := mysqlURLToNative(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("parse mysql DSN: %w", redactURLError(err))
 		}
-		return newMySQLClient(native, cred, readOnly)
+		return newMySQLClient(native, params)
 	case strings.Contains(dsn, "@tcp("):
-		return newMySQLClient(dsn, cred, readOnly)
+		return newMySQLClient(dsn, params)
 	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
-		return newSQLiteClient(dsn, readOnly)
+		return newSQLiteClient(dsn, params.readOnly)
 	default:
 		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", RedactDSN(dsn))
 	}
