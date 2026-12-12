@@ -27,31 +27,39 @@ func ConnectWritable(dsn string) (Client, error) {
 	return connectWith(dsn, ConnectOptions{}, false)
 }
 
+// connectWith resolves credentials and TLS. A password supplied by the caller
+// (an interactive prompt) overrides the password field but keeps everything else
+// resolution found, such as the user from ~/.my.cnf.
 func connectWith(dsn string, opts ConnectOptions, readOnly bool) (Client, error) {
-	if opts.Password != nil {
-		return connect(dsn, credential{password: opts.Password}, readOnly)
-	}
 	cred, err := resolveCredential(dsn, opts.Credential)
 	if err != nil {
-		return nil, err
+		if opts.Password == nil {
+			return nil, err
+		}
+		// The prompt only runs when no configured source exists, so a partial
+		// resolution is still useful for the retry.
+		cred = credential{}
 	}
-	return connect(dsn, cred, readOnly)
+	if opts.Password != nil {
+		cred.password = opts.Password
+	}
+	return connect(dsn, connectParams{cred: cred, tls: opts.TLS, readOnly: readOnly})
 }
 
-func connect(dsn string, cred credential, readOnly bool) (Client, error) {
+func connect(dsn string, params connectParams) (Client, error) {
 	switch {
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
-		return newPostgresClient(dsn, cred, readOnly)
+		return newPostgresClient(dsn, params)
 	case strings.HasPrefix(dsn, "mysql://"):
 		native, err := mysqlURLToNative(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("parse mysql DSN: %w", redactURLError(err))
 		}
-		return newMySQLClient(native, cred, readOnly)
+		return newMySQLClient(native, params)
 	case strings.Contains(dsn, "@tcp("):
-		return newMySQLClient(dsn, cred, readOnly)
+		return newMySQLClient(dsn, params)
 	case dsn == ":memory:", strings.HasPrefix(dsn, "sqlite:"), strings.HasPrefix(dsn, "file:"), isSQLitePath(dsn):
-		return newSQLiteClient(dsn, readOnly)
+		return newSQLiteClient(dsn, params.readOnly)
 	default:
 		return nil, fmt.Errorf("unsupported DSN %q: prefix must be postgres://, mysql://, sqlite://, file:, or a path ending in .db, .sqlite or .sqlite3", RedactDSN(dsn))
 	}

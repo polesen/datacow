@@ -272,8 +272,9 @@ func (a *App) cacheRefreshCmd() tea.Cmd {
 // modal, unless prompts are disabled.
 func (a *App) connectCmd(name, connStr string) tea.Cmd {
 	cred := a.credentialFor(name)
+	tlsCfg := a.tlsFor(name)
 	return func() tea.Msg {
-		client, err := connectAndPing(connStr, cred, nil)
+		client, err := connectAndPing(connStr, cred, tlsCfg, nil)
 		if err != nil {
 			if db.IsAuthError(err) && !db.PasswordAvailable(connStr, cred) && !a.cfg.NoAsk {
 				return passwordNeededMsg{name: name, connStr: connStr}
@@ -288,8 +289,9 @@ func (a *App) connectCmd(name, connStr string) tea.Cmd {
 // the modal.
 func (a *App) connectWithPasswordCmd(name, connStr, password string) tea.Cmd {
 	cred := a.credentialFor(name)
+	tlsCfg := a.tlsFor(name)
 	return func() tea.Msg {
-		client, err := connectAndPing(connStr, cred, &password)
+		client, err := connectAndPing(connStr, cred, tlsCfg, &password)
 		if err != nil {
 			return views.DatasourceErrorMsg{Name: name, Err: err}
 		}
@@ -300,8 +302,8 @@ func (a *App) connectWithPasswordCmd(name, connStr, password string) tea.Cmd {
 // connectAndPing opens a connection and proves it works before the picker reports
 // success. A server that rejects the credential returns an auth error here rather
 // than on the first query.
-func connectAndPing(connStr string, cred db.CredentialSource, password *string) (db.Client, error) {
-	client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred, Password: password})
+func connectAndPing(connStr string, cred db.CredentialSource, tlsCfg *db.TLSConfig, password *string) (db.Client, error) {
+	client, err := db.ConnectWith(connStr, db.ConnectOptions{Credential: cred, Password: password, TLS: tlsCfg})
 	if err != nil {
 		return nil, err
 	}
@@ -328,6 +330,29 @@ func (a *App) credentialFor(name string) db.CredentialSource {
 		}
 	}
 	return db.CredentialSource{}
+}
+
+// tlsFor returns the transport policy for a named datasource, or nil.
+func (a *App) tlsFor(name string) *db.TLSConfig {
+	for _, ds := range a.cfg.Datasources {
+		if ds.Name == name {
+			return tlsOptions(ds.TLS)
+		}
+	}
+	return nil
+}
+
+func tlsOptions(c *config.TLSConfig) *db.TLSConfig {
+	if c == nil {
+		return nil
+	}
+	return &db.TLSConfig{
+		Mode:       db.TLSMode(c.Mode),
+		RootCert:   c.RootCert,
+		ClientCert: c.ClientCert,
+		ClientKey:  c.ClientKey,
+		ServerName: c.ServerName,
+	}
 }
 
 // Close releases all open database connections managed by the App.
@@ -480,7 +505,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if a.screen == screenPassword {
 			switch {
+			case msg.String() == "ctrl+c":
+				return a, tea.Quit
 			case key.Matches(msg, a.keys.Back):
+				a.datasourcePicker, _ = a.datasourcePicker.Update(views.DatasourceCancelledMsg{Name: a.pwTarget.name})
 				a.screen = screenDatasourcePicker
 				return a, nil
 			case msg.String() == "enter":

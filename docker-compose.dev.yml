@@ -13,6 +13,35 @@ services:
       timeout: 5s
       retries: 5
 
+  postgres-tls:
+    image: postgres:16
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: datacow
+      POSTGRES_PASSWORD: datacow
+      POSTGRES_DB: datacow
+    volumes:
+      - ./scripts/testdata/tls:/certs:ro
+    # Postgres refuses a key that other users can read, and the mounted file keeps
+    # the host's owner. Copy it, narrow it, then hand over to the normal entrypoint.
+    command:
+      - sh
+      - -c
+      - >-
+        cp /certs/server.key /tmp/server.key &&
+        chmod 600 /tmp/server.key &&
+        chown postgres:postgres /tmp/server.key &&
+        exec docker-entrypoint.sh postgres
+        -c ssl=on
+        -c ssl_cert_file=/certs/server.crt
+        -c ssl_key_file=/tmp/server.key
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datacow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   mysql:
     image: mysql:8
     ports:

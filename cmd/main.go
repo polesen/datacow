@@ -85,7 +85,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	switch {
 	case connStr != "":
 		// Explicit connection string — connect immediately, ignore config datasources.
-		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, noAsk)
+		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, nil, noAsk)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -95,7 +95,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		ds := cfg.Datasources[0]
 		connStr = ds.ConnectionString
 		activeDatasource = ds.Name
-		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), noAsk)
+		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), tlsOptions(ds.TLS), noAsk)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}
@@ -129,6 +129,19 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	p := tea.NewProgram(app)
 	_, err = p.Run()
 	return err
+}
+
+func tlsOptions(c *config.TLSConfig) *db.TLSConfig {
+	if c == nil {
+		return nil
+	}
+	return &db.TLSConfig{
+		Mode:       db.TLSMode(c.Mode),
+		RootCert:   c.RootCert,
+		ClientCert: c.ClientCert,
+		ClientKey:  c.ClientKey,
+		ServerName: c.ServerName,
+	}
 }
 
 func credentialSource(ds config.DatasourceConfig) db.CredentialSource {

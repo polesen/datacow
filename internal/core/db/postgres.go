@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -20,19 +21,24 @@ type postgresClient struct {
 	db *sql.DB
 }
 
-func newPostgresClient(dsn string, cred credential, readOnly bool) (Client, error) {
+func newPostgresClient(dsn string, params connectParams) (Client, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres DSN: %w", err)
 	}
-	if cred.user != nil && cfg.User == "" {
-		cfg.User = *cred.user
+	if params.cred.user != nil && cfg.User == "" {
+		cfg.User = *params.cred.user
 	}
-	if cred.password != nil {
-		cfg.Password = *cred.password
+	if params.cred.password != nil {
+		cfg.Password = *params.cred.password
+	}
+	if params.tls != nil {
+		if err := applyTLS(cfg, params.tls); err != nil {
+			return nil, err
+		}
 	}
 	var opts []stdlib.OptionOpenDB
-	if readOnly {
+	if params.readOnly {
 		// Run after the startup packet so a DSN option or PGOPTIONS value
 		// cannot turn the session writable again. Every pooled connection is
 		// guarded before database/sql hands it to a caller.
@@ -46,6 +52,46 @@ func newPostgresClient(dsn string, cred credential, readOnly bool) (Client, erro
 
 func (c *postgresClient) Ping(ctx context.Context) error {
 	return c.db.PingContext(ctx)
+}
+
+// applyTLS makes the tls block authoritative. pgx stores both the sslmode
+// downgrade entries and any additional hosts in Fallbacks, so rebuild one entry
+// per host carrying our TLS config instead of dropping failover with them.
+func applyTLS(cfg *pgx.ConnConfig, t *TLSConfig) error {
+	primary, err := t.build(cfg.Host)
+	if err != nil {
+		return err
+	}
+
+	type hostPort struct {
+		host string
+		port uint16
+	}
+	seen := map[hostPort]bool{{host: cfg.Host, port: cfg.Port}: true}
+	var hosts []hostPort
+	for _, fb := range cfg.Fallbacks {
+		hp := hostPort{host: fb.Host, port: fb.Port}
+		if seen[hp] {
+			continue
+		}
+		seen[hp] = true
+		hosts = append(hosts, hp)
+	}
+
+	cfg.TLSConfig = primary
+	cfg.Fallbacks = nil
+	for _, hp := range hosts {
+		tlsConfig, err := t.build(hp.host)
+		if err != nil {
+			return err
+		}
+		cfg.Fallbacks = append(cfg.Fallbacks, &pgconn.FallbackConfig{
+			Host:      hp.host,
+			Port:      hp.port,
+			TLSConfig: tlsConfig,
+		})
+	}
+	return nil
 }
 
 func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {

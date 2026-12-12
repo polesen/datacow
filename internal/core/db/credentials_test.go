@@ -19,8 +19,19 @@ func TestConnectWith_PasswordEnvNotSet(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "password_env DATACOW_TEST_UNSET_PASSWORD is not set") {
+	if !strings.Contains(err.Error(), "password_env DATACOW_TEST_UNSET_PASSWORD is empty or not set") {
 		t.Fatalf("error does not name the variable: %v", err)
+	}
+}
+
+// An empty variable yields nothing, so it is the same hard error as an unset one.
+func TestConnectWith_PasswordEnvEmpty(t *testing.T) {
+	t.Setenv("DATACOW_TEST_EMPTY_PASSWORD", "")
+	_, err := db.ConnectWith("postgres://datacow@127.0.0.1:1/app", db.ConnectOptions{
+		Credential: db.CredentialSource{Env: "DATACOW_TEST_EMPTY_PASSWORD"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "empty or not set") {
+		t.Fatalf("expected an empty-variable error, got %v", err)
 	}
 }
 

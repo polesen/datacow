@@ -32,6 +32,14 @@ type CredentialSource struct {
 type ConnectOptions struct {
 	Credential CredentialSource
 	Password   *string
+	TLS        *TLSConfig
+}
+
+// connectParams is what the driver constructors need after resolution.
+type connectParams struct {
+	cred     credential
+	tls      *TLSConfig
+	readOnly bool
 }
 
 // credential is a resolved value. A nil field means "leave whatever the driver
@@ -49,8 +57,8 @@ func resolveCredential(dsn string, src CredentialSource) (credential, error) {
 	switch {
 	case src.Env != "":
 		value, ok := os.LookupEnv(src.Env)
-		if !ok {
-			return credential{}, fmt.Errorf("password_env %s is not set", src.Env)
+		if !ok || value == "" {
+			return credential{}, fmt.Errorf("password_env %s is empty or not set", src.Env)
 		}
 		return credential{password: &value}, nil
 
@@ -86,13 +94,14 @@ func resolveCredential(dsn string, src CredentialSource) (credential, error) {
 }
 
 // hasDSNPassword reports whether the DSN already names a password. Any DSN form
-// that does wins over every configured source.
+// that does wins over every configured source. The ?password= parameter is
+// Postgres-only: go-sql-driver treats it as a session variable, not a credential.
 func hasDSNPassword(dsn string) bool {
 	if u, err := url.Parse(dsn); err == nil && u.User != nil {
 		if _, ok := u.User.Password(); ok {
 			return true
 		}
-		if u.Query().Has("password") {
+		if isPostgresDSN(dsn) && u.Query().Has("password") {
 			return true
 		}
 	}

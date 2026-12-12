@@ -17,12 +17,23 @@ type Config struct {
 }
 
 type DatasourceConfig struct {
-	Name             string   `yaml:"name"`
-	ConnectionString string   `yaml:"connection_string"`
-	PasswordEnv      string   `yaml:"password_env,omitempty"`
-	PasswordFile     string   `yaml:"password_file,omitempty"`
-	PasswordKeyring  string   `yaml:"password_keyring,omitempty"`
-	CredentialHelper []string `yaml:"credential_helper,omitempty"`
+	Name             string     `yaml:"name"`
+	ConnectionString string     `yaml:"connection_string"`
+	PasswordEnv      string     `yaml:"password_env,omitempty"`
+	PasswordFile     string     `yaml:"password_file,omitempty"`
+	PasswordKeyring  string     `yaml:"password_keyring,omitempty"`
+	CredentialHelper []string   `yaml:"credential_helper,omitempty"`
+	TLS              *TLSConfig `yaml:"tls,omitempty"`
+}
+
+// TLSConfig is the vendor-neutral transport policy for a datasource. Mode is
+// required when the block is present.
+type TLSConfig struct {
+	Mode       string `yaml:"mode"`
+	RootCert   string `yaml:"root_cert,omitempty"`
+	ClientCert string `yaml:"client_cert,omitempty"`
+	ClientKey  string `yaml:"client_key,omitempty"`
+	ServerName string `yaml:"server_name,omitempty"`
 }
 
 type DatasetConfig struct {
@@ -68,6 +79,9 @@ func Load(path string) (*Config, error) {
 
 	for _, ds := range cfg.Datasources {
 		if err := validateCredentialSource(ds); err != nil {
+			return nil, err
+		}
+		if err := validateTLS(ds); err != nil {
 			return nil, err
 		}
 	}
@@ -125,6 +139,42 @@ func validateCredentialSource(ds DatasourceConfig) error {
 		return fmt.Errorf("datasource %q: credential_helper must start with a command", ds.Name)
 	}
 	return nil
+}
+
+func validateTLS(ds DatasourceConfig) error {
+	if ds.TLS == nil {
+		return nil
+	}
+	if isSQLiteConnStr(ds.ConnectionString) {
+		return fmt.Errorf("datasource %q: tls is not supported for sqlite", ds.Name)
+	}
+	switch ds.TLS.Mode {
+	case "disable", "require", "verify-full":
+	default:
+		return fmt.Errorf("datasource %q: tls.mode must be disable, require, or verify-full", ds.Name)
+	}
+	if ds.TLS.RootCert != "" && ds.TLS.Mode != "verify-full" {
+		return fmt.Errorf("datasource %q: tls.root_cert requires tls.mode verify-full", ds.Name)
+	}
+	if (ds.TLS.ClientCert == "") != (ds.TLS.ClientKey == "") {
+		return fmt.Errorf("datasource %q: tls.client_cert and tls.client_key must be set together", ds.Name)
+	}
+	return nil
+}
+
+func isSQLiteConnStr(cs string) bool {
+	if strings.HasPrefix(cs, "postgres://") || strings.HasPrefix(cs, "postgresql://") ||
+		strings.HasPrefix(cs, "mysql://") || strings.Contains(cs, "@tcp(") {
+		return false
+	}
+	if cs == ":memory:" || strings.HasPrefix(cs, "sqlite:") || strings.HasPrefix(cs, "file:") {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(cs)) {
+	case ".db", ".sqlite", ".sqlite3":
+		return true
+	}
+	return false
 }
 
 // Save writes cfg to path atomically (write to .tmp, then rename).

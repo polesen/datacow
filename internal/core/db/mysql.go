@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -18,20 +19,31 @@ type mysqlClient struct {
 	db *sql.DB
 }
 
-func newMySQLClient(dsn string, cred credential, readOnly bool) (Client, error) {
+func newMySQLClient(dsn string, params connectParams) (Client, error) {
 	cfg, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse mysql DSN: %w", err)
 	}
-	if cred.user != nil && cfg.User == "" {
-		cfg.User = *cred.user
+	if params.cred.user != nil && cfg.User == "" {
+		cfg.User = *params.cred.user
 	}
-	if cred.password != nil {
-		cfg.Passwd = *cred.password
+	if params.cred.password != nil {
+		cfg.Passwd = *params.cred.password
+	}
+	if params.tls != nil {
+		host, _, _ := net.SplitHostPort(cfg.Addr)
+		tlsConfig, err := params.tls.build(host)
+		if err != nil {
+			return nil, err
+		}
+		cfg.TLS = tlsConfig
+		// The block wins over a tls= parameter in the DSN.
+		cfg.TLSConfig = ""
+		cfg.AllowFallbackToPlaintext = false
 	}
 	// Required so datetime columns from information_schema scan into time.Time.
 	cfg.ParseTime = true
-	if readOnly {
+	if params.readOnly {
 		if cfg.Params == nil {
 			cfg.Params = map[string]string{}
 		}

@@ -35,6 +35,13 @@ func RedactDSN(s string) string {
 	if i := strings.LastIndex(s, "@tcp("); i >= 0 {
 		return redactUserinfo(s, i)
 	}
+	// Native MySQL unix-socket DSNs look like user:pass@unix(/path)/db, and the
+	// path can end in .db, so this check has to come before the path check.
+	if at := strings.LastIndex(s, "@"); at > 0 {
+		if colon := strings.IndexByte(s[:at], ':'); colon >= 0 {
+			return s[:colon+1] + redactedPassword + s[at:]
+		}
+	}
 	if out, ok := redactKeywordPassword(s); ok {
 		return out
 	}
