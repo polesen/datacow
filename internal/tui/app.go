@@ -1204,8 +1204,9 @@ func parseConnLabel(cs string) string {
 	if cs == "" {
 		return "no connection"
 	}
-	if u, err := url.Parse(cs); err == nil && u.Host != "" {
+	redacted := db.RedactDSN(cs)
+	if u, err := url.Parse(redacted); err == nil && u.Host != "" {
 		return u.Host + u.Path
 	}
-	return cs
+	return redacted
 }
