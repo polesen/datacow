@@ -31,39 +31,15 @@ type TableDetail struct {
 	PrimaryKey []string
 }
 
-// LoadTable returns the schema for one table without loading every other table.
-// A client that implements db.Introspector answers with the bulk catalog read
-// and this filters it; otherwise LoadTable falls back to the per-table methods,
-// skipping indexes for a view. PrimaryKeyColumns is always one extra call
-// because db.TableSchema carries no primary key.
+// LoadTable returns the schema for one table through the per-table catalog
+// methods, without reading every other table. The isolation is deliberate: a
+// driver can report a database as healthy while an unrelated object is broken
+// (SQLite keeps a view whose base table was dropped), and the bulk catalog read
+// that Load uses joins over every table, so it would fail on that sibling.
+// ListTables validates the name, then Describe, ForeignKeys, Indexes for a
+// non-view, and PrimaryKeyColumns answer for it alone. Those four calls are the
+// price of isolation; Load keeps the bulk path for the whole database.
 func LoadTable(ctx context.Context, client db.Client, name string) (TableDetail, error) {
-	if introspector, ok := client.(db.Introspector); ok {
-		schemas, err := introspector.IntrospectSchema(ctx)
-		if err != nil {
-			return TableDetail{}, err
-		}
-		for _, s := range schemas {
-			if s.Name != name {
-				continue
-			}
-			pk, err := client.PrimaryKeyColumns(ctx, name)
-			if err != nil {
-				return TableDetail{}, err
-			}
-			return TableDetail{
-				Table: Table{
-					Name:        s.Name,
-					Kind:        s.Kind,
-					Columns:     s.Columns,
-					ForeignKeys: s.ForeignKeys,
-					Indexes:     s.Indexes,
-				},
-				PrimaryKey: pk,
-			}, nil
-		}
-		return TableDetail{}, fmt.Errorf("table %q not found in the catalog", name)
-	}
-
 	entries, err := client.ListTables(ctx)
 	if err != nil {
 		return TableDetail{}, err

@@ -142,7 +142,8 @@ func runDescribe(cmd *cobra.Command, args []string) error {
 // describeDataset builds the report for a resolved name. A SQL dataset gets its
 // columns from the executor and no catalog sections; everything else reads one
 // table's catalog metadata plus its primary key, which normalizes to an empty
-// array so null always means "not applicable to a SQL dataset".
+// array so null always means "not applicable to a SQL dataset". The kind comes
+// from the catalog, so a configured `table:` alias to a view reports view.
 func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) (describeJSON, error) {
 	if ds.Kind == dataset.KindDataset {
 		cols, err := dataset.NewExecutor(client).Columns(ctx, ds)
@@ -165,9 +166,13 @@ func describeDataset(ctx context.Context, client db.Client, ds dataset.Dataset) 
 	if primaryKey == nil {
 		primaryKey = []string{}
 	}
+	kind := string(table.Kind)
+	if ds.Kind == dataset.KindPerspective {
+		kind = string(ds.Kind)
+	}
 	detail := describeJSON{
 		Name:        ds.Name,
-		Kind:        string(ds.Kind),
+		Kind:        kind,
 		Columns:     columnsJSON(table.Columns, true),
 		PrimaryKey:  primaryKey,
 		Indexes:     indexesJSON(table.Indexes),

@@ -2,12 +2,15 @@ package schema_test
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/schema"
+	_ "modernc.org/sqlite"
 )
 
 // A client without the bulk introspector falls back to the per-table methods and
@@ -54,7 +57,9 @@ func (s *perTableStubClient) Placeholder(n int) string { return "$" + strconv.It
 func (s *perTableStubClient) Dialect() db.Dialect      { return db.DialectPostgres }
 func (s *perTableStubClient) Close() error             { return nil }
 
-func TestLoadTable_PerTableFallback(t *testing.T) {
+// A client that can answer in bulk must still get the per-table calls: LoadTable
+// is isolated to one table by design.
+func TestLoadTable_UsesPerTableCalls(t *testing.T) {
 	client := &perTableStubClient{entries: []db.TableEntry{
 		{Name: "view1", Kind: db.KindView},
 		{Name: "table1", Kind: db.KindTable},
@@ -82,16 +87,64 @@ func TestLoadTable_PerTableFallback(t *testing.T) {
 	}
 }
 
-// The introspector path must not call any per-table method.
-func TestLoadTable_IntrospectorPath(t *testing.T) {
-	client := &bulkStubClient{schemas: []db.TableSchema{
-		{Name: "categories", Kind: db.KindTable, Columns: []db.Column{{Name: "id"}}},
-	}}
-	detail, err := schema.LoadTable(context.Background(), client, "categories")
+// A broken sibling must not fail LoadTable. SQLite keeps a view whose base table
+// was dropped and still reports the database as healthy; the bulk Load dies on
+// that view, so LoadTable must never take the bulk path.
+func TestLoadTable_IgnoresBrokenSibling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stale.db")
+	raw, err := sql.Open("sqlite", path)
 	if err != nil {
-		t.Fatalf("LoadTable: %v", err)
+		t.Fatalf("open: %v", err)
 	}
-	if detail.Name != "categories" || len(detail.Columns) != 1 {
+	for _, stmt := range []string{
+		"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)",
+		"CREATE TABLE gone_table (id INTEGER PRIMARY KEY)",
+		"CREATE VIEW stale_view AS SELECT * FROM gone_table",
+		"DROP TABLE gone_table",
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			_ = raw.Close()
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+
+	detail, err := schema.LoadTable(ctx, client, "users")
+	if err != nil {
+		t.Fatalf("LoadTable(users): %v", err)
+	}
+	if detail.Name != "users" || strings.Join(detail.PrimaryKey, ",") != "id" {
 		t.Errorf("detail = %+v", detail)
+	}
+	if len(detail.Columns) != 2 {
+		t.Errorf("columns = %+v, want two", detail.Columns)
+	}
+
+	entries, err := client.ListTables(ctx)
+	if err != nil {
+		t.Fatalf("ListTables: %v", err)
+	}
+	var sawView bool
+	for _, e := range entries {
+		if e.Name == "stale_view" && e.Kind == db.KindView {
+			sawView = true
+		}
+	}
+	if !sawView {
+		t.Errorf("stale_view missing from %+v", entries)
+	}
+
+	// Documents why LoadTable cannot delegate to the bulk read.
+	if _, err := schema.Load(ctx, client); err == nil {
+		t.Error("schema.Load succeeded on a stale view; the isolation test no longer proves anything")
 	}
 }

@@ -97,7 +97,7 @@ datacow export [<dataset>] --to <path>
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET` | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
 | List names | `datacow datasets` | Every addressable name with kind: table, view, dataset, or perspective | `cmd/cli_test.go`, `scripts/verify-cli.sh` |
 | Physical catalog | `datacow tables` | Every table and view with kind; no configured datasets or perspectives | `TestAC_CLI07_Tables`, `scripts/verify-cli.sh` |
-| Describe | `datacow describe <name>` | Columns with type and nullability, primary key, indexes, outbound foreign keys | `TestAC_CLI08_DescribeTable`, `scripts/verify-cli.sh` |
+| Describe | `datacow describe <name>` | Catalog kind, columns with type and nullability, primary key, indexes, outbound foreign keys | `TestAC_CLI08_DescribeTable`, `scripts/verify-cli.sh` |
 | Describe a SQL dataset | `datacow describe <dataset>` | The query's columns in order; primary key, index, and FK sections are null and the table view says they do not apply | `TestAC_CLI09_DescribeDataset`, `scripts/verify-cli.sh` |
 | Indexes | `datacow indexes <table>` | Name, unique, columns per index | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
 | Foreign keys | `datacow fks <table>` | Column, referenced table, referenced column; outbound only | `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |

@@ -29,9 +29,14 @@ resolution through `dataset.Lookup`, typed exit codes, and no SQL in `cmd`.
 - `describe <name>` — columns, primary key, indexes, outbound foreign keys for a
   physical table or a perspective's parent; columns from the executor for a
   configured SQL dataset, with the catalog sections reported as not applicable.
+  The kind is the catalog kind for a table or view, including a configured
+  `table:` alias to a view, and `perspective` for a perspective.
 - `indexes <table>`, `fks <table>`, `stats <table>`.
 - `-o table|json|jsonl` on all five, and `--datasource`.
-- `schema.LoadTable`, which reads one table's catalog entry.
+- `schema.LoadTable`, which reads one table through the per-table catalog
+  methods. It never takes the bulk read `schema.Load` uses, so a database that
+  SQLite calls healthy still answers for a table when an unrelated object is
+  broken (for example a view over a dropped table).
 - `render.WriteTable`, so the schema commands and the dataset writer share one
   table renderer.
 

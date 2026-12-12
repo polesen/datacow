@@ -94,6 +94,8 @@ func writeCLIFixture(t *testing.T) (dsn, configPath string) {
     sql: "SELECT id, name FROM users ORDER BY id"
   - name: broken
     sql: "SELECT * FROM no_such_table"
+  - name: member_view_alias
+    table: active_members
   - name: users
     table: users
     perspectives:

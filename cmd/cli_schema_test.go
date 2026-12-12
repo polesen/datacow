@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -156,6 +157,20 @@ func TestAC_CLI08_DescribeTable(t *testing.T) {
 	}
 	if noPK.ForeignKeys == nil || len(noPK.ForeignKeys) != 0 {
 		t.Errorf("no-pk foreign keys = %+v, want an empty array", noPK.ForeignKeys)
+	}
+
+	// A configured table alias reports the catalog kind of the object it names,
+	// so an alias to a view says view, not table.
+	stdout, stderr, err = runCLI(t, append([]string{"describe", "member_view_alias", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("describe view alias: %v\n%s", err, stderr)
+	}
+	alias := decodeJSON[describeJSON](t, stdout)
+	if alias.Kind != "view" || alias.Table != "active_members" {
+		t.Errorf("view alias = %+v, want kind view over active_members", alias)
+	}
+	if !strings.Contains(stdout, `"kind": "view"`) {
+		t.Errorf("view alias kind is not view:\n%s", stdout)
 	}
 }
 
@@ -393,5 +408,57 @@ func TestCLISchemaDatasourceFlag(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "multiple datasources") {
 		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+// A view over a dropped table must not break describe or tables for a healthy
+// sibling. SQLite keeps such a view and still reports the database as healthy,
+// so the bulk catalog read would fail where a per-table read does not.
+func TestCLISchemaIgnoresBrokenSibling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stale.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	for _, stmt := range []string{
+		"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)",
+		"CREATE TABLE gone_table (id INTEGER PRIMARY KEY)",
+		"CREATE VIEW stale_view AS SELECT * FROM gone_table",
+		"DROP TABLE gone_table",
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			_ = raw.Close()
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	dsn := "sqlite://" + path
+	emptyConfig := filepath.Join(t.TempDir(), "none.yaml")
+	base := []string{"--config", emptyConfig, "--connection-string", dsn}
+	setTerminal(t, false)
+
+	stdout, stderr, err := runCLI(t, append([]string{"describe", "users", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("describe: %v\n%s", err, stderr)
+	}
+	detail := decodeJSON[describeJSON](t, stdout)
+	if detail.Name != "users" || strings.Join(detail.PrimaryKey, ",") != "id" {
+		t.Errorf("describe = %+v", detail)
+	}
+	if len(detail.Columns) != 2 {
+		t.Errorf("columns = %+v, want two", detail.Columns)
+	}
+
+	stdout, stderr, err = runCLI(t, append([]string{"tables", "-o", "jsonl"}, base...)...)
+	if err != nil {
+		t.Fatalf("tables: %v\n%s", err, stderr)
+	}
+	for _, want := range []string{`{"name":"users","kind":"table"}`, `{"name":"stale_view","kind":"view"}`} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("tables output missing %s:\n%s", want, stdout)
+		}
 	}
 }

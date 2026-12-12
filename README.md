@@ -247,14 +247,18 @@ unknown name exits 3 with a suggestion when a nearby name exists.
 
 `stats <table>` reports the catalog's row estimate, byte sizes, description, last
 analyze and vacuum, creation time, engine, and next auto-increment. A field the
-driver cannot report is `null`, never `0`. SQLite does not implement statistics,
-so the command exits 1 with `statistics not available`. The other four work on
-every driver.
+driver cannot report is `null`, never `0`. The command exits 1 for a view,
+because statistics are for tables, and on SQLite, which does not implement them
+(`statistics not available`). The other four work on every driver.
 
 All five schema commands accept `-o table`, `-o json`, or `-o jsonl`, plus
 `--datasource`. A terminal defaults to a table and a pipe to JSON lines, matching
 `query`. The JSON shapes are stable: `tables`, `indexes`, and `fks` are arrays,
-`describe` and `stats` are single objects.
+`describe` and `stats` are single objects. In a `describe` object, `null` for
+`primary_key`, `indexes`, or `foreign_keys` means the name is a SQL dataset,
+where the catalog cannot answer; `[]` means a catalog-backed table or view that
+has none. `kind` is the object's catalog kind, so a configured `table:` alias to
+a view says `view`, and a perspective says `perspective`.
 
 Exit codes: `0` success, `1` query or runtime failure, `2` usage error, `3`
 unknown dataset, table, or datasource, `4` connection or authentication failure.
