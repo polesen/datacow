@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,11 @@ type conformanceFixture struct {
 	dialect      db.Dialect
 	placeholders [3]string
 }
+
+// conformanceTablePrefix scopes catalog comparisons to the tables this suite
+// owns. Other packages share the test database, and their DDL can land between
+// two catalog reads.
+const conformanceTablePrefix = "dc_"
 
 func runClientConformance(t *testing.T, f conformanceFixture) {
 	t.Helper()
@@ -128,45 +134,60 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 		if err != nil {
 			t.Fatalf("ListTables: %v", err)
 		}
-		if len(schemas) != len(entries) {
-			t.Fatalf("got %d tables, want %d", len(schemas), len(entries))
+		schemasByName := make(map[string]db.TableSchema, len(schemas))
+		for _, s := range schemas {
+			if strings.HasPrefix(s.Name, conformanceTablePrefix) {
+				schemasByName[s.Name] = s
+			}
 		}
-		for i, e := range entries {
-			s := schemas[i]
-			if s.Name != e.Name || s.Kind != e.Kind {
-				t.Errorf("schema[%d] = %s/%s, want %s/%s", i, s.Name, s.Kind, e.Name, e.Kind)
+		entriesByName := make(map[string]db.TableEntry, len(entries))
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name, conformanceTablePrefix) {
+				entriesByName[e.Name] = e
+			}
+		}
+		if len(schemasByName) != len(entriesByName) {
+			t.Fatalf("introspected %d fixtures, listed %d", len(schemasByName), len(entriesByName))
+		}
+		for name, e := range entriesByName {
+			s, ok := schemasByName[name]
+			if !ok {
+				t.Errorf("%s listed but not introspected", name)
 				continue
 			}
+			if s.Kind != e.Kind {
+				t.Errorf("%s kind: got %s, want %s", name, s.Kind, e.Kind)
+			}
 
-			cols, err := client.Describe(ctx, e.Name)
+			cols, err := client.Describe(ctx, name)
 			if err != nil {
-				t.Fatalf("Describe(%s): %v", e.Name, err)
+				t.Fatalf("Describe(%s): %v", name, err)
 			}
 			if !slices.Equal(s.Columns, cols) {
-				t.Errorf("%s columns: got %+v, want %+v", e.Name, s.Columns, cols)
+				t.Errorf("%s columns: got %+v, want %+v", name, s.Columns, cols)
 			}
 
-			fks, err := client.ForeignKeys(ctx, e.Name)
+			fks, err := client.ForeignKeys(ctx, name)
 			if err != nil {
-				t.Fatalf("ForeignKeys(%s): %v", e.Name, err)
+				t.Fatalf("ForeignKeys(%s): %v", name, err)
 			}
 			if !slices.Equal(s.ForeignKeys, fks) {
-				t.Errorf("%s foreign keys: got %+v, want %+v", e.Name, s.ForeignKeys, fks)
+				t.Errorf("%s foreign keys: got %+v, want %+v", name, s.ForeignKeys, fks)
 			}
 
 			if e.Kind == db.KindView {
 				if len(s.Indexes) != 0 {
-					t.Errorf("%s is a view but has %d indexes", e.Name, len(s.Indexes))
+					t.Errorf("%s is a view but has %d indexes", name, len(s.Indexes))
 				}
 				continue
 			}
 
-			idxs, err := client.Indexes(ctx, e.Name)
+			idxs, err := client.Indexes(ctx, name)
 			if err != nil {
-				t.Fatalf("Indexes(%s): %v", e.Name, err)
+				t.Fatalf("Indexes(%s): %v", name, err)
 			}
 			if !sameIndexes(s.Indexes, idxs) {
-				t.Errorf("%s indexes: got %+v, want %+v", e.Name, s.Indexes, idxs)
+				t.Errorf("%s indexes: got %+v, want %+v", name, s.Indexes, idxs)
 			}
 		}
 	})
