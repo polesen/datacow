@@ -3,13 +3,6 @@
     "name": "sqlite_autoindex_users_1",
     "unique": true,
     "columns": [
-      "id"
-    ]
-  },
-  {
-    "name": "sqlite_autoindex_users_2",
-    "unique": true,
-    "columns": [
       "email"
     ]
   }

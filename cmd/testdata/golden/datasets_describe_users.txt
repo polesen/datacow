@@ -4,7 +4,7 @@ kind: table
 columns
 name             type          nullable
 ---------------  ------------  --------
-id               BIGSERIAL     no
+id               INTEGER       no
 organization_id  BIGINT        no
 email            VARCHAR(255)  no
 first_name       VARCHAR(100)  yes
@@ -22,8 +22,7 @@ id
 indexes
 name                      unique  columns
 ------------------------  ------  -------
-sqlite_autoindex_users_1  yes     id
-sqlite_autoindex_users_2  yes     email
+sqlite_autoindex_users_1  yes     email
 
 foreign keys
 column           references_table  references_column

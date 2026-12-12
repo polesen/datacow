@@ -81,6 +81,7 @@ check_stdout "query tsv" query_tsv.tsv "$BIN" "${Q[@]}" -o tsv
 check_stdout "query piped default" query_jsonl.jsonl "$BIN" "${Q[@]}"
 check_stdout "query --dataset" query_jsonl.jsonl "$BIN" query --dataset organizations --connection-string="$DSN" --sort name --limit 3 --columns name,plan
 check_stdout "query DATACOW_DATASET" query_jsonl.jsonl env DATACOW_DATASET=organizations "$BIN" query --connection-string="$DSN" --sort name --limit 3 --columns name,plan
+check_stdout "query ids are populated" query_ids.txt "$BIN" query organizations --connection-string="$DSN" --sort name --limit 3 --columns id,name -o table
 
 check_stdout "datasets list" datasets_list.txt "$BIN" datasets list --connection-string="$DSN" -o table
 check_stdout "datasets list json" datasets_list.json "$BIN" datasets list --connection-string="$DSN" -o json
