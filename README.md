@@ -75,6 +75,23 @@ datasets:
 datacow --config datacow.yaml
 ```
 
+A datasource can name where its password comes from instead of embedding it:
+
+```yaml
+datasources:
+  - name: production
+    connection_string: postgres://datacow@prod-host/mydb
+    password_env: PROD_DB_PASSWORD        # one environment variable
+    # password_file: ~/.datacow/prod.pw   # 0600 file, one line
+    # credential_helper: ["op", "read", "op://Eng/prod-db/password"]
+```
+
+Set at most one per datasource. A source that is set is authoritative: if the
+variable is unset, the file is missing or readable by anyone else, or the helper
+fails, datacow reports that instead of trying another source. A password already in
+`connection_string` wins over all of them. `datacow` writes the config file with
+mode `0600`.
+
 ### Query log file
 
 `datacow --query-log ~/.datacow/queries.jsonl` (or `query_log:` in the config

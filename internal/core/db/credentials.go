@@ -1,0 +1,179 @@
+package db
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// CredentialSource names where a datasource password may come from. Config
+// validation allows at most one field to be set.
+type CredentialSource struct {
+	Env    string
+	File   string
+	Helper []string
+}
+
+// ConnectOptions carries the credential configuration from the datasource.
+type ConnectOptions struct {
+	Credential CredentialSource
+}
+
+// credential is a resolved value. A nil field means "leave whatever the driver
+// parsed", which is not the same as an empty password.
+type credential struct {
+	user     *string
+	password *string
+}
+
+func resolveCredential(dsn string, src CredentialSource) (credential, error) {
+	if hasDSNPassword(dsn) {
+		return credential{}, nil
+	}
+
+	switch {
+	case src.Env != "":
+		value, ok := os.LookupEnv(src.Env)
+		if !ok {
+			return credential{}, fmt.Errorf("password_env %s is not set", src.Env)
+		}
+		return credential{password: &value}, nil
+
+	case src.File != "":
+		value, err := readPasswordFile(src.File)
+		if err != nil {
+			return credential{}, err
+		}
+		return credential{password: &value}, nil
+
+	case len(src.Helper) > 0:
+		value, err := runCredentialHelper(src.Helper)
+		if err != nil {
+			return credential{}, err
+		}
+		return credential{password: &value}, nil
+	}
+
+	// pgx resolves PGPASSWORD, PGUSER, PGPASSFILE and ~/.pgpass itself, so
+	// Postgres needs nothing here. go-sql-driver resolves nothing, so the MySQL
+	// compatibility net lives in this package.
+	if isMySQLDSN(dsn) {
+		return mysqlAmbientCredential()
+	}
+	return credential{}, nil
+}
+
+// hasDSNPassword reports whether the DSN already names a password. Any DSN form
+// that does wins over every configured source.
+func hasDSNPassword(dsn string) bool {
+	if u, err := url.Parse(dsn); err == nil && u.User != nil {
+		if _, ok := u.User.Password(); ok {
+			return true
+		}
+		if u.Query().Has("password") {
+			return true
+		}
+	}
+	if i := strings.LastIndex(dsn, "@tcp("); i >= 0 {
+		return strings.Contains(dsn[:i], ":")
+	}
+	return keywordPassword.MatchString(dsn)
+}
+
+func isMySQLDSN(dsn string) bool {
+	return strings.HasPrefix(dsn, "mysql://") || strings.Contains(dsn, "@tcp(")
+}
+
+func readPasswordFile(path string) (string, error) {
+	expanded, err := expandHome(path)
+	if err != nil {
+		return "", fmt.Errorf("password_file %s: %w", path, err)
+	}
+	info, err := os.Stat(expanded)
+	if err != nil {
+		return "", fmt.Errorf("password_file %s: %w", path, err)
+	}
+	// Mode bits mean nothing on Windows, where the ACL carries the access rule.
+	if runtime.GOOS != "windows" {
+		if perm := info.Mode().Perm(); perm&0o077 != 0 {
+			return "", fmt.Errorf("password_file %s has mode %04o, want 0600 or tighter", path, perm)
+		}
+	}
+	data, err := os.ReadFile(expanded)
+	if err != nil {
+		return "", fmt.Errorf("password_file %s: %w", path, err)
+	}
+
+	value := strings.TrimSuffix(string(data), "\n")
+	value = strings.TrimSuffix(value, "\r")
+	if strings.ContainsAny(value, "\r\n") {
+		return "", fmt.Errorf("password_file %s must contain exactly one line", path)
+	}
+	if value == "" {
+		return "", fmt.Errorf("password_file %s is empty", path)
+	}
+	return value, nil
+}
+
+func runCredentialHelper(argv []string) (string, error) {
+	if argv[0] == "" {
+		return "", errors.New("credential_helper: empty command")
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return "", fmt.Errorf("credential_helper %s: %w: %s", argv[0], err, detail)
+		}
+		return "", fmt.Errorf("credential_helper %s: %w", argv[0], err)
+	}
+	value, _, _ := strings.Cut(stdout.String(), "\n")
+	value = strings.TrimSuffix(value, "\r")
+	if value == "" {
+		return "", fmt.Errorf("credential_helper %s printed nothing", argv[0])
+	}
+	return value, nil
+}
+
+// mysqlAmbientCredential mirrors the mysql client's sources, in its order.
+// Absence is not an error: an unreadable ~/.my.cnf is.
+func mysqlAmbientCredential() (credential, error) {
+	// An empty MYSQL_PWD is treated as unset so the next source can run.
+	if value, ok := os.LookupEnv("MYSQL_PWD"); ok && value != "" {
+		return credential{password: &value}, nil
+	}
+	cnf, err := readMyCnf()
+	if err != nil {
+		return credential{}, err
+	}
+	if cnf.user == "" && cnf.password == "" {
+		return credential{}, nil
+	}
+	cred := credential{}
+	if cnf.user != "" {
+		cred.user = &cnf.user
+	}
+	if cnf.password != "" {
+		cred.password = &cnf.password
+	}
+	return cred, nil
+}
+
+func expandHome(path string) (string, error) {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, strings.TrimPrefix(path, "~")), nil
+}

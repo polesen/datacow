@@ -51,8 +51,6 @@ injected into the parsed driver config, not re-emitted into a DSN string.
 - A source configured in the file is authoritative. An unset variable, a missing or
   loose file, or a failing helper is an error naming the key and the problem, never
   a fallback.
-- When no source yields a value, the connection error names the neutral sources
-  first and the vendor files second, in one list.
 - Acceptance tests against the seeded Postgres and MySQL for every source in this
   story, plus fallback tests that run the `psql` and `mysql` binaries with the same
   environment.
@@ -61,6 +59,9 @@ injected into the parsed driver config, not re-emitted into a DSN string.
 
 - No keychain. That is `keychain-source`.
 - No interactive prompt. That is `password-prompt`.
+- No "no credential found" error here either. Without a prompt there is no point
+  where resolution can prove nothing was found without blocking vendor ambient
+  resolution, so the source list lands with the prompt.
 - No TLS block. That is `tls-config`.
 - Never write to any credential store.
 - Do not expand `${VAR}` anywhere in the config file. The design doc records why.
@@ -86,8 +87,6 @@ injected into the parsed driver config, not re-emitted into a DSN string.
 - Fallback coverage: a MySQL datasource with no password and only
   `~/.my.cnf [client]` connects, and the test proves `mysql` connects with the same
   environment.
-- The "no credential found" error lists every source that was tried, neutral
-  sources first.
 
 ## Definition of Done
 
