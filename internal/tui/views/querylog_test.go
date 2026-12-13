@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
@@ -15,7 +16,7 @@ import (
 func TestQueryLogView_HeightZeroRendersEmpty(t *testing.T) {
 	ql := db.NewQueryLog()
 	addQuery(ql, "SELECT 1")
-	v := views.NewQueryLogView(testTheme(), ql)
+	v := views.NewQueryLogView(testTheme(), keys.Default(), ql)
 	// No WindowSizeMsg sent — height stays 0 → must return "".
 	if got := style.Plain(v.View()); got != "" {
 		t.Errorf("height=0 should render empty string, got %q", got)

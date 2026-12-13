@@ -10,7 +10,7 @@ import (
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
-// HelpOverlayView renders the full-screen keybinding reference overlay.
+// HelpOverlayView renders the full-screen keybinding reference.
 type HelpOverlayView struct {
 	theme  *style.Theme
 	keys   tkeys.Map
@@ -29,112 +29,85 @@ func (v *HelpOverlayView) SetSize(w, h int) {
 	v.height = h
 }
 
-type helpGroup struct {
-	title    string
-	bindings []key.Binding
+type helpItem struct {
+	title string
+	key   key.Binding
 }
 
-// View renders the full-screen help overlay.
+// View renders every binding as a columnar list. The column count is chosen so
+// the whole reference fits the terminal height: a fixed two-up grid needs 31
+// rows, which clips on a 24-row screen.
 func (v *HelpOverlayView) View() string {
-	if v.width == 0 {
+	if v.width == 0 || v.height == 0 {
 		return ""
 	}
 
-	groups := []helpGroup{
-		{
-			title: "Navigation",
-			bindings: []key.Binding{
-				v.keys.Up, v.keys.Down,
-				v.keys.Left, v.keys.Right,
-				v.keys.Enter, v.keys.Back,
-				v.keys.PrevPage, v.keys.NextPage,
-				v.keys.FirstPage, v.keys.LastPage,
-				v.keys.PageSize,
-			},
-		},
-		{
-			title: "Query Filter",
-			bindings: []key.Binding{
-				v.keys.QueryFilter, v.keys.LocalSearch,
-				v.keys.QuickFilterCell,
-			},
-		},
-		{
-			title: "Table List",
-			bindings: []key.Binding{
-				v.keys.TableListFilter,
-			},
-		},
-		{
-			title: "Data",
-			bindings: []key.Binding{
-				v.keys.Sort, v.keys.SortManager,
-				v.keys.Export, v.keys.ViewCell,
-				v.keys.ColumnPicker, v.keys.SavePerspective,
-			},
-		},
-		{
-			title: "Dataset",
-			bindings: []key.Binding{
-				v.keys.DrillFwd, v.keys.DrillReverse,
-				v.keys.EditSQL,
-			},
-		},
-		{
-			title: "Layout",
-			bindings: []key.Binding{
-				v.keys.SwitchFocus, v.keys.SwitchFocusBack,
-				v.keys.Pane1, v.keys.Pane2,
-				v.keys.Pane3, v.keys.Maximize,
-				v.keys.Goto,
-			},
-		},
-		{
-			title: "System",
-			bindings: []key.Binding{
-				v.keys.QueryLog, v.keys.Refresh,
-				v.keys.TableInfo, v.keys.Help, v.keys.Quit,
-			},
-		},
+	var items []helpItem
+	for _, g := range v.keys.Groups() {
+		items = append(items, helpItem{title: g.Title})
+		for _, b := range g.Bindings {
+			items = append(items, helpItem{key: b})
+		}
 	}
 
-	colW := v.width / 2
+	cols := v.width / 40
+	if cols < 2 {
+		cols = 2
+	}
+	for cols < 6 && (len(items)+cols-1)/cols+1 > v.height {
+		cols++
+	}
+
+	colW := v.width / cols
+	per := (len(items) + cols - 1) / cols
 
 	var sb strings.Builder
-	sb.WriteString("\n ")
-	sb.WriteString(v.theme.ColHeader.Render("Keybindings"))
-	sb.WriteString("\n\n")
-
-	for _, g := range groups {
-		sb.WriteString(" ")
-		sb.WriteString(v.theme.ColHeader.Render(g.title))
-		sb.WriteString("\n")
-
-		for i := 0; i < len(g.bindings); i += 2 {
-			sb.WriteString(renderHelpBinding(v.theme, g.bindings[i], colW))
-			if i+1 < len(g.bindings) {
-				sb.WriteString(renderHelpBinding(v.theme, g.bindings[i+1], colW))
+	sb.WriteString(v.theme.HeaderTitle.Render(" Keybindings"))
+	sb.WriteString("\n")
+	for row := 0; row < per; row++ {
+		line := make([]string, 0, cols)
+		for c := 0; c < cols; c++ {
+			cell := ""
+			if i := c*per + row; i < len(items) {
+				cell = v.renderItem(items[i], colW)
 			}
-			sb.WriteString("\n")
+			if pad := colW - lipgloss.Width(cell); pad > 0 {
+				cell += strings.Repeat(" ", pad)
+			}
+			line = append(line, cell)
 		}
+		sb.WriteString(strings.TrimRight(strings.Join(line, ""), " "))
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString(v.theme.Muted.Render("  ? or esc   close"))
-
-	return lipgloss.NewStyle().
-		Width(v.width).
-		Height(v.height).
-		Render(sb.String())
+	return lipgloss.NewStyle().Width(v.width).Height(v.height).Render(sb.String())
 }
 
-// renderHelpBinding renders a single binding padded to colW terminal columns.
-func renderHelpBinding(t *style.Theme, b key.Binding, colW int) string {
-	h := b.Help()
-	entry := "   " + t.StatusKey.Render(h.Key) + "  " + t.StatusDesc.Render(h.Desc)
-	w := lipgloss.Width(entry)
-	if w < colW {
-		entry += strings.Repeat(" ", colW-w)
+// renderItem draws one group heading or one "key desc" pair inside colW cells.
+// The description is shortened, never the key, so a narrow column still shows
+// which key does the thing.
+func (v *HelpOverlayView) renderItem(it helpItem, colW int) string {
+	if it.title != "" {
+		return v.theme.ColHeader.Render(it.title)
 	}
-	return entry
+	h := it.key.Help()
+	desc := h.Desc
+	room := colW - lipgloss.Width(h.Key) - 1
+	if room < 1 {
+		return v.theme.StatusKey.Render(h.Key)
+	}
+	desc = fitDesc(desc, room)
+	return v.theme.StatusKey.Render(h.Key) + v.theme.StatusDesc.Render(" "+desc)
+}
+
+// fitDesc shortens s to w cells, marking the cut.
+func fitDesc(s string, w int) string {
+	if lipgloss.Width(s) <= w {
+		return s
+	}
+	runes := []rune(s)
+	for len(runes) > 0 && lipgloss.Width(string(runes)+"…") > w {
+		runes = runes[:len(runes)-1]
+	}
+	return string(runes) + "…"
 }
