@@ -45,3 +45,4 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000038-cli-query](history/000038-cli-query.md) — Headless CLI: datasources, datasets list, and query
 - [000039-cli-export](history/000039-cli-export.md) — Headless export: every output format, written atomically
 - [000040-cli-schema](history/000040-cli-schema.md) — Headless schema inspection: datasets describe and the schema commands
+- [000041-keybinding-display](history/000041-keybinding-display.md) — Key hints that fit every terminal, and a reachable reference
