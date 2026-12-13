@@ -397,6 +397,26 @@ func TestTableListFilter_TypingNarrowsList(t *testing.T) {
 	}
 }
 
+func TestTableListFilter_TypesJAndK(t *testing.T) {
+	m := loadedTableListModel(t, nil, []dataset.Dataset{
+		{Name: "jk_table", Table: "jk_table", Kind: dataset.KindTable},
+		{Name: "orders", Table: "orders", Kind: dataset.KindTable},
+	})
+	m, _ = pressSlash(m)
+	m, _ = typeText(m, "jk")
+	v := style.Plain(m.View())
+
+	if !strings.Contains(v, "/jk") {
+		t.Errorf("filter input lost j or k, got:\n%s", v)
+	}
+	if !strings.Contains(v, "jk_table") {
+		t.Errorf("jk_table should match the typed filter, got:\n%s", v)
+	}
+	if strings.Contains(v, "orders") {
+		t.Errorf("orders should be hidden by the typed filter, got:\n%s", v)
+	}
+}
+
 func TestTableListFilter_CaseInsensitive(t *testing.T) {
 	m := loadedTableListModel(t, nil, []dataset.Dataset{
 		{Name: "Users", Table: "Users", Kind: dataset.KindTable},
