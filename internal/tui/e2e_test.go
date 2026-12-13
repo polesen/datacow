@@ -116,7 +116,12 @@ func (p *ptyApp) waitFor(name string, cond func(string) bool, timeout time.Durat
 	for {
 		s := p.screen()
 		if cond(s) {
-			writeFrame(p.t, name, s)
+			// The condition can match a frame that is still being painted, and
+			// the diff renderer writes the modal's lines before the padding that
+			// clears the table behind it. Let the frame settle before writing
+			// the evidence so a reviewer sees the screen, not a mid-repaint.
+			time.Sleep(200 * time.Millisecond)
+			writeFrame(p.t, name, p.screen())
 			return
 		}
 		if time.Now().After(deadline) {
@@ -296,6 +301,44 @@ func TestE2E_SmokeFlow(t *testing.T) {
 		t.Fatalf("cursor = (%d,%d,visible=%v), want (%d,%d,visible=true). Screen:\n%s",
 			x, y, visible, lipgloss.Width(prefix), row, filterScreen)
 	}
+
+	// Clear the table-list filter, then drive the query filter dialog through
+	// the row browser: a quick filter from the selected cell (id = 1 on the
+	// seeded sample), apply it, reopen the dialog, remove the row, and apply
+	// the empty set.
+	app.send("\x1b")
+	app.waitFor("11-table-filter-cleared", func(s string) bool {
+		return !strings.Contains(s, "/al")
+	}, 10*time.Second)
+
+	app.send("2")
+	app.send("=")
+	app.waitFor("12-quick-filter-open", func(s string) bool {
+		return strings.Contains(s, "Filter ·") && strings.Contains(s, "+ add filter") &&
+			strings.Contains(s, "tab field")
+	}, 10*time.Second)
+
+	app.send("\x13") // ctrl+s applies
+	app.waitFor("13-quick-filter-applied", func(s string) bool {
+		return !strings.Contains(s, "Filter ·") && strings.Contains(s, "page 1/")
+	}, 30*time.Second)
+
+	app.send("f")
+	app.waitFor("14-filter-modal-open", func(s string) bool {
+		return strings.Contains(s, "Filter ·") && strings.Contains(s, "+ add filter") &&
+			strings.Contains(s, " id ") && strings.Contains(s, "1 row matches")
+	}, 10*time.Second)
+
+	app.send("d")
+	app.waitFor("15-filter-row-removed", func(s string) bool {
+		return strings.Contains(s, "Filter ·") && strings.Contains(s, "+ add filter") &&
+			!strings.Contains(s, "▸ id")
+	}, 10*time.Second)
+
+	app.send("\x13") // ctrl+s applies the empty set
+	app.waitFor("16-empty-filter-applied", func(s string) bool {
+		return !strings.Contains(s, "Filter ·") && strings.Contains(s, "page 1/")
+	}, 30*time.Second)
 
 	app.send("Q")
 }
