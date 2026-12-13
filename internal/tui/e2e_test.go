@@ -95,6 +95,8 @@ func (p *ptyApp) send(s string) {
 	}
 }
 
+// screen renders the pty's output. The binary puts the pty in raw mode, which
+// turns off the terminal's newline mapping, so the replay is verbatim.
 func (p *ptyApp) screen() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

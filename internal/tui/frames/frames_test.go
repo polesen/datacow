@@ -19,7 +19,7 @@ func TestCursor(t *testing.T) {
 		{
 			name:    "hidden",
 			out:     "hello\n\x1b[?25l",
-			x:       0,
+			x:       5,
 			y:       1,
 			visible: false,
 		},
@@ -35,10 +35,18 @@ func TestCursor(t *testing.T) {
 	}
 }
 
-// TestScreenKeepsColumnAtBareLF is the frame from PR #102's quick filter, cut
-// down to the sequence that corrupted it. The renderer filled row 0, moved down
-// with a bare LF, walked back two cells, and erased three. Inserting a CR before
-// the LF put that erase run at column 1 and wiped row 1's text to its left.
+func TestScreenNewlineModes(t *testing.T) {
+	out := []byte("hello\nworld")
+	if got, want := Screen(out, 10, 2), "hello\n     world"; got != want {
+		t.Fatalf("Screen = %q, want %q", got, want)
+	}
+	if got, want := ScreenMapped(out, 10, 2), "hello\nworld"; got != want {
+		t.Fatalf("ScreenMapped = %q, want %q", got, want)
+	}
+}
+
+// A CR before the LF puts the erase run at column 1 and wipes the text to its
+// left.
 func TestScreenKeepsColumnAtBareLF(t *testing.T) {
 	out := "\x1b[2;1Hbbbbbbbbbb" + // row 1 text that must survive
 		"\x1b[1;1HAAAAAAAAAA" + // fill row 0
