@@ -46,3 +46,9 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000039-cli-export](history/000039-cli-export.md) — Headless export: every output format, written atomically
 - [000040-cli-schema](history/000040-cli-schema.md) — Headless schema inspection: datasets describe and the schema commands
 - [000041-keybinding-display](history/000041-keybinding-display.md) — Key hints that fit every terminal, and a reachable reference
+- [000042-credential-leaks](history/000042-credential-leaks.md) — No datasource password reaches the screen, an error, or a readable file
+- [000043-credential-sources](history/000043-credential-sources.md) — Connect without a password in the config file
+- [000044-keychain-source](history/000044-keychain-source.md) — Read a password from the OS keychain
+- [000045-password-prompt](history/000045-password-prompt.md) — Ask for the password when no source has one
+- [000046-tls-config](history/000046-tls-config.md) — TLS settings in the datasource config
+- [000047-config-diagnostics](history/000047-config-diagnostics.md) — See why a connection uses the credential it does
