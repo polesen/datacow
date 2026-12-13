@@ -92,6 +92,17 @@ func (c *recordingClient) dataQuery() (recordedQuery, bool) {
 	return recordedQuery{}, false
 }
 
+func (c *recordingClient) lastQueryContaining(sub string) (recordedQuery, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := len(c.queries) - 1; i >= 0; i-- {
+		if strings.Contains(c.queries[i].sql, sub) {
+			return c.queries[i], true
+		}
+	}
+	return recordedQuery{}, false
+}
+
 func newExecutor(c *recordingClient) *dataset.Executor {
 	return dataset.NewExecutor(c)
 }
@@ -168,6 +179,82 @@ func TestIdentifierValidationRejectsInjection(t *testing.T) {
 		}); err == nil {
 			t.Errorf("projected column %q: expected validation error", col)
 		}
+	}
+}
+
+func TestCountAndDistinctValuesBindArguments(t *testing.T) {
+	const value = "x' OR '1'='1"
+	c := &recordingClient{columns: columns(), total: 3}
+	e := newExecutor(c)
+	ds := dataset.Dataset{Name: "t", Table: "t"}
+
+	if _, err := e.Count(context.Background(), ds, []dataset.Filter{
+		{Column: "name", Operator: "=", Value: value},
+	}); err != nil {
+		t.Fatalf("Count: %v", err)
+	}
+	count, ok := c.lastQueryContaining("COUNT(*)")
+	if !ok {
+		t.Fatal("Count sent no count query")
+	}
+	if strings.Contains(count.sql, value) {
+		t.Errorf("Count interpolated the value: %q", count.sql)
+	}
+	if !strings.Contains(count.sql, "WHERE name = $1") {
+		t.Errorf("Count SQL = %q, want a bound WHERE name = $1", count.sql)
+	}
+	if len(count.args) != 1 || count.args[0] != value {
+		t.Errorf("Count args = %v, want [%q]", count.args, value)
+	}
+
+	if _, err := e.DistinctValues(context.Background(), ds, "name", 7); err != nil {
+		t.Fatalf("DistinctValues: %v", err)
+	}
+	distinct, ok := c.lastQueryContaining("DISTINCT")
+	if !ok {
+		t.Fatal("DistinctValues sent no distinct query")
+	}
+	want := "SELECT DISTINCT name AS _dc_value FROM t WHERE name IS NOT NULL ORDER BY name LIMIT $1"
+	if distinct.sql != want {
+		t.Errorf("DistinctValues SQL = %q, want %q", distinct.sql, want)
+	}
+	if len(distinct.args) != 1 || distinct.args[0] != 7 {
+		t.Errorf("DistinctValues args = %v, want [7]", distinct.args)
+	}
+}
+
+// TestCountAndDistinctValuesRejectBeforeQuery proves the column guard runs
+// before any SQL reaches the client, not that the database happens to reject it.
+func TestCountAndDistinctValuesRejectBeforeQuery(t *testing.T) {
+	const attack = "name) FROM t; DROP TABLE t; --"
+	cases := []struct {
+		name string
+		run  func(*dataset.Executor) error
+	}{
+		{"count", func(e *dataset.Executor) error {
+			_, err := e.Count(context.Background(), dataset.Dataset{Name: "t", Table: "t"},
+				[]dataset.Filter{{Column: attack, Operator: "=", Value: "x"}})
+			return err
+		}},
+		{"distinct", func(e *dataset.Executor) error {
+			_, err := e.DistinctValues(context.Background(), dataset.Dataset{Name: "t", Table: "t"}, attack, 7)
+			return err
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &recordingClient{columns: columns()}
+			if err := tc.run(newExecutor(c)); err == nil {
+				t.Fatal("expected a validation error for an injection-shaped column")
+			}
+			c.mu.Lock()
+			sent := len(c.queries)
+			c.mu.Unlock()
+			if sent != 0 {
+				t.Errorf("sent %d queries before rejecting the column", sent)
+			}
+		})
 	}
 }
 

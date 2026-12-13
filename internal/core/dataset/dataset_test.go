@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/dataset"
@@ -546,6 +547,103 @@ func runExecutorTests(t *testing.T, client db.Client) {
 		})
 		if err == nil {
 			t.Error("expected error for injection attempt in column name")
+		}
+	})
+
+	t.Run("Count_no_filters", func(t *testing.T) {
+		n, err := ex.Count(ctx, ds, nil)
+		if err != nil {
+			t.Fatalf("Count: %v", err)
+		}
+		if n != 5 {
+			t.Errorf("Count: got %d, want 5", n)
+		}
+	})
+
+	t.Run("Count_with_filter", func(t *testing.T) {
+		n, err := ex.Count(ctx, ds, []dataset.Filter{
+			{Column: "tag", Operator: "=", Value: "fruit"},
+		})
+		if err != nil {
+			t.Fatalf("Count: %v", err)
+		}
+		if n != 3 {
+			t.Errorf("Count: got %d, want 3", n)
+		}
+	})
+
+	t.Run("Count_unknown_column_rejected", func(t *testing.T) {
+		_, err := ex.Count(ctx, ds, []dataset.Filter{
+			{Column: "nonexistent", Operator: "=", Value: "x"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "unknown filter column") {
+			t.Errorf("Count unknown column error = %v, want an unknown filter column", err)
+		}
+	})
+
+	t.Run("Count_injection_shape_rejected", func(t *testing.T) {
+		_, err := ex.Count(ctx, ds, []dataset.Filter{
+			{Column: "tag; DROP TABLE ds_products; --", Operator: "=", Value: "x"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "invalid filter column name") {
+			t.Errorf("Count injection-shaped column error = %v, want a validation error", err)
+		}
+	})
+
+	t.Run("DistinctValues_tag", func(t *testing.T) {
+		vals, err := ex.DistinctValues(ctx, ds, "tag", 20)
+		if err != nil {
+			t.Fatalf("DistinctValues: %v", err)
+		}
+		want := []string{"fruit", "veggie"}
+		if len(vals) != len(want) {
+			t.Fatalf("DistinctValues: got %v, want %v", vals, want)
+		}
+		for i, v := range want {
+			if vals[i] != v {
+				t.Errorf("DistinctValues[%d]: got %q, want %q", i, vals[i], v)
+			}
+		}
+	})
+
+	t.Run("DistinctValues_limit", func(t *testing.T) {
+		vals, err := ex.DistinctValues(ctx, ds, "tag", 1)
+		if err != nil {
+			t.Fatalf("DistinctValues: %v", err)
+		}
+		if len(vals) != 1 {
+			t.Fatalf("DistinctValues with limit 1: got %v, want one value", vals)
+		}
+		if vals[0] != "fruit" {
+			t.Errorf("DistinctValues with limit 1: got %q, want the first sorted value %q", vals[0], "fruit")
+		}
+	})
+
+	t.Run("DistinctValues_unknown_column_rejected", func(t *testing.T) {
+		_, err := ex.DistinctValues(ctx, ds, "nonexistent", 20)
+		if err == nil || !strings.Contains(err.Error(), "unknown column") {
+			t.Errorf("DistinctValues unknown column error = %v, want an unknown column", err)
+		}
+	})
+
+	t.Run("DistinctValues_injection_shape_rejected", func(t *testing.T) {
+		_, err := ex.DistinctValues(ctx, ds, "tag) FROM ds_products; DROP TABLE ds_products; --", 20)
+		if err == nil || !strings.Contains(err.Error(), "invalid column name") {
+			t.Errorf("DistinctValues injection-shaped column error = %v, want a validation error", err)
+		}
+	})
+
+	t.Run("DistinctValues_sql_dataset", func(t *testing.T) {
+		sqlDS := dataset.Dataset{
+			Name: "all_products",
+			SQL:  "SELECT id, name, tag FROM ds_products",
+		}
+		vals, err := ex.DistinctValues(ctx, sqlDS, "tag", 20)
+		if err != nil {
+			t.Fatalf("DistinctValues sql dataset: %v", err)
+		}
+		if len(vals) != 2 {
+			t.Errorf("DistinctValues sql dataset: got %v, want two values", vals)
 		}
 	})
 

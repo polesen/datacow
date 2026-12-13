@@ -187,6 +187,85 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 	}, nil
 }
 
+// Count returns how many rows the filter set matches. Column names are
+// validated against the dataset schema with the same rules as Query, and filter
+// values are passed as parameters.
+func (e *Executor) Count(ctx context.Context, ds Dataset, filters []Filter) (int64, error) {
+	cols, err := e.Columns(ctx, ds)
+	if err != nil {
+		return 0, fmt.Errorf("resolve columns: %w", err)
+	}
+
+	colSet := make(map[string]bool, len(cols))
+	for _, c := range cols {
+		colSet[c.Name] = true
+	}
+	if err := e.validateOptions(QueryOptions{Filters: filters}, colSet); err != nil {
+		return 0, err
+	}
+
+	where, args := e.buildWhere(filters, 1)
+	countSQL := "SELECT COUNT(*) AS _dc_count FROM " + e.fromClause(ds) + where
+	rows, err := e.client.Query(ctx, countSQL, args...)
+	if err != nil {
+		return 0, fmt.Errorf("count: %w", err)
+	}
+	return extractCount(rows), nil
+}
+
+// DistinctValues returns up to limit distinct non-null values for a column,
+// sorted for a stable suggestion list. The column must pass identRe and exist
+// in the dataset schema; the limit is bound as a parameter.
+func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string, limit int) ([]string, error) {
+	cols, err := e.Columns(ctx, ds)
+	if err != nil {
+		return nil, fmt.Errorf("resolve columns: %w", err)
+	}
+
+	if !identRe.MatchString(column) {
+		return nil, fmt.Errorf("invalid column name %q", column)
+	}
+	found := false
+	for _, c := range cols {
+		if c.Name == column {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("unknown column %q", column)
+	}
+
+	if limit <= 0 {
+		limit = 20
+	}
+
+	query := "SELECT DISTINCT " + column + " AS _dc_value FROM " + e.fromClause(ds) +
+		" WHERE " + column + " IS NOT NULL ORDER BY " + column +
+		" LIMIT " + e.client.Placeholder(1)
+	rows, err := e.client.Query(ctx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("distinct values: %w", err)
+	}
+
+	values := make([]string, 0, len(rows))
+	for _, row := range rows {
+		raw, ok := row["_dc_value"]
+		if !ok || raw == nil {
+			continue
+		}
+		switch v := raw.(type) {
+		case string:
+			values = append(values, v)
+		case []byte:
+			values = append(values, string(v))
+		default:
+			values = append(values, fmt.Sprint(v))
+		}
+	}
+	return values, nil
+}
+
 // Columns returns column metadata for the dataset.
 // For table datasets it uses Describe. For SQL datasets it asks the driver for
 // the query's column names, which keeps their order; clients that cannot report
