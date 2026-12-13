@@ -1,64 +1,107 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
-type filterFormField int
+// filterSegment is the field inside the editing row that has focus.
+type filterSegment int
 
 const (
-	fieldColumn filterFormField = iota
-	fieldOp
-	fieldValue
+	segColumn filterSegment = iota
+	segOperator
+	segValue
 )
 
-// filterColSegW is the fixed width of the column field in the edit row.
-const filterColSegW = 16
+// FilterData is the query surface the filter dialog reads while the user builds
+// a filter set: a match count and sample values for a column. *dataset.Executor
+// implements it. A nil value means the dialog runs without database feedback.
+type FilterData interface {
+	Count(ctx context.Context, ds dataset.Dataset, filters []dataset.Filter) (int64, error)
+	DistinctValues(ctx context.Context, ds dataset.Dataset, column string, limit int) ([]string, error)
+}
 
-// FilterModalModel is the query filter modal dialog.
-// It manages a working copy of the filter list, editable before applying.
+var _ FilterData = (*dataset.Executor)(nil)
+
+// Dialog layout constants. The column and operator cells are fixed so every
+// row reads as a table; the value cell absorbs the remaining width.
+const (
+	filterColumnCellW   = 18
+	filterOperatorCellW = 6
+	filterCellGap       = 2
+	filterMarkW         = 1
+)
+
+const (
+	filterPreviewDelay = 250 * time.Millisecond
+	filterQueryTimeout = 3 * time.Second
+	filterColumnLimit  = 8
+	filterValueLimit   = 6
+	filterValueFetch   = 20
+)
+
+type filterPreviewTickMsg struct{ seq int }
+
+type filterCountMsg struct {
+	seq   int
+	count int64
+	err   error
+}
+
+type filterValuesMsg struct {
+	seq    int
+	column string
+	values []string
+	err    error
+}
+
+// FilterModalModel is the query filter dialog. Each filter is a row in a
+// working copy of the filter set; one cursor selects the row to edit.
 type FilterModalModel struct {
-	theme *style.Theme
-	// context (set on open, read-only)
+	theme   *style.Theme
 	ds      dataset.Dataset
 	columns []db.Column
+	data    FilterData
 
-	// working filter list (pending, not yet applied to row browser)
-	filters    []dataset.Filter
-	listCursor int // -1 = no selection; index into filters
-	editingIdx int // -1 = adding new; >= 0 = replacing filter at that index
+	rows    []dataset.Filter // working copy, source of truth
+	cursor  int              // 0..len(rows)-1 selects a row; len(rows) is the add row
+	editing bool             // false = row mode, true = segment mode
+	segment filterSegment
 
-	// form state
-	activeField filterFormField
 	columnInput textinput.Model
-	colDropdown []string // column names matching current column input text
-	dropIdx     int      // -1 = none highlighted in dropdown; else index into colDropdown
-	opIdx       int      // index into allowedOps(typeCat)
 	valueInput  textinput.Model
-	boolValue   bool // for boolean columns
+	colIdx      int // highlighted column suggestion, -1 = none
+	opIdx       int // index into allowedOps(typeCat)
+	valueIdx    int // highlighted value suggestion, -1 = none
+	boolValue   bool
+	typeCat     typeCategory
 
-	// column context (updated whenever columnInput changes)
-	selColIdx int // index in m.columns; -1 if not matched
-	typeCat   typeCategory
+	values        []string // distinct values for valuesColumn
+	valuesColumn  string
+	valuesLoading bool
+	valuesSeq     int
 
-	// feedback
-	valErr string
+	matchCount   *int64
+	countErr     error
+	countLoading bool
+	previewSeq   int
 
-	// result flags (consumed once by caller)
+	errMsg string
+	width  int
+	height int
+
 	applied   bool
 	cancelled bool
-
-	width int
 }
 
 // NewFilterModal creates a FilterModalModel pre-populated with the given filters.
@@ -66,103 +109,111 @@ func NewFilterModal(t *style.Theme,
 	ds dataset.Dataset,
 	columns []db.Column,
 	filters []dataset.Filter,
+	data FilterData,
 ) FilterModalModel {
 	col := newInput()
-	col.Placeholder = "column name"
-	col.SetWidth(filterColSegW)
+	col.Prompt = ""
+	col.Placeholder = ""
+	col.SetWidth(filterColumnCellW - 1)
 
 	val := newInput()
-	val.Placeholder = "value"
-	val.SetWidth(30)
+	val.Prompt = ""
+	val.Placeholder = ""
+	val.SetWidth(19)
 
 	m := FilterModalModel{
 		theme:       t,
 		ds:          ds,
 		columns:     columns,
-		filters:     make([]dataset.Filter, len(filters)),
-		listCursor:  -1,
-		editingIdx:  -1,
-		activeField: fieldColumn,
+		data:        data,
+		rows:        make([]dataset.Filter, len(filters)),
+		cursor:      0,
+		segment:     segColumn,
 		columnInput: col,
-		dropIdx:     -1,
-		selColIdx:   -1,
-		typeCat:     typeCatText,
 		valueInput:  val,
+		colIdx:      -1,
+		valueIdx:    -1,
+		typeCat:     typeCatText,
 	}
-	copy(m.filters, filters)
-	if len(m.filters) > 0 {
-		m.listCursor = 0
-	}
-	m.colDropdown = m.computeDropdown("")
-	m.columnInput.Focus()
+	copy(m.rows, filters)
+	m.previewSeq = 1
+	m.countLoading = data != nil
 	return m
 }
 
-// NewFilterModalQuickFilter creates a modal with the Column and Value form fields
-// pre-filled for a quick filter from the selected cell.
+// NewFilterModalQuickFilter creates a modal with a new row seeded from the
+// selected cell, ready to apply or adjust.
 func NewFilterModalQuickFilter(t *style.Theme,
 	ds dataset.Dataset,
 	columns []db.Column,
 	filters []dataset.Filter,
 	colName, value string,
+	data FilterData,
 ) FilterModalModel {
-	m := NewFilterModal(t, ds, columns, filters)
-	m.columnInput.SetValue(colName)
-	m.selColIdx = m.findColumnIdx(colName)
-	if m.selColIdx >= 0 {
-		m.typeCat = resolveTypeCategory(m.columns[m.selColIdx].Type)
-	}
+	m := NewFilterModal(t, ds, columns, filters, data)
+
+	row := dataset.Filter{Column: colName, Operator: "=", Value: value}
+	m.rows = append(m.rows, row)
+	m.cursor = len(m.rows) - 1
+	m.typeCat = m.columnCat(colName)
 	m.opIdx = 0
-	m.colDropdown = m.computeDropdown(colName)
-	m.dropIdx = -1
 	m.valueInput.SetValue(value)
-	m.activeField = fieldValue
-	m.columnInput.Blur()
+	m.valueInput.CursorEnd()
+	m.columnInput.SetValue(colName)
+	m.columnInput.CursorEnd()
+	if m.typeCat == typeCatBoolean {
+		m.boolValue = value == "true"
+	}
+	m.editing = true
+	m.segment = segValue
 	m.valueInput.Focus()
+
+	if m.data != nil && m.canFetchValues() {
+		m.valuesColumn = colName
+		m.valuesLoading = true
+		m.valuesSeq = 1
+	}
 	return m
 }
 
-// SetWidth sets the modal's render width (used by tests and the row browser on resize).
-func (m *FilterModalModel) SetWidth(w int) {
+// SetSize stores the frame the dialog centres itself in and sizes the inputs to
+// their cells so the terminal cursor lines up with the rendered text.
+func (m FilterModalModel) SetSize(w, h int) FilterModalModel {
 	m.width = w
-	// keep value input sized to fill the remaining row: 4(prompt)+16(col)+2+8(op)+2 = 32
-	if valW := w - 4 - 32 - 4; valW > 10 {
-		m.valueInput.SetWidth(valW)
+	m.height = h
+	innerW := filterModalInnerWidth(w)
+	m.columnInput.SetWidth(filterColumnCellW - 1)
+	if valueW := filterValueCellW(innerW); valueW > 1 {
+		m.valueInput.SetWidth(valueW - 1)
 	}
+	return m
 }
 
-// IsApplied returns true if the user confirmed the filter changes (Ctrl+Enter).
+// Init schedules the first match count, and the first value fetch for a quick
+// filter that opens on the value segment.
+func (m FilterModalModel) Init() tea.Cmd {
+	var cmds []tea.Cmd
+	if m.data != nil && m.previewSeq > 0 {
+		seq := m.previewSeq
+		cmds = append(cmds, tea.Tick(filterPreviewDelay, func(time.Time) tea.Msg {
+			return filterPreviewTickMsg{seq: seq}
+		}))
+	}
+	if cmd := m.pendingValuesCmd(); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
+	return tea.Batch(cmds...)
+}
+
+// IsApplied returns true if the user confirmed the filter changes.
 func (m FilterModalModel) IsApplied() bool { return m.applied }
 
-// IsCancelled returns true if the user dismissed the modal without applying (Esc).
+// IsCancelled returns true if the user dismissed the modal without applying.
 func (m FilterModalModel) IsCancelled() bool { return m.cancelled }
 
-// Filters returns the working filter list (to be used when applied).
+// Filters returns a copy of the rows that carry a column.
 func (m FilterModalModel) Filters() []dataset.Filter {
-	result := make([]dataset.Filter, len(m.filters))
-	copy(result, m.filters)
-	return result
-}
-
-// InputCursor is in the form row that follows the active-filter list.
-func (m FilterModalModel) InputCursor() *tea.Cursor {
-	row := 5 + max(len(m.filters), 1)
-	switch m.activeField {
-	case fieldColumn:
-		return OffsetCursor(m.columnInput.Cursor(), 1+len("  > "), row)
-	case fieldValue:
-		if m.typeCat == typeCatBoolean {
-			return nil
-		}
-		ops := allowedOps(m.typeCat)
-		op := ops[0]
-		if m.opIdx < len(ops) {
-			op = ops[m.opIdx]
-		}
-		x := 1 + len("  > ") + filterColSegW + 2 + lipgloss.Width(op+" ▾") + 2
-		return OffsetCursor(m.valueInput.Cursor(), x, row)
-	}
-	return nil
+	return m.nonEmptyRows()
 }
 
 // Update processes messages for the filter modal.
@@ -170,429 +221,602 @@ func (m FilterModalModel) Update(msg tea.Msg) (FilterModalModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		return m, nil
-	default:
-		// Forward to focused textinput for cursor blink etc.
-		var cmd tea.Cmd
-		switch m.activeField {
-		case fieldColumn:
-			m.columnInput, cmd = m.columnInput.Update(msg)
-		case fieldValue:
-			m.valueInput, cmd = m.valueInput.Update(msg)
+		return m.SetSize(msg.Width, msg.Height), nil
+
+	case filterPreviewTickMsg:
+		if msg.seq != m.previewSeq {
+			return m, nil
 		}
-		return m, cmd
+		return m, m.countCmd(msg.seq)
+
+	case filterCountMsg:
+		if msg.seq != m.previewSeq {
+			return m, nil
+		}
+		m.countLoading = false
+		if msg.err != nil {
+			m.countErr = msg.err
+			m.matchCount = nil
+			return m, nil
+		}
+		m.countErr = nil
+		count := msg.count
+		m.matchCount = &count
+		return m, nil
+
+	case filterValuesMsg:
+		if msg.seq != m.valuesSeq || msg.column != m.valuesColumn {
+			return m, nil
+		}
+		m.valuesLoading = false
+		m.valueIdx = -1
+		if msg.err != nil {
+			m.values = nil
+			m.valuesColumn = ""
+			return m, nil
+		}
+		m.values = msg.values
+		return m, nil
 	}
+
+	// Forward cursor blink and other input messages to the focused field.
+	var cmd tea.Cmd
+	if m.editing {
+		switch m.segment {
+		case segColumn:
+			m.columnInput, cmd = m.columnInput.Update(msg)
+		case segValue:
+			if m.rowTypeCat() != typeCatBoolean {
+				m.valueInput, cmd = m.valueInput.Update(msg)
+			}
+		}
+	}
+	return m, cmd
 }
 
 func (m FilterModalModel) handleKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
-	// Global keys: apply (ctrl+enter / ctrl+j) and cancel (esc)
-	switch {
-	case msg.String() == "ctrl+j" || msg.String() == "ctrl+enter":
-		m.applied = true
-		return m, nil
-	case msg.Code == tea.KeyEsc:
-		m.cancelled = true
-		return m, nil
-	case msg.Code == tea.KeyTab:
-		return m.nextField(), nil
-	case msg.String() == "shift+tab":
-		return m.prevField(), nil
+	switch msg.String() {
+	case "ctrl+s", "ctrl+j", "ctrl+enter":
+		return m.apply()
 	}
 
-	// Route by active field
-	switch m.activeField {
-	case fieldColumn:
-		return m.handleColumnKey(msg)
-	case fieldOp:
-		return m.handleOpKey(msg)
-	case fieldValue:
-		return m.handleValueKey(msg)
+	if msg.Code == tea.KeyEsc {
+		if m.editing {
+			m.editing = false
+			m.columnInput.Blur()
+			m.valueInput.Blur()
+			m.errMsg = ""
+			return m, nil
+		}
+		m.cancelled = true
+		return m, nil
+	}
+
+	if m.editing {
+		return m.handleSegmentKey(msg)
+	}
+	return m.handleRowKey(msg)
+}
+
+// --- Row mode ---
+
+func (m FilterModalModel) handleRowKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	switch msg.Code {
+	case tea.KeyUp:
+		if m.cursor > 0 {
+			m.cursor--
+		}
+		return m, nil
+	case tea.KeyDown:
+		if m.cursor < len(m.rows) {
+			m.cursor++
+		}
+		return m, nil
+	case tea.KeyEnter:
+		return m.activateRow()
+	}
+
+	switch msg.String() {
+	case "a":
+		return m.addRow()
+	case "d", "x":
+		return m.removeRow()
 	}
 	return m, nil
 }
 
-func (m FilterModalModel) handleColumnKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
-	switch {
-	case msg.Code == tea.KeyDown:
-		if len(m.colDropdown) > 0 {
-			if m.dropIdx < len(m.colDropdown)-1 {
-				m.dropIdx++
-			}
-			return m, nil
-		}
-		// Navigate filter list
-		if m.listCursor < len(m.filters)-1 {
-			m.listCursor++
-		}
-		return m, nil
-
-	case msg.Code == tea.KeyUp:
-		if len(m.colDropdown) > 0 {
-			if m.dropIdx > 0 {
-				m.dropIdx--
-			}
-			return m, nil
-		}
-		// Navigate filter list
-		if m.listCursor > 0 {
-			m.listCursor--
-		} else if m.listCursor == -1 && len(m.filters) > 0 {
-			m.listCursor = len(m.filters) - 1
-		}
-		return m, nil
-
-	case msg.Code == tea.KeyEnter:
-		if m.dropIdx >= 0 && m.dropIdx < len(m.colDropdown) {
-			return m.acceptDropdownSelection(), nil
-		}
-		// Column empty: Enter on a highlighted filter edits it; with no selection, apply.
-		if m.columnInput.Value() == "" {
-			if m.listCursor >= 0 && m.listCursor < len(m.filters) {
-				return m.loadSelectedFilter(), nil
-			}
-			m.applied = true
-			return m, nil
-		}
-		return m.nextField(), nil
-
-	case msg.String() == "j":
-		// j always navigates filter list
-		if m.listCursor < len(m.filters)-1 {
-			m.listCursor++
-		}
-		return m, nil
-
-	case msg.String() == "k":
-		// k always navigates filter list
-		if m.listCursor > 0 {
-			m.listCursor--
-		}
-		return m, nil
-
-	case msg.String() == "d" || msg.Code == tea.KeyDelete || msg.Code == tea.KeyBackspace:
-		// d deletes selected filter — but only when column input is empty
-		if m.columnInput.Value() == "" {
-			return m.deleteSelectedFilter(), nil
-		}
-		// Otherwise let the textinput handle backspace
-		var cmd tea.Cmd
-		m.columnInput, cmd = m.columnInput.Update(msg)
-		m = m.updateDropdown()
-		return m, cmd
+// activateRow opens the selected row for editing, or appends a row when the
+// add row is selected.
+func (m FilterModalModel) activateRow() (FilterModalModel, tea.Cmd) {
+	if m.cursor >= len(m.rows) {
+		m.rows = append(m.rows, dataset.Filter{})
+		m.cursor = len(m.rows) - 1
 	}
+	m.editing = true
+	m.segment = segColumn
+	m = m.seedInputs()
+	m.errMsg = ""
+	m.columnInput.Focus()
+	m.valueInput.Blur()
 
-	// Forward to column textinput and recompute dropdown
 	var cmd tea.Cmd
-	m.columnInput, cmd = m.columnInput.Update(msg)
-	m = m.updateDropdown()
+	m, cmd = m.schedulePreview()
 	return m, cmd
 }
 
-func (m FilterModalModel) handleOpKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+func (m FilterModalModel) addRow() (FilterModalModel, tea.Cmd) {
+	m.rows = append(m.rows, dataset.Filter{})
+	m.cursor = len(m.rows) - 1
+	m.editing = true
+	m.segment = segColumn
+	m = m.seedInputs()
+	m.errMsg = ""
+	m.columnInput.Focus()
+	m.valueInput.Blur()
+
+	var cmd tea.Cmd
+	m, cmd = m.schedulePreview()
+	return m, cmd
+}
+
+func (m FilterModalModel) removeRow() (FilterModalModel, tea.Cmd) {
+	if m.cursor >= len(m.rows) {
+		return m, nil
+	}
+	m.rows = append(m.rows[:m.cursor], m.rows[m.cursor+1:]...)
+	if m.cursor > len(m.rows) {
+		m.cursor = len(m.rows)
+	}
+	return m.schedulePreview()
+}
+
+// seedInputs fills the segment inputs from the selected row.
+func (m FilterModalModel) seedInputs() FilterModalModel {
+	if m.cursor >= len(m.rows) {
+		return m
+	}
+	f := m.rows[m.cursor]
+	m.columnInput.SetValue(f.Column)
+	m.columnInput.CursorEnd()
+	m.typeCat = m.columnCat(f.Column)
+	ops := allowedOps(m.typeCat)
+	m.opIdx = opIndex(ops, f.Operator)
+	m.valueInput.SetValue(filterValueString(f.Value))
+	m.valueInput.CursorEnd()
+	m.boolValue = filterValueString(f.Value) == "true"
+	m.colIdx = -1
+	m.valueIdx = -1
+	m.errMsg = ""
+	m = m.clearValues()
+	return m
+}
+
+// --- Segment mode ---
+
+func (m FilterModalModel) handleSegmentKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	switch {
+	case msg.Code == tea.KeyTab:
+		return m.moveTo(m.nextSegment())
+	case msg.String() == "shift+tab":
+		return m.moveTo(m.prevSegment())
+	}
+
+	switch m.segment {
+	case segColumn:
+		return m.handleColumnKey(msg)
+	case segOperator:
+		return m.handleOperatorKey(msg)
+	default:
+		return m.handleValueKey(msg)
+	}
+}
+
+func (m FilterModalModel) nextSegment() filterSegment {
+	switch m.segment {
+	case segColumn:
+		return segOperator
+	case segOperator:
+		return segValue
+	default:
+		return segColumn
+	}
+}
+
+func (m FilterModalModel) prevSegment() filterSegment {
+	switch m.segment {
+	case segColumn:
+		return segValue
+	case segOperator:
+		return segColumn
+	default:
+		return segOperator
+	}
+}
+
+func (m FilterModalModel) moveTo(seg filterSegment) (FilterModalModel, tea.Cmd) {
+	m.segment = seg
+	m.columnInput.Blur()
+	m.valueInput.Blur()
+	m.errMsg = ""
+
+	var cmd tea.Cmd
+	switch seg {
+	case segColumn:
+		m.columnInput.Focus()
+	case segValue:
+		m.valueInput.Focus()
+		m, cmd = m.ensureValues()
+	}
+	return m, cmd
+}
+
+func (m FilterModalModel) handleColumnKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	switch msg.Code {
+	case tea.KeyUp:
+		return m.moveColumnSuggestion(-1), nil
+	case tea.KeyDown:
+		return m.moveColumnSuggestion(1), nil
+	case tea.KeyEnter:
+		return m.acceptColumn()
+	}
+	return m.handleColumnText(msg)
+}
+
+func (m FilterModalModel) acceptColumn() (FilterModalModel, tea.Cmd) {
+	suggestions := m.columnSuggestions()
+	name := ""
+	if m.colIdx >= 0 && m.colIdx < len(suggestions) {
+		name = suggestions[m.colIdx]
+	} else if m.findColumnIdx(m.columnInput.Value()) >= 0 {
+		name = m.columnInput.Value()
+	}
+	if name == "" {
+		m.errMsg = fmt.Sprintf("unknown column %q", m.columnInput.Value())
+		return m, nil
+	}
+
+	if name != m.columnInput.Value() {
+		m.columnInput.SetValue(name)
+		m.columnInput.CursorEnd()
+	}
+	oldOp := m.currentOpName()
+	m.typeCat = m.columnCat(name)
+	m.opIdx = opIndex(allowedOps(m.typeCat), oldOp)
+	m.colIdx = -1
+
+	var syncCmd, moveCmd tea.Cmd
+	m, syncCmd = m.syncRow()
+	m, moveCmd = m.moveTo(segOperator)
+	return m, tea.Batch(syncCmd, moveCmd)
+}
+
+func (m FilterModalModel) handleColumnText(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	oldOp := m.currentOpName()
+
+	var inputCmd tea.Cmd
+	m.columnInput, inputCmd = m.columnInput.Update(msg)
+	m.colIdx = -1
+	m.errMsg = ""
+	m.typeCat = m.columnCat(m.columnInput.Value())
+	m.opIdx = opIndex(allowedOps(m.typeCat), oldOp)
+
+	var syncCmd tea.Cmd
+	m, syncCmd = m.syncRow()
+	return m, tea.Batch(inputCmd, syncCmd)
+}
+
+func (m FilterModalModel) handleOperatorKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
 	ops := allowedOps(m.typeCat)
 	switch {
-	case msg.Code == tea.KeyLeft || msg.String() == "space":
-		if m.opIdx > 0 {
-			m.opIdx--
-		} else {
-			m.opIdx = len(ops) - 1
-		}
-	case msg.Code == tea.KeyRight:
+	case msg.Code == tea.KeyUp || msg.Code == tea.KeyLeft || msg.String() == "space":
+		m.opIdx = (m.opIdx - 1 + len(ops)) % len(ops)
+		return m.syncRow()
+	case msg.Code == tea.KeyDown || msg.Code == tea.KeyRight:
 		m.opIdx = (m.opIdx + 1) % len(ops)
-	case msg.Code == tea.KeyDown:
-		if m.listCursor < len(m.filters)-1 {
-			m.listCursor++
-		}
-	case msg.Code == tea.KeyUp:
-		if m.listCursor > 0 {
-			m.listCursor--
-		}
-	case msg.String() == "j":
-		if m.listCursor < len(m.filters)-1 {
-			m.listCursor++
-		}
-	case msg.String() == "k":
-		if m.listCursor > 0 {
-			m.listCursor--
-		}
-	case msg.String() == "d":
-		return m.deleteSelectedFilter(), nil
+		return m.syncRow()
 	case msg.Code == tea.KeyEnter:
-		if m.listCursor >= 0 && m.listCursor < len(m.filters) {
-			return m.loadSelectedFilter(), nil
-		}
+		return m.moveTo(segValue)
 	}
 	return m, nil
 }
 
 func (m FilterModalModel) handleValueKey(msg tea.KeyPressMsg) (FilterModalModel, tea.Cmd) {
+	if m.rowTypeCat() == typeCatBoolean {
+		switch {
+		case msg.Code == tea.KeyEnter:
+			return m.commitRow()
+		case msg.String() == "space":
+			m.boolValue = !m.boolValue
+			return m.syncRow()
+		}
+		return m, nil
+	}
+
 	switch msg.Code {
 	case tea.KeyEnter:
-		return m.submitForm(), nil
-
-	case tea.KeyDown:
-		if m.listCursor < len(m.filters)-1 {
-			m.listCursor++
+		var syncCmd tea.Cmd
+		suggestions := m.valueSuggestions()
+		if m.valueIdx >= 0 && m.valueIdx < len(suggestions) {
+			m.valueInput.SetValue(suggestions[m.valueIdx])
+			m.valueInput.CursorEnd()
+			m, syncCmd = m.syncRow()
 		}
-		return m, nil
-
+		m, _ = m.commitRow()
+		return m, syncCmd
 	case tea.KeyUp:
-		if m.listCursor > 0 {
-			m.listCursor--
-		}
-		return m, nil
+		return m.moveValueSuggestion(-1), nil
+	case tea.KeyDown:
+		return m.moveValueSuggestion(1), nil
 	}
 
-	// Type-aware input filtering
 	if rs := []rune(msg.Text); len(rs) == 1 {
-		r := rs[0]
-		if m.typeCat == typeCatBoolean {
-			// Toggle true/false on any keystroke
-			m.boolValue = !m.boolValue
+		if !isValidValueRune(m.typeCat, m.valueInput.Value(), rs[0]) {
 			return m, nil
 		}
-		if !isValidValueRune(m.typeCat, m.valueInput.Value(), r) {
-			return m, nil // silently drop disallowed rune
-		}
 	}
 
-	var cmd tea.Cmd
-	m.valueInput, cmd = m.valueInput.Update(msg)
-	return m, cmd
+	var inputCmd tea.Cmd
+	m.valueInput, inputCmd = m.valueInput.Update(msg)
+	m.valueIdx = -1
+	m.errMsg = ""
+
+	var syncCmd tea.Cmd
+	m, syncCmd = m.syncRow()
+	return m, tea.Batch(inputCmd, syncCmd)
 }
 
-// nextField advances to the next form field (Column → Op → Value → Column).
-func (m FilterModalModel) nextField() FilterModalModel {
-	switch m.activeField {
-	case fieldColumn:
-		// Accept dropdown selection if one is highlighted
-		if m.dropIdx >= 0 && m.dropIdx < len(m.colDropdown) {
-			m = m.acceptDropdownSelection()
-		}
-		// Don't advance if column name is not in the schema
-		if m.selColIdx < 0 {
-			if m.columnInput.Value() != "" {
-				m.valErr = fmt.Sprintf("unknown column %q — pick from the list", m.columnInput.Value())
-			}
-			return m
-		}
-		m.valErr = ""
-		m.activeField = fieldOp
-		m.columnInput.Blur()
+// commitRow leaves segment mode and keeps the draft.
+func (m FilterModalModel) commitRow() (FilterModalModel, tea.Cmd) {
+	m.editing = false
+	m.columnInput.Blur()
+	m.valueInput.Blur()
+	m.errMsg = ""
+	return m, nil
+}
 
-	case fieldOp:
-		m.activeField = fieldValue
-		m.valueInput.Focus()
-
-	case fieldValue:
-		m.activeField = fieldColumn
-		m.valueInput.Blur()
-		m.columnInput.Focus()
+// syncRow writes the segment inputs into the selected row and schedules a new
+// preview count when the row changed.
+func (m FilterModalModel) syncRow() (FilterModalModel, tea.Cmd) {
+	if m.cursor >= len(m.rows) {
+		return m, nil
 	}
-	return m
+
+	f := m.rows[m.cursor]
+	oldColumn, oldOp, oldValue := f.Column, f.Operator, filterValueString(f.Value)
+
+	f.Column = m.columnInput.Value()
+	f.Operator = m.currentOpName()
+	if m.typeCat == typeCatBoolean {
+		f.Value = boolString(m.boolValue)
+	} else {
+		f.Value = m.valueInput.Value()
+	}
+	m.rows[m.cursor] = f
+
+	if f.Column == oldColumn && f.Operator == oldOp && filterValueString(f.Value) == oldValue {
+		return m, nil
+	}
+	return m.schedulePreview()
 }
 
-// prevField moves to the previous form field (Column → Value → Op → Column).
-func (m FilterModalModel) prevField() FilterModalModel {
-	switch m.activeField {
-	case fieldColumn:
-		m.activeField = fieldValue
+// apply validates the working set, drops rows with no column, and closes.
+func (m FilterModalModel) apply() (FilterModalModel, tea.Cmd) {
+	if m.editing {
+		m, _ = m.syncRow()
+		m.editing = false
 		m.columnInput.Blur()
-		m.valueInput.Focus()
-
-	case fieldOp:
-		m.activeField = fieldColumn
-		m.columnInput.Focus()
-
-	case fieldValue:
-		m.activeField = fieldOp
 		m.valueInput.Blur()
 	}
-	return m
-}
 
-// submitForm validates and adds/replaces a filter from the current form state.
-func (m FilterModalModel) submitForm() FilterModalModel {
-	if m.selColIdx < 0 {
-		m.valErr = fmt.Sprintf("unknown column %q — pick from the list", m.columnInput.Value())
-		return m
-	}
-
-	col := m.columns[m.selColIdx]
-	ops := allowedOps(m.typeCat)
-	op := ops[0]
-	if m.opIdx < len(ops) {
-		op = ops[m.opIdx]
-	}
-
-	var value any
-	if m.typeCat == typeCatBoolean {
-		if m.boolValue {
-			value = "true"
-		} else {
-			value = "false"
+	for i, f := range m.rows {
+		if f.Column == "" {
+			continue
 		}
-	} else {
-		value = m.valueInput.Value()
-	}
-
-	f := dataset.Filter{Column: col.Name, Operator: op, Value: value}
-
-	if m.editingIdx >= 0 && m.editingIdx < len(m.filters) {
-		m.filters[m.editingIdx] = f
-	} else {
-		m.filters = append(m.filters, f)
-	}
-	m.listCursor = -1
-
-	return m.resetForm()
-}
-
-// loadSelectedFilter loads the currently selected filter from the list into the form.
-func (m FilterModalModel) loadSelectedFilter() FilterModalModel {
-	if m.listCursor < 0 || m.listCursor >= len(m.filters) {
-		return m
-	}
-	f := m.filters[m.listCursor]
-	m.editingIdx = m.listCursor
-
-	m.columnInput.SetValue(f.Column)
-	m.selColIdx = m.findColumnIdx(f.Column)
-	if m.selColIdx >= 0 {
-		m.typeCat = resolveTypeCategory(m.columns[m.selColIdx].Type)
-	}
-	m.colDropdown = m.computeDropdown(f.Column)
-	m.dropIdx = -1
-
-	// Op
-	ops := allowedOps(m.typeCat)
-	m.opIdx = 0
-	for i, op := range ops {
-		if op == f.Operator {
-			m.opIdx = i
-			break
+		if m.findColumnIdx(f.Column) < 0 {
+			m.cursor = i
+			m.errMsg = fmt.Sprintf("unknown column %q", f.Column)
+			return m, nil
 		}
 	}
 
-	// Value
-	if m.typeCat == typeCatBoolean {
-		m.boolValue = fmt.Sprintf("%v", f.Value) == "true"
-	} else {
-		m.valueInput.SetValue(fmt.Sprintf("%v", f.Value))
+	m.rows = m.nonEmptyRows()
+	if m.cursor > len(m.rows) {
+		m.cursor = len(m.rows)
 	}
-
-	m.valErr = ""
-	m.activeField = fieldColumn
-	m.columnInput.Focus()
-	m.valueInput.Blur()
-	return m
+	m.errMsg = ""
+	m.applied = true
+	return m, nil
 }
 
-// deleteSelectedFilter removes the filter at listCursor.
-func (m FilterModalModel) deleteSelectedFilter() FilterModalModel {
-	if m.listCursor < 0 || m.listCursor >= len(m.filters) {
-		return m
-	}
-	m.filters = append(m.filters[:m.listCursor], m.filters[m.listCursor+1:]...)
-	if m.listCursor >= len(m.filters) && m.listCursor > 0 {
-		m.listCursor--
-	}
-	if len(m.filters) == 0 {
-		m.listCursor = -1
-	}
-	// Reset editing index if we deleted the edited filter
-	if m.editingIdx >= len(m.filters) {
-		m.editingIdx = -1
-	}
-	return m
-}
-
-// acceptDropdownSelection sets the column field to the highlighted dropdown entry.
-func (m FilterModalModel) acceptDropdownSelection() FilterModalModel {
-	if m.dropIdx < 0 || m.dropIdx >= len(m.colDropdown) {
-		return m
-	}
-	name := m.colDropdown[m.dropIdx]
-	m.columnInput.SetValue(name)
-	m.selColIdx = m.findColumnIdx(name)
-	if m.selColIdx >= 0 {
-		m.typeCat = resolveTypeCategory(m.columns[m.selColIdx].Type)
-		// If current op is not valid for new type, reset to first valid op
-		ops := allowedOps(m.typeCat)
-		valid := false
-		for _, op := range ops {
-			if m.opIdx < len(allowedOps(m.typeCat)) && allowedOps(m.typeCat)[m.opIdx] == op {
-				valid = true
-				break
-			}
+func (m FilterModalModel) nonEmptyRows() []dataset.Filter {
+	var rows []dataset.Filter
+	for _, f := range m.rows {
+		if f.Column == "" {
+			continue
 		}
-		if !valid {
-			m.opIdx = 0
+		rows = append(rows, f)
+	}
+	return rows
+}
+
+// --- Feedback: preview count and value fetch ---
+
+func (m FilterModalModel) schedulePreview() (FilterModalModel, tea.Cmd) {
+	if m.data == nil {
+		return m, nil
+	}
+	m.previewSeq++
+	m.countErr = nil
+	if !m.previewReady() {
+		m.countLoading = false
+		m.matchCount = nil
+		return m, nil
+	}
+	m.countLoading = true
+	seq := m.previewSeq
+	return m, tea.Tick(filterPreviewDelay, func(time.Time) tea.Msg {
+		return filterPreviewTickMsg{seq: seq}
+	})
+}
+
+// previewReady reports whether every row that carries a column names a real
+// column. A partial column name while typing is not a count failure, so the
+// dialog stays quiet instead of flashing "count unavailable".
+func (m FilterModalModel) previewReady() bool {
+	for _, f := range m.rows {
+		if f.Column != "" && m.findColumnIdx(f.Column) < 0 {
+			return false
 		}
 	}
-	m.colDropdown = m.computeDropdown(name)
-	m.dropIdx = -1
-	m.valErr = ""
-	return m
+	return true
 }
 
-// resetForm clears the add/edit form back to "add new" state.
-func (m FilterModalModel) resetForm() FilterModalModel {
-	m.editingIdx = -1
-	m.columnInput.SetValue("")
-	m.colDropdown = m.computeDropdown("")
-	m.dropIdx = -1
-	m.opIdx = 0
-	m.valueInput.SetValue("")
-	m.typeCat = typeCatText
-	m.selColIdx = -1
-	m.valErr = ""
-	m.boolValue = false
-	m.activeField = fieldColumn
-	m.columnInput.Focus()
-	m.valueInput.Blur()
-	return m
-}
-
-// updateDropdown refreshes the dropdown and column context based on current column input.
-func (m FilterModalModel) updateDropdown() FilterModalModel {
-	text := m.columnInput.Value()
-	m.colDropdown = m.computeDropdown(text)
-	m.dropIdx = -1
-	m.selColIdx = m.findColumnIdx(text)
-	if m.selColIdx >= 0 {
-		newCat := resolveTypeCategory(m.columns[m.selColIdx].Type)
-		if newCat != m.typeCat {
-			m.typeCat = newCat
-			// Reset op if no longer valid
-			ops := allowedOps(m.typeCat)
-			if m.opIdx >= len(ops) {
-				m.opIdx = 0
-			}
-		}
-	} else {
-		m.typeCat = typeCatText
+func (m FilterModalModel) countCmd(seq int) tea.Cmd {
+	if m.data == nil {
+		return nil
 	}
-	m.valErr = ""
+	filters := m.nonEmptyRows()
+	ds := m.ds
+	data := m.data
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), filterQueryTimeout)
+		defer cancel()
+		count, err := data.Count(ctx, ds, filters)
+		return filterCountMsg{seq: seq, count: count, err: err}
+	}
+}
+
+// ensureValues fetches sample values for the selected row's column when the
+// value segment gains focus and the column changed since the last fetch.
+func (m FilterModalModel) ensureValues() (FilterModalModel, tea.Cmd) {
+	if !m.canFetchValues() {
+		return m, nil
+	}
+	column := m.rows[m.cursor].Column
+	if m.valuesColumn == column {
+		return m, nil
+	}
+	m.values = nil
+	m.valuesColumn = column
+	m.valuesLoading = true
+	m.valueIdx = -1
+	m.valuesSeq++
+	return m, m.valuesCmd(m.valuesSeq, column)
+}
+
+func (m FilterModalModel) canFetchValues() bool {
+	if m.data == nil || m.cursor >= len(m.rows) {
+		return false
+	}
+	column := m.rows[m.cursor].Column
+	if column == "" || m.findColumnIdx(column) < 0 {
+		return false
+	}
+	cat := m.columnCat(column)
+	return cat != typeCatJSON && cat != typeCatBoolean
+}
+
+func (m FilterModalModel) pendingValuesCmd() tea.Cmd {
+	if m.data == nil || !m.valuesLoading || m.valuesColumn == "" {
+		return nil
+	}
+	return m.valuesCmd(m.valuesSeq, m.valuesColumn)
+}
+
+func (m FilterModalModel) valuesCmd(seq int, column string) tea.Cmd {
+	ds := m.ds
+	data := m.data
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), filterQueryTimeout)
+		defer cancel()
+		values, err := data.DistinctValues(ctx, ds, column, filterValueFetch)
+		return filterValuesMsg{seq: seq, column: column, values: values, err: err}
+	}
+}
+
+func (m FilterModalModel) clearValues() FilterModalModel {
+	m.values = nil
+	m.valuesColumn = ""
+	m.valuesLoading = false
+	m.valueIdx = -1
+	m.valuesSeq++
 	return m
 }
 
-// computeDropdown returns column names matching query (substring, case-insensitive).
-// When query is empty, all column names are returned for discovery.
-func (m FilterModalModel) computeDropdown(query string) []string {
-	q := strings.ToLower(query)
-	var matches []string
+// --- Column and value suggestions ---
+
+func (m FilterModalModel) columnSuggestions() []string {
+	q := strings.ToLower(m.columnInput.Value())
+	var out []string
 	for _, col := range m.columns {
 		if q == "" || strings.Contains(strings.ToLower(col.Name), q) {
-			matches = append(matches, col.Name)
+			out = append(out, col.Name)
 		}
 	}
-	return matches
+	return out
 }
 
-// findColumnIdx returns the index in m.columns for the given name (case-sensitive), or -1.
+func (m FilterModalModel) valueSuggestions() []string {
+	q := strings.ToLower(m.valueInput.Value())
+	var out []string
+	for _, v := range m.values {
+		if q == "" || strings.Contains(strings.ToLower(v), q) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (m FilterModalModel) moveColumnSuggestion(delta int) FilterModalModel {
+	suggestions := m.columnSuggestions()
+	if len(suggestions) == 0 {
+		return m
+	}
+	if m.colIdx < 0 {
+		if delta > 0 {
+			m.colIdx = 0
+		} else {
+			m.colIdx = len(suggestions) - 1
+		}
+		return m
+	}
+	m.colIdx += delta
+	if m.colIdx < 0 {
+		m.colIdx = 0
+	}
+	if m.colIdx > len(suggestions)-1 {
+		m.colIdx = len(suggestions) - 1
+	}
+	return m
+}
+
+func (m FilterModalModel) moveValueSuggestion(delta int) FilterModalModel {
+	suggestions := m.valueSuggestions()
+	if len(suggestions) == 0 {
+		return m
+	}
+	if m.valueIdx < 0 {
+		if delta > 0 {
+			m.valueIdx = 0
+		} else {
+			m.valueIdx = len(suggestions) - 1
+		}
+		return m
+	}
+	m.valueIdx += delta
+	if m.valueIdx < 0 {
+		m.valueIdx = 0
+	}
+	if m.valueIdx > len(suggestions)-1 {
+		m.valueIdx = len(suggestions) - 1
+	}
+	return m
+}
+
+// --- Column metadata ---
+
 func (m FilterModalModel) findColumnIdx(name string) int {
 	for i, col := range m.columns {
 		if col.Name == name {
@@ -602,183 +826,33 @@ func (m FilterModalModel) findColumnIdx(name string) int {
 	return -1
 }
 
-// View renders the filter modal as a centered box.
-func (m FilterModalModel) View() string {
-	innerW := m.width - 4
-	if innerW < 40 {
-		innerW = 40
+func (m FilterModalModel) columnCat(name string) typeCategory {
+	if i := m.findColumnIdx(name); i >= 0 {
+		return resolveTypeCategory(m.columns[i].Type)
 	}
-	if innerW > 76 {
-		innerW = 76
+	return typeCatText
+}
+
+func (m FilterModalModel) rowTypeCat() typeCategory {
+	if m.cursor >= len(m.rows) {
+		return typeCatText
 	}
+	return m.columnCat(m.rows[m.cursor].Column)
+}
 
-	var lines []string
-
-	// --- Active filters ---
-	lines = append(lines, "")
-	lines = append(lines, " Active filters:")
-	if len(m.filters) == 0 {
-		lines = append(lines, m.theme.Muted.Render("   (none)"))
-	} else {
-		for i, f := range m.filters {
-			cursor := "  "
-			if i == m.listCursor {
-				cursor = "▸ "
-			}
-			label := fmt.Sprintf("   %d %s%s", i+1, cursor, formatFilterLabel(f))
-			if i == m.listCursor {
-				lines = append(lines, m.theme.RowHighlight.Render(label))
-			} else {
-				lines = append(lines, label)
-			}
-		}
-	}
-
-	// --- Edit / add filter (single inline row) ---
-	lines = append(lines, "")
-	lines = append(lines, " Edit / add filter:")
-
-	colFocused := m.activeField == fieldColumn
-	opFocused := m.activeField == fieldOp
-	valFocused := m.activeField == fieldValue
-
-	// Column segment
-	var colSeg string
-	if colFocused {
-		colSeg = m.columnInput.View()
-	} else {
-		v := m.columnInput.Value()
-		if v == "" {
-			colSeg = m.theme.Muted.Render(runewidth.FillRight("column…", filterColSegW))
-		} else {
-			colSeg = runewidth.FillRight(runewidth.Truncate(v, filterColSegW, "…"), filterColSegW)
-		}
-	}
-
-	// Op segment
+func (m FilterModalModel) currentOpName() string {
 	ops := allowedOps(m.typeCat)
-	opText := ops[0]
-	if m.opIdx < len(ops) {
-		opText = ops[m.opIdx]
+	if m.opIdx >= 0 && m.opIdx < len(ops) {
+		return ops[m.opIdx]
 	}
-	var opSeg string
-	if opFocused {
-		opSeg = m.theme.CursorCell.Render(" " + opText + " ▾ ")
-	} else {
-		opSeg = opText + " ▾"
-	}
-
-	// Value segment
-	var valSeg string
-	if m.typeCat == typeCatBoolean {
-		boolStr := "false"
-		if m.boolValue {
-			boolStr = "true"
-		}
-		if valFocused {
-			valSeg = m.theme.CursorCell.Render(" " + boolStr + " ")
-		} else {
-			valSeg = boolStr
-		}
-	} else if valFocused {
-		valSeg = m.valueInput.View()
-	} else {
-		v := m.valueInput.Value()
-		if v == "" {
-			valSeg = m.theme.Muted.Render("value…")
-		} else {
-			valSeg = v
-		}
-	}
-
-	lines = append(lines, "  > "+colSeg+"  "+opSeg+"  "+valSeg)
-
-	// Dropdown (shown when Column field is focused)
-	if colFocused && len(m.colDropdown) > 0 {
-		maxShow := 5
-		if maxShow > len(m.colDropdown) {
-			maxShow = len(m.colDropdown)
-		}
-		for i := 0; i < maxShow; i++ {
-			name := m.colDropdown[i]
-			if i == m.dropIdx {
-				lines = append(lines, m.theme.CursorCell.Render("    ▶ "+name))
-			} else {
-				lines = append(lines, m.theme.Muted.Render("      "+name))
-			}
-		}
-	}
-
-	// Validation error
-	if m.valErr != "" {
-		lines = append(lines, m.theme.Error.Render(" "+m.valErr))
-	}
-
-	// --- Help ---
-	lines = append(lines, "")
-	lines = append(lines, renderModalSep(m.theme, "Help", innerW))
-
-	if m.selColIdx >= 0 {
-		col := m.columns[m.selColIdx]
-		nullable := "NOT NULL"
-		if col.Nullable {
-			nullable = "nullable"
-		}
-		ops := allowedOps(m.typeCat)
-		helpLine := fmt.Sprintf(" %s: %s %s · ops: %s", col.Name, col.Type, nullable, strings.Join(ops, " "))
-		lines = append(lines, m.theme.Muted.Render(helpLine))
-	}
-	lines = append(lines, m.theme.Muted.Render(" "+typeTip(m.typeCat)))
-
-	// --- Footer ---
-	lines = append(lines, "")
-	lines = append(lines, m.theme.Muted.Render(" Tab col→op→val  ←→/Space cycle op  Enter add · Enter again apply"))
-	lines = append(lines, m.theme.Muted.Render(" ↑↓/jk select  Enter edit  d delete  Esc cancel"))
-
-	return renderModalBox(m.theme, "Query Filter · "+m.ds.Name, lines, innerW)
+	return "="
 }
 
-// renderModalSep renders a horizontal separator with a title.
-func renderModalSep(t *style.Theme, title string, innerW int) string {
-	right := strings.Repeat("─", max2(0, innerW-len(title)-4))
-	return t.Separator.Render(" ─ " + title + " " + right)
-}
-
-// renderModalBox wraps lines in a bordered box with a title on the top edge.
-func renderModalBox(t *style.Theme, title string, lines []string, innerW int) string {
-	titleStr := " " + title + " "
-	titleW := lipgloss.Width(titleStr)
-	dashLen := innerW - titleW - 1
-	if dashLen < 0 {
-		dashLen = 0
-	}
-
-	top := t.BorderStrokeActive.Render("┌─") +
-		t.PanelTitleActive.Render(titleStr) +
-		t.BorderStrokeActive.Render(strings.Repeat("─", dashLen)+"┐")
-
-	bottom := t.BorderStrokeActive.Render("└" + strings.Repeat("─", innerW+2) + "┘")
-
-	var body []string
-	for _, line := range lines {
-		w := lipgloss.Width(line)
-		pad := innerW - w
-		if pad < 0 {
-			pad = 0
+func opIndex(ops []string, name string) int {
+	for i, op := range ops {
+		if op == name {
+			return i
 		}
-		body = append(body, t.BorderStrokeActive.Render("│")+line+strings.Repeat(" ", pad)+t.BorderStrokeActive.Render("│"))
 	}
-
-	all := make([]string, 0, len(body)+2)
-	all = append(all, top)
-	all = append(all, body...)
-	all = append(all, bottom)
-	return strings.Join(all, "\n")
-}
-
-func max2(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
+	return 0
 }
