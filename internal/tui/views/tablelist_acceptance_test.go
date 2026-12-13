@@ -442,18 +442,18 @@ func TestAC_KH01_TableListFilterBindingExists(t *testing.T) {
 	}
 }
 
-// KH02: keys.TableListHelp() includes the TableListFilter binding.
-func TestAC_KH02_TableListHelpIncludesFilterBinding(t *testing.T) {
+// KH02: the tables-pane footer includes the TableListFilter binding.
+func TestAC_KH02_TableListFooterIncludesFilterBinding(t *testing.T) {
 	k := keys.Default()
 	found := false
-	for _, b := range k.TableListHelp() {
+	for _, b := range k.Footer(keys.ScopeTables) {
 		if b.Help().Desc == "filter tables" {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("TableListHelp must include the 'filter tables' binding")
+		t.Error("ScopeTables footer must include the 'filter tables' binding")
 	}
 }
 

@@ -49,12 +49,19 @@ func TestHelpOverlayView_KeyBindingsVisible(t *testing.T) {
 	}
 }
 
-func TestHelpOverlayView_CloseInstructionVisible(t *testing.T) {
+// The overlay no longer prints its own close line; the app footer carries it in
+// every scope. What the overlay must do is show every binding, at every size.
+func TestHelpOverlayView_CompleteAt80x24(t *testing.T) {
 	v := views.NewHelpOverlayView(testTheme(), keys.Default())
-	v.SetSize(120, 40)
+	v.SetSize(80, 24)
 	out := style.Plain(v.View())
-	if !strings.Contains(out, "esc") || !strings.Contains(out, "close") {
-		t.Error("help overlay must show close instruction ('esc' and 'close')")
+	for _, g := range keys.Default().Groups() {
+		if !strings.Contains(out, g.Title) {
+			t.Errorf("80x24 overlay missing group %q", g.Title)
+		}
+	}
+	if !strings.Contains(out, "save perspective") {
+		t.Error("80x24 overlay missing the last group's entries")
 	}
 }
 

@@ -10,12 +10,14 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
+	tkeys "github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
 // QueryLogView renders the full-screen query log panel.
 type QueryLogView struct {
 	theme      *style.Theme
+	keys       tkeys.Map
 	queryLog   *db.QueryLog
 	cursor     int
 	width      int
@@ -25,9 +27,10 @@ type QueryLogView struct {
 }
 
 // NewQueryLogView returns a QueryLogView backed by the given log.
-func NewQueryLogView(t *style.Theme, ql *db.QueryLog) QueryLogView {
+func NewQueryLogView(t *style.Theme, k tkeys.Map, ql *db.QueryLog) QueryLogView {
 	return QueryLogView{
 		theme:    t,
+		keys:     k,
 		queryLog: ql,
 		spinChar: "⠸",
 	}
@@ -40,15 +43,15 @@ func (v QueryLogView) Update(msg tea.Msg) (QueryLogView, tea.Cmd) {
 		_, history := v.queryLog.Snapshot()
 		filtered := filterHistory(history, v.showSystem)
 		switch {
-		case key.Matches(msg, key.NewBinding(key.WithKeys("up", "k"))):
+		case key.Matches(msg, v.keys.Up):
 			if v.cursor > 0 {
 				v.cursor--
 			}
-		case key.Matches(msg, key.NewBinding(key.WithKeys("down", "j"))):
+		case key.Matches(msg, v.keys.Down):
 			if v.cursor < len(filtered)-1 {
 				v.cursor++
 			}
-		case key.Matches(msg, key.NewBinding(key.WithKeys("s"))):
+		case key.Matches(msg, v.keys.QueryLogShowAll):
 			v.showSystem = !v.showSystem
 			v.cursor = 0
 		}
@@ -110,9 +113,9 @@ func (v QueryLogView) View() string {
 	// history is []QueryEntry newest-first (index 0 = newest); iterate forward so newest appears at the top.
 	var filterLabel string
 	if v.showSystem {
-		filterLabel = "  [all queries — s: user only]"
+		filterLabel = "  [all queries]"
 	} else {
-		filterLabel = "  [user only — s: show all]"
+		filterLabel = "  [user only]"
 	}
 	sb.WriteString(v.theme.ColHeader.Render("History  (newest first)" + filterLabel))
 	sb.WriteString("\n")
