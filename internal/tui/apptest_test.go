@@ -61,7 +61,7 @@ func newAppTest(t *testing.T, app tea.Model, w, h int) *appTest {
 func (at *appTest) screen() string {
 	at.mu.Lock()
 	defer at.mu.Unlock()
-	return frames.Screen(at.buf.Bytes(), at.w, at.h)
+	return frames.ScreenMapped(at.buf.Bytes(), at.w, at.h)
 }
 
 // resize changes the terminal size and drops the output written for the old

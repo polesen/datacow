@@ -27,11 +27,29 @@ func newEmulator(width, height int) *cvt.Emulator {
 // Screen renders out onto a width×height terminal and returns the resulting
 // screen as plain text, one line per row. Styling is dropped: the result is the
 // layout, not the colours.
+//
+// Replay is verbatim: a bare LF moves down and keeps the column, which is what
+// a terminal in raw mode does. Use ScreenMapped for a stream whose renderer
+// assumed the terminal would turn the LF into a line break at column 1.
 func Screen(out []byte, width, height int) string {
+	return screen(out, width, height, false)
+}
+
+// ScreenMapped is Screen for a renderer that assumed the terminal maps a bare
+// LF to CRLF. Bubble Tea turns that assumption on when it cannot see a tty on
+// input, as under teatest, and then counts a bare LF as a move to column 1.
+func ScreenMapped(out []byte, width, height int) string {
+	return screen(out, width, height, true)
+}
+
+func screen(out []byte, width, height int, mapNewline bool) string {
 	e := newEmulator(width, height)
 	defer func() { _ = e.Close() }()
 
-	_, _ = e.Write(withCarriageReturns(out))
+	if mapNewline {
+		out = withCarriageReturns(out)
+	}
+	_, _ = e.Write(out)
 	return e.String()
 }
 
@@ -41,18 +59,16 @@ func Cursor(out []byte, width, height int) (x, y int, visible bool) {
 	e := newEmulator(width, height)
 	defer func() { _ = e.Close() }()
 
-	_, _ = e.Write(withCarriageReturns(out))
+	_, _ = e.Write(out)
 	pos := e.CursorPosition()
 	return pos.X, pos.Y, !e.CursorHidden()
 }
 
-// withCarriageReturns makes the renderer's line ends explicit.
+// withCarriageReturns makes the newline mapping a raw-mode terminal does not do.
 //
-// The v2 renderer ends a line with a bare LF and leaves the column where the
-// last write finished. A real terminal in newline mode, or one left in deferred
-// wrap after filling the last column, carries on at column 1 of the next line;
-// the emulator keeps the column and wraps instead, which shifts the rest of the
-// frame sideways. Adding the CR that the terminal implies makes the two agree.
+// A renderer in Bubble Tea's newline-mapping mode ends a line with a bare LF and
+// counts the cursor as having reached column 1. The emulator keeps the column,
+// so the CR the mapping implies has to be supplied.
 func withCarriageReturns(out []byte) []byte {
 	fixed := make([]byte, 0, len(out)+len(out)/16)
 	for i, b := range out {
