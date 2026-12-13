@@ -512,6 +512,30 @@ func TestAC_CLI12_QueryContext(t *testing.T) {
 	})
 }
 
+// AC: a config dataset whose SQL ends in a semicolon runs like the same SQL
+// without one.
+func TestAC_CLI14_SQLDatasetTrailingSemicolon(t *testing.T) {
+	dsn, _ := writeCLIFixture(t)
+	configPath := writeConfig(t, filepath.Join(t.TempDir(), "datacow.yaml"), `datasets:
+  - name: terminated_users
+    sql: "SELECT id, name FROM users ORDER BY id;"
+`)
+	setTerminal(t, false)
+
+	stdout, stderr, err := runCLI(t, "query", "terminated_users", "-o", "jsonl",
+		"--config", configPath, "--connection-string", dsn)
+	if err != nil {
+		t.Fatalf("query: %v\n%s", err, stderr)
+	}
+	want := `{"id":1,"name":"Alice"}
+{"id":2,"name":"Bob"}
+{"id":3,"name":"Carol"}
+`
+	if stdout != want {
+		t.Fatalf("stdout:\n%s\nwant:\n%s", stdout, want)
+	}
+}
+
 // AC: a terminal gets a table capped at 100 rows; a pipe gets every row as JSONL.
 func TestAC_CLI03_TTYPipePolicy(t *testing.T) {
 	dsn, configPath := writeCLIFixture(t)

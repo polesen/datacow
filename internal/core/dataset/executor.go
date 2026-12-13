@@ -199,7 +199,7 @@ func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error)
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
-	probe := "SELECT * FROM (" + ds.SQL + ") AS _dc_schema LIMIT 1"
+	probe := "SELECT * FROM (" + subquerySQL(ds.SQL) + ") AS _dc_schema LIMIT 1"
 	if provider, ok := e.client.(db.QueryColumnProvider); ok {
 		names, err := provider.QueryColumnNames(ctx, probe)
 		if err == nil {
@@ -240,7 +240,19 @@ func (e *Executor) fromClause(ds Dataset) string {
 	if ds.Table != "" {
 		return ds.Table
 	}
-	return "(" + ds.SQL + ") AS _dc_dataset"
+	return "(" + subquerySQL(ds.SQL) + ") AS _dc_dataset"
+}
+
+// subquerySQL prepares dataset SQL for embedding as a subquery. One trailing
+// statement terminator and its surrounding whitespace are dropped, because
+// copied SQL usually ends with one and the wrapper cannot contain it. A second
+// statement is left in place and still fails at the database.
+func subquerySQL(sql string) string {
+	trimmed := strings.TrimSpace(sql)
+	if !strings.HasSuffix(trimmed, ";") {
+		return trimmed
+	}
+	return strings.TrimSpace(trimmed[:len(trimmed)-1])
 }
 
 // buildWhere builds a parameterized WHERE clause.
