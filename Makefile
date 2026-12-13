@@ -18,14 +18,17 @@ export TEST_POSTGRES_DSN TEST_POSTGRES_TLS_DSN TEST_MYSQL_DSN
 build:
 	go build -o $(BINARY) $(CMD)
 
+# -p 1: the DB-backed packages share the `datacow` fixture database, so a serial
+# run is the only deterministic one. In parallel, one package's DROP lands
+# mid-test in another and the 10s screen waits expire.
 test:
-	gotestsum --format testdox ./...
+	gotestsum --format testdox -- -p 1 ./...
 
 test-ac:
-	gotestsum --format testdox -- -run TestAC ./...
+	gotestsum --format testdox -- -p 1 -- -run TestAC ./...
 
 test-race:
-	gotestsum --format testdox -- -race ./...
+	gotestsum --format testdox -- -race -p 1 ./...
 
 run:
 	go run $(CMD) $(ARGS)
