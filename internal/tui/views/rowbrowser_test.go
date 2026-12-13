@@ -100,7 +100,7 @@ func TestRowBrowserModel_NextPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press ]
-	m, _ = m.Update(tea.KeyPressMsg{Code: ']', Text: "]"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '.', Text: "."})
 	if !m.IsLoading() {
 		t.Error("expected loading state after next page key")
 	}
@@ -127,7 +127,7 @@ func TestRowBrowserModel_PrevPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press [
-	m, _ = m.Update(tea.KeyPressMsg{Code: '[', Text: "["})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ',', Text: ","})
 	if !m.IsLoading() {
 		t.Error("expected loading state after prev page key")
 	}
@@ -142,7 +142,7 @@ func TestRowBrowserModel_NextPageAtLastPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press ] on last page — should not trigger loading
-	m, _ = m.Update(tea.KeyPressMsg{Code: ']', Text: "]"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: '.', Text: "."})
 	if m.IsLoading() {
 		t.Error("should not load when already on last page (HasMore=false)")
 	}
@@ -156,7 +156,7 @@ func TestRowBrowserModel_PrevPageAtFirstPage(t *testing.T) {
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
 	// Press [ on first page — should not trigger loading
-	m, _ = m.Update(tea.KeyPressMsg{Code: '[', Text: "["})
+	m, _ = m.Update(tea.KeyPressMsg{Code: ',', Text: ","})
 	if m.IsLoading() {
 		t.Error("should not load when already on first page")
 	}
@@ -547,7 +547,7 @@ func TestRowBrowserModel_FilterModal_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	if !m.IsFilterModalOpen() {
 		t.Error("expected filter modal open after 'q'")
 	}
@@ -559,7 +559,7 @@ func TestRowBrowserModel_FilterModal_Cancel(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.IsFilterModalOpen() {
 		t.Error("expected filter modal closed after esc")
@@ -572,7 +572,7 @@ func TestRowBrowserModel_FilterModal_Apply(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	// Apply with Ctrl+J closes modal
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	if m.IsFilterModalOpen() {
@@ -919,7 +919,7 @@ func TestRowBrowserModel_ExportMenu_Open(t *testing.T) {
 	result := makeResult(1, 1, 1, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	if !m.ExportMenuActive() {
 		t.Error("expected export menu active after 'e'")
 	}
@@ -941,7 +941,7 @@ func TestRowBrowserModel_NeedsBackKey(t *testing.T) {
 		t.Error("NeedsBackKey should be false in normal mode")
 	}
 
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	if !m.NeedsBackKey() {
 		t.Error("NeedsBackKey should be true when filter modal is open")
 	}

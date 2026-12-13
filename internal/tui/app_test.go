@@ -230,14 +230,18 @@ func TestApp_TableList_GotoFirstLast(t *testing.T) {
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
 	tm := newAppTest(t, app, 160, 40)
 
-	// Wait for the fixture tables to render and the status-bar help to show
-	// "first row" / "last row" — proves the bindings are wired through.
+	// Wait for the fixture tables to render, then confirm the reference carries
+	// the g/G wording. The bar keeps only a few hints, so the full text lives in
+	// the help overlay.
 	tm.waitFor(t, func(screen string) bool {
 		return strings.Contains(screen, "goto_first") &&
-			strings.Contains(screen, "goto_last") &&
-			strings.Contains(screen, "first row") &&
-			strings.Contains(screen, "last row")
+			strings.Contains(screen, "goto_last")
 	}, 10*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "first row") && strings.Contains(screen, "last row")
+	}, 5*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
 
 	// Smoke: press G then g — the app must process both keys without crashing.
 	tm.Send(tea.KeyPressMsg{Code: 'G', Text: "G"})
@@ -366,7 +370,7 @@ func TestApp_Maximize_Pane3OpensQueryLog(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: '3', Text: "3"})
 	tm.Send(tea.KeyPressMsg{Code: 'z', Text: "z"})
 	tm.waitFor(t, func(screen string) bool {
-		return strings.Contains(screen, "query log") && !strings.Contains(screen, "z restore")
+		return strings.Contains(screen, "show all") && !strings.Contains(screen, "z restore")
 	}, 5*time.Second)
 
 	_ = tm.Quit()
@@ -714,14 +718,14 @@ func TestApp_ShiftTab_ReverseFocus(t *testing.T) {
 	}, 5*time.Second)
 
 	// Switch to the row browser (pane 2) and wait for a render to confirm it.
-	// pane 2 not ready → status bar shows ShortHelp which includes "query filter" (not in TableListHelp).
+	// The row-browser footer advertises the query filter; the tables footer does not.
 	tm.Send(tea.KeyPressMsg{Code: '2', Text: "2"})
 	tm.waitFor(t, func(screen string) bool {
 		return strings.Contains(screen, "query filter")
 	}, 5*time.Second)
 
 	// Shift+Tab should cycle focus backward: row browser → table list (pane 1).
-	// TableListHelp shows "i  table info" which does not appear in ShortHelp.
+	// The tables footer shows "table info", which the row-browser footer does not.
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	tm.waitFor(t, func(screen string) bool {
 		return strings.Contains(screen, "table info")
@@ -1421,6 +1425,63 @@ func TestApp_ColumnPicker_SmokeTest(t *testing.T) {
 	tm.waitFor(t, func(screen string) bool {
 		// The projected query names keep_me; the earlier SELECT * does not.
 		return strings.Contains(screen, "SELECT") && strings.Contains(screen, "keep_me")
+	}, 5*time.Second)
+
+	_ = tm.Quit()
+	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+}
+
+// Help must be reachable from every screen that is not a text input, not just
+// from the split view. These two screens used to swallow "?" entirely.
+func TestApp_HelpReachableFromOverlayScreens(t *testing.T) {
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN not set")
+	}
+	client, err := db.ConnectWritable(dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	// Tests own their fixtures: table info needs a real table to describe.
+	ctx := context.Background()
+	if _, err := client.Query(ctx, "CREATE TABLE IF NOT EXISTS help_reach_test (id SERIAL PRIMARY KEY)"); err != nil {
+		t.Fatalf("create fixture: %v", err)
+	}
+	defer func() { _, _ = client.Query(ctx, "DROP TABLE IF EXISTS help_reach_test") }()
+
+	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)
+	tm := newAppTest(t, app, 120, 40)
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "help_reach_test")
+	}, 10*time.Second)
+
+	tm.Send(tea.KeyPressMsg{Code: 'L', Text: "L"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "History")
+	}, 5*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Keybindings")
+	}, 5*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "History") && !strings.Contains(screen, "Keybindings")
+	}, 5*time.Second)
+
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables")
+	}, 5*time.Second)
+
+	tm.Send(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Table Info")
+	}, 10*time.Second)
+	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Keybindings")
 	}, 5*time.Second)
 
 	_ = tm.Quit()

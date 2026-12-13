@@ -130,7 +130,7 @@ func TestInputCursor(t *testing.T) {
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		m, _ = m.Update(views.RowsLoadedMsg(makeResult(1, 1, 0,
 			[]db.Column{{Name: "id"}, {Name: "name"}}, nil)))
-		m, _ = m.Update(pressKey('q'))
+		m, _ = m.Update(pressKey('f'))
 		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		m, _ = m.Update(pressKey('i'))
 		m, _ = m.Update(pressKey('d'))
@@ -146,7 +146,7 @@ func TestInputCursor(t *testing.T) {
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		m, _ = m.Update(views.RowsLoadedMsg(makeResult(1, 1, 0,
 			[]db.Column{{Name: "id"}, {Name: "name"}}, nil)))
-		m, _ = m.Update(pressKey('q'))
+		m, _ = m.Update(pressKey('f'))
 		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		for _, r := range "name" {
 			m, _ = m.Update(pressKey(r))

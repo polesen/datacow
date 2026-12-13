@@ -4,7 +4,7 @@
 - **size:** M
 - **touches:** core, tui
 
-> **TL;DR** — The `q` filter dialog asks users to run a keyboard obstacle course
+> **TL;DR** — The `f` filter dialog asks users to run a keyboard obstacle course
 > before they can change a filter they already added: the selection disappears,
 > arrows do the wrong thing, Backspace silently deletes a filter, and the dialog
 > is a hand-drawn box that looks like another table panel. Make every filter a
@@ -14,7 +14,7 @@
 
 ## Outcome
 
-Pressing `q` opens one centered dialog where each filter is a selectable row,
+Pressing `f` opens one centered dialog where each filter is a selectable row,
 each row is editable in place, and the user can see sample values for the column
 and how many rows the working filter set matches before they apply it.
 
@@ -65,7 +65,7 @@ tools and the existing sort manager behave.
 
 ## Acceptance criteria
 
-- Opening `q` with existing filters selects row 1 and highlights it clearly.
+- Opening `f` with existing filters selects row 1 and highlights it clearly.
 - Adding a filter leaves that row selected. Enter on the selected row edits it,
   `d` or `x` removes it, `a` starts a new row.
 - In row mode, Up and Down move between rows and the add row.

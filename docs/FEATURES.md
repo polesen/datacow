@@ -41,17 +41,17 @@ statistics are not available.
 | Flow | Keys | Expected screen | Tests |
 |---|---|---|---|
 | Move | `↑/k`, `↓/j`, `←/h`, `→/l` | Cursor moves within the grid | `views/rowbrowser_test.go` |
-| Page | `]`, `[` | Next/previous page; page label updates | `app_test.go` |
+| Page | `.`, `,` | Next/previous page; page label updates | `app_test.go` |
 | First/last row | `g/home`, `G/end` | First/last row selected | `app_test.go` |
 | Page size | `N` | Page-size input opens; new size applies | `app_test.go` |
 | Sort | `s` | Sort cycles on the focused column; pill shows sort | `views/rowbrowser_test.go` |
 | Sort manager | `S` | Multi-column sort overlay; order updates | `views/sortmanager_acceptance_test.go` |
-| Query filter | `q` | Centered row editor: ↑↓ select, Enter edit, `a` add, `d`/`x` remove, Ctrl+S apply, Esc cancel; value segment lists distinct column values and the dialog shows a debounced match count; applied filters show as pills | `views/filtermodal_test.go`, `views/filtermodal_internal_test.go`, `views/cursor_test.go`, `TestE2E_SmokeFlow` |
+| Query filter | `f` | Centered row editor: ↑↓ select, Enter edit, `a` add, `d`/`x` remove, Ctrl+S apply, Esc cancel; value segment lists distinct column values and the dialog shows a debounced match count; applied filters show as pills | `views/filtermodal_test.go`, `views/filtermodal_internal_test.go`, `views/cursor_test.go`, `TestE2E_SmokeFlow` |
 | Local search | `/` | Search input opens within the current page | `views/rowbrowser_test.go` |
 | Text cursor | typing in any input | The terminal's own cursor sits after the typed text | `views/cursor_test.go`, `TestE2E_SmokeFlow` |
 | Quick filter cell | `=` | Dialog opens with the focused cell's column and value seeded, ready to refine or apply | `views/filtermodal_test.go`, `views/rowbrowser_test.go` |
 | View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
-| Export | `e` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
+| Export | `x` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
 | Columns | `C` | Column picker; selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go` |
 | Save perspective | `P` | Name prompt; perspective saved to config | `views/saveperspective_acceptance_test.go` |
 | FK drill forward | `>` | Related table opens; back returns | `app_test.go` |
@@ -72,8 +72,8 @@ statistics are not available.
 | Focus next/previous | `tab`, `shift+tab` | Focus cycles forward/backward across panes | `app_test.go` |
 | Focus pane | `1`, `2`, `3` | Requested pane focused | `app_test.go` |
 | Maximize | `z` | Focused pane fills the screen; `z` restores | `app_test.go` |
-| Help | `?` | Full-screen `Keybindings` overlay; `?`/`Esc` closes | `views` tests |
-| Quit | `Q`, `ctrl+c` | TUI exits cleanly, terminal restored | `TestE2E_SmokeFlow` |
+| Help | `?` | Full-screen `Keybindings` overlay from any screen without a text input; `?`/`Esc` closes | `views` tests |
+| Quit | `q`, `Q`, `ctrl+c` | TUI exits cleanly, terminal restored; typing in an input keeps the key | `TestE2E_SmokeFlow` |
 
 ## Headless CLI
 

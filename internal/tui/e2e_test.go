@@ -236,7 +236,7 @@ func TestE2E_SmokeFlow(t *testing.T) {
 	// The TUI export reaches the same CSV writer the CLI uses. The file lands
 	// in the working directory; assert it holds a header and rows, then remove it.
 	before := exportFiles(t)
-	app.send("e")
+	app.send("x")
 	app.waitFor("06-export-menu", func(s string) bool {
 		return strings.Contains(s, "CSV") && strings.Contains(s, "cancel")
 	}, 10*time.Second)
@@ -260,12 +260,12 @@ func TestE2E_SmokeFlow(t *testing.T) {
 
 	app.send("L")
 	app.waitFor("08-query-log", func(s string) bool {
-		return strings.Contains(s, "s: show all")
+		return strings.Contains(s, "show all")
 	}, 10*time.Second)
 
 	app.send("\x1b")
 	app.waitFor("09-query-log-closed", func(s string) bool {
-		return !strings.Contains(s, "s: show all")
+		return !strings.Contains(s, "show all")
 	}, 10*time.Second)
 
 	// The terminal cursor must sit directly after the typed filter text.
@@ -323,7 +323,7 @@ func TestE2E_SmokeFlow(t *testing.T) {
 		return !strings.Contains(s, "Filter ·") && strings.Contains(s, "page 1/")
 	}, 30*time.Second)
 
-	app.send("q")
+	app.send("f")
 	app.waitFor("14-filter-modal-open", func(s string) bool {
 		return strings.Contains(s, "Filter ·") && strings.Contains(s, "+ add filter") &&
 			strings.Contains(s, " id ") && strings.Contains(s, "1 row matches")
