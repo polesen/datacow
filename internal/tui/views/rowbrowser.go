@@ -418,7 +418,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		if ws, ok := msg.(tea.WindowSizeMsg); ok {
 			m.width = ws.Width
 			m.height = ws.Height
-			m.filterModal.SetWidth(ws.Width)
+			m.filterModal = m.filterModal.SetSize(ws.Width, ws.Height)
 			return m, nil
 		}
 		m.filterModal, cmd = m.filterModal.Update(msg)
@@ -1117,10 +1117,19 @@ func (m RowBrowserModel) openColumnPicker() (RowBrowserModel, tea.Cmd) {
 
 // openFilterModal opens the query filter modal with the current filter state.
 func (m RowBrowserModel) openFilterModal() (RowBrowserModel, tea.Cmd) {
-	m.filterModal = NewFilterModal(m.theme, m.ds, m.result.Columns, m.filters)
-	m.filterModal.SetWidth(m.width)
+	m.filterModal = NewFilterModal(m.theme, m.ds, m.result.Columns, m.filters, m.filterData()).
+		SetSize(m.width, m.height)
 	m.mode = modeFilterModal
-	return m, nil
+	return m, m.filterModal.Init()
+}
+
+// filterData exposes the executor to the filter dialog, or nil when the row
+// browser has no executor so the dialog runs without count or suggestions.
+func (m RowBrowserModel) filterData() FilterData {
+	if m.executor == nil {
+		return nil
+	}
+	return m.executor
 }
 
 // openQuickFilter opens the filter modal pre-filled with the selected cell value.
@@ -1135,10 +1144,10 @@ func (m RowBrowserModel) openQuickFilter() (RowBrowserModel, tea.Cmd) {
 		m.statusMsg = "= cannot filter on NULL"
 		return m, nil
 	}
-	m.filterModal = NewFilterModalQuickFilter(m.theme, m.ds, m.result.Columns, m.filters, col.Name, formatCellValue(cellValue))
-	m.filterModal.SetWidth(m.width)
+	m.filterModal = NewFilterModalQuickFilter(m.theme, m.ds, m.result.Columns, m.filters, col.Name, formatCellValue(cellValue), m.filterData()).
+		SetSize(m.width, m.height)
 	m.mode = modeFilterModal
-	return m, nil
+	return m, m.filterModal.Init()
 }
 
 // handleDrillDown navigates from the selected FK cell into the referenced table.
@@ -1704,7 +1713,9 @@ func (m RowBrowserModel) InputCursor() *tea.Cursor {
 	}
 	switch m.mode {
 	case modeFilterModal:
-		return m.filterModal.InputCursor()
+		box := m.filterModal.View()
+		x, y := m.filterOverlayOrigin(box)
+		return OffsetCursor(m.filterModal.InputCursor(), x, y)
 	case modeRefByPicker:
 		return m.refByPicker.InputCursor()
 	case modeSavePerspective:
@@ -1723,12 +1734,36 @@ func (m RowBrowserModel) View() string {
 	if m.width == 0 {
 		return ""
 	}
-
-	// Filter modal takes the full view area.
 	if m.mode == modeFilterModal {
-		return m.theme.Content.Width(m.width).Height(m.height).Render(m.filterModal.View())
+		return m.overlayFilterModal()
 	}
+	return m.viewBase()
+}
 
+// overlayFilterModal draws the dialog over the current table view so the table
+// stays visible around it and the dialog reads as a modal, not another panel.
+func (m RowBrowserModel) overlayFilterModal() string {
+	frame := m.theme.Content.Width(m.width).Height(m.height).Render(m.viewBase())
+	box := m.filterModal.View()
+	x, y := m.filterOverlayOrigin(box)
+	return overlayFrame(frame, box, x, y)
+}
+
+// filterOverlayOrigin centres a box in the row-browser frame.
+func (m RowBrowserModel) filterOverlayOrigin(box string) (int, int) {
+	x := (m.width - lipgloss.Width(box)) / 2
+	y := (m.height - lipgloss.Height(box)) / 2
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	return x, y
+}
+
+// viewBase renders every layer below the filter modal.
+func (m RowBrowserModel) viewBase() string {
 	// RefBy picker overlay takes the full view area.
 	if m.mode == modeRefByPicker {
 		return m.theme.Content.Width(m.width).Height(m.height).Render(m.refByPicker.View())

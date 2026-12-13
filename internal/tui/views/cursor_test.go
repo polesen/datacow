@@ -127,40 +127,54 @@ func TestInputCursor(t *testing.T) {
 
 	t.Run("row browser filter modal column field", func(t *testing.T) {
 		m := newModel(dataset.Dataset{Name: "users", Table: "users"})
-		m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		m, _ = m.Update(views.RowsLoadedMsg(makeResult(1, 1, 0,
 			[]db.Column{{Name: "id"}, {Name: "name"}}, nil)))
 		m, _ = m.Update(pressKey('q'))
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m, _ = m.Update(pressKey('i'))
+		m, _ = m.Update(pressKey('d'))
 
-		assertCursorPrefix(t, m.View(), m.InputCursor(), "  > > ")
+		if v := style.Plain(m.View()); strings.Contains(v, "> >") {
+			t.Fatalf("filter modal renders a double prompt:\n%s", v)
+		}
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "▸ id")
 	})
 
 	t.Run("row browser filter modal value field", func(t *testing.T) {
 		m := newModel(dataset.Dataset{Name: "users", Table: "users"})
-		m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		m, _ = m.Update(views.RowsLoadedMsg(makeResult(1, 1, 0,
 			[]db.Column{{Name: "id"}, {Name: "name"}}, nil)))
 		m, _ = m.Update(pressKey('q'))
-		m, _ = m.Update(pressKey('i'))
-		m, _ = m.Update(pressKey('d'))
-		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-		m, _ = m.Update(pressKey('x'))
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		for _, r := range "name" {
+			m, _ = m.Update(pressKey(r))
+		}
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // operator
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // value
+		for _, r := range "alice" {
+			m, _ = m.Update(pressKey(r))
+		}
 
-		assertCursorPrefix(t, m.View(), m.InputCursor(), "= ▾  > x")
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "alice")
 	})
 
 	t.Run("standalone filter modal value field", func(t *testing.T) {
 		m := views.NewFilterModal(testTheme(), dataset.Dataset{Name: "users"},
-			[]db.Column{{Name: "id"}}, nil)
-		m.SetWidth(80)
-		m, _ = m.Update(pressKey('i'))
-		m, _ = m.Update(pressKey('d'))
+			[]db.Column{{Name: "id", Type: "integer"}, {Name: "name", Type: "text"}}, nil, nil).
+			SetSize(100, 30)
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		for _, r := range "name" {
+			m, _ = m.Update(pressKey(r))
+		}
 		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-		m, _ = m.Update(pressKey('x'))
+		for _, r := range "alice" {
+			m, _ = m.Update(pressKey(r))
+		}
 
-		assertCursorPrefix(t, m.View(), m.InputCursor(), "= ▾  > x")
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "alice")
 	})
 
 	t.Run("refby picker", func(t *testing.T) {

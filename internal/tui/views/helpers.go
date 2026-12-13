@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -63,6 +64,25 @@ func centerGapInBlock(blockSize, contentSize int) int {
 // block width lipgloss centres.
 func centeredPanelWidth(panelW int, inputView string) int {
 	return 2 + max(panelW-2, lipgloss.Width(inputView))
+}
+
+// overlayFrame places fg over bg at (x, y), keeping the background cells to the
+// left and right of each overlaid line. Both strings are styled, so the cuts go
+// through ansi.Cut rather than byte offsets.
+func overlayFrame(bg, fg string, x, y int) string {
+	bgLines := strings.Split(bg, "\n")
+	for i, line := range strings.Split(fg, "\n") {
+		row := y + i
+		if row < 0 || row >= len(bgLines) {
+			continue
+		}
+		fgW := lipgloss.Width(line)
+		bgW := lipgloss.Width(bgLines[row])
+		left := ansi.Cut(bgLines[row], 0, x)
+		right := ansi.Cut(bgLines[row], x+fgW, bgW)
+		bgLines[row] = left + line + right
+	}
+	return strings.Join(bgLines, "\n")
 }
 
 // formatFilterLabel formats a filter as a human-readable string, e.g.

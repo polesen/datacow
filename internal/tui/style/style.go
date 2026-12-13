@@ -41,6 +41,8 @@ type Theme struct {
 	BorderStrokeActive   lipgloss.Style
 	BorderStrokeInactive lipgloss.Style
 
+	DialogSurface lipgloss.Style
+
 	Error            lipgloss.Style
 	Muted            lipgloss.Style
 	QueryLabel       lipgloss.Style
@@ -112,6 +114,11 @@ func (t *Theme) Apply(isDark bool) {
 	t.BorderStrokeInactive = lipgloss.NewStyle().Foreground(border)
 
 	t.Error = lipgloss.NewStyle().Foreground(lipgloss.Color("#F7768E"))
+	// DialogSurface is the raised background a modal body sits on: one step
+	// lighter than the page in dark mode, one step darker in light mode.
+	t.DialogSurface = lipgloss.NewStyle().
+		Foreground(text).
+		Background(ld(lipgloss.Color("#EEEEF2"), lipgloss.Color("#24273A")))
 	t.Muted = lipgloss.NewStyle().Foreground(muted)
 	t.QueryLabel = lipgloss.NewStyle().Foreground(muted).Italic(true)
 	t.Progress = lipgloss.NewStyle().Foreground(primary)

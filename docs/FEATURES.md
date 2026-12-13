@@ -46,10 +46,10 @@ statistics are not available.
 | Page size | `N` | Page-size input opens; new size applies | `app_test.go` |
 | Sort | `s` | Sort cycles on the focused column; pill shows sort | `views/rowbrowser_test.go` |
 | Sort manager | `S` | Multi-column sort overlay; order updates | `views/sortmanager_acceptance_test.go` |
-| Query filter | `q` | Filter input opens; applied filter shows as a pill | `views/rowbrowser_test.go` |
+| Query filter | `q` | Centered row editor: ↑↓ select, Enter edit, `a` add, `d`/`x` remove, Ctrl+S apply, Esc cancel; value segment lists distinct column values and the dialog shows a debounced match count; applied filters show as pills | `views/filtermodal_test.go`, `views/filtermodal_internal_test.go`, `views/cursor_test.go`, `TestE2E_SmokeFlow` |
 | Local search | `/` | Search input opens within the current page | `views/rowbrowser_test.go` |
 | Text cursor | typing in any input | The terminal's own cursor sits after the typed text | `views/cursor_test.go`, `TestE2E_SmokeFlow` |
-| Quick filter cell | `=` | Filter seeded from the focused cell | `views` tests |
+| Quick filter cell | `=` | Dialog opens with the focused cell's column and value seeded, ready to refine or apply | `views/filtermodal_test.go`, `views/rowbrowser_test.go` |
 | View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
 | Export | `e` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
 | Columns | `C` | Column picker; selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go` |
