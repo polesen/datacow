@@ -118,6 +118,7 @@ type App struct {
 	height              int
 	screen              screen
 	screenBeforeOverlay screen
+	helpReturn          screen
 	focus               focus
 	maximized           bool
 	datasourcePicker    views.DatasourceListModel
@@ -204,7 +205,7 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	resolver := dataset.NewResolver(lc, a.cfg.ConfigDatasets, name)
 	executor := dataset.NewExecutor(lc)
 	a.queryLog = queryLog
-	a.queryLogView = views.NewQueryLogView(a.theme, queryLog)
+	a.queryLogView = views.NewQueryLogView(a.theme, a.keys, queryLog)
 	a.executor = executor
 	a.exporter = export.NewExporter(executor)
 	a.schemaCache = schema.NewCache()
@@ -544,18 +545,19 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Clear any sticky status message as soon as the user presses a key.
 		a.statusMsg = ""
-		if key.Matches(msg, a.keys.Quit) {
+
+		// Whether a text field is capturing keys: the table-list filter, the row
+		// browser's modal fields, or a whole screen that is one input. Global
+		// shortcuts — quit included — must not fire while one of these is active,
+		// or "q" would quit from inside a query.
+		inModalInput := a.textInputActive()
+
+		if !inModalInput && key.Matches(msg, a.keys.Quit) {
 			if a.rowBrowserReady {
 				a.rowBrowser.CancelExport()
 			}
 			return a, tea.Quit
 		}
-
-		// Whether a text-input field (table-list filter, row-browser local search) is
-		// currently capturing keys. Global shortcuts must not fire while these are active.
-		inModalInput := a.screen == screenSplit &&
-			((a.focus == focusTables && a.tableList.BlocksGlobalKeys()) ||
-				(a.rowBrowserReady && a.rowBrowser.BlocksGlobalKeys()))
 
 		// ctrl+p: open goto dialog from any screen with an active connection.
 		if !inModalInput && key.Matches(msg, a.keys.Goto) &&
@@ -605,21 +607,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Help overlay toggle — only available when in split view.
-		if a.screen == screenSplit || a.screen == screenHelp {
-			if !inModalInput && key.Matches(msg, a.keys.Help) {
-				if a.screen == screenHelp {
-					a.screen = a.screenBeforeOverlay
-				} else {
-					a.screenBeforeOverlay = a.screen
-					a.screen = screenHelp
-				}
-				return a, nil
+		// Help is reachable from every screen that has no focused text input.
+		if !inModalInput && key.Matches(msg, a.keys.Help) &&
+			(a.screen == screenHelp || helpReachable(a.screen)) {
+			if a.screen == screenHelp {
+				a.screen = a.helpReturn
+			} else {
+				// Keep its own return slot: opening help from the query log must
+				// not overwrite where the query log itself returns to.
+				a.helpReturn = a.screen
+				a.screen = screenHelp
 			}
-			if a.screen == screenHelp && key.Matches(msg, a.keys.Back) {
-				a.screen = a.screenBeforeOverlay
-				return a, nil
-			}
+			return a, nil
+		}
+		if a.screen == screenHelp && key.Matches(msg, a.keys.Back) {
+			a.screen = a.helpReturn
+			return a, nil
 		}
 
 		// Table info overlay — only when split view, table list focused, KindTable selected.
@@ -643,15 +646,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.screen == screenSplit {
 			tableListBlocksKeys := a.focus == focusTables && a.tableList.BlocksGlobalKeys()
 			if !inModalInput {
-				switch msg.String() {
-				case "1":
+				switch {
+				case key.Matches(msg, a.keys.Pane1):
 					a.focus = focusTables
 					if a.maximized {
 						a.pushMaximizedSizes()
 					}
 					a.tableList, cmd = a.tableList.OnFocusGained()
 					return a, cmd
-				case "2":
+				case key.Matches(msg, a.keys.Pane2):
 					a.focus = focusRowBrowser
 					if a.maximized {
 						a.pushMaximizedSizes()
@@ -660,7 +663,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						a.rowBrowser, cmd = a.rowBrowser.OnFocusGained()
 					}
 					return a, cmd
-				case "3":
+				case key.Matches(msg, a.keys.Pane3):
 					if a.maximized {
 						a.maximized = false
 						a.pushNormalSizes()
@@ -1210,144 +1213,163 @@ func (a *App) renderPanel(title string, active bool, outerW, outerH int, content
 	return strings.Join(parts, "\n")
 }
 
+// renderStatusBar draws the one key-hint bar. Every screen goes through it, so
+// the hints cannot disagree with each other or overflow silently.
 func (a *App) renderStatusBar() string {
-	var runningPart string
+	return a.renderFooter(a.footerScope(), a.footerLeft())
+}
+
+// footerScope names the hints for what currently has focus.
+func (a *App) footerScope() keys.Scope {
+	switch a.screen {
+	case screenTableInfo:
+		return keys.ScopeTableInfo
+	case screenQueryLog:
+		return keys.ScopeQueryLog
+	case screenCellViewer:
+		return keys.ScopeCellViewer
+	case screenGoto:
+		return keys.ScopeGoto
+	case screenSQLEditor:
+		return keys.ScopeSQLEditor
+	case screenDatasourcePicker:
+		return keys.ScopeDatasourcePicker
+	case screenPassword:
+		return keys.ScopePassword
+	case screenHelp:
+		return keys.ScopeHelp
+	case screenError:
+		return keys.ScopeError
+	}
+	if a.rowBrowserReady && a.focus == focusRowBrowser &&
+		(a.rowBrowser.BlocksGlobalKeys() || a.rowBrowser.ExportMenuActive()) {
+		return keys.ScopeModal
+	}
+	switch a.focus {
+	case focusRowBrowser:
+		return keys.ScopeRowBrowser
+	case focusSQL:
+		return keys.ScopeSQL
+	}
+	return keys.ScopeTables
+}
+
+// footerLeft is the transient half of the bar: activity, then the focused view's
+// own status. It is truncated rather than allowed to push the hints off screen.
+func (a *App) footerLeft() string {
+	var parts []string
 	if a.queryLog != nil && a.queryLog.RunningCount() > 0 {
-		count := a.queryLog.RunningCount()
-		label := a.queryLog.CurrentLabel()
-		runningPart = a.theme.StatusKey.Render(a.appSpinner.View()) +
-			a.theme.StatusDesc.Render(fmt.Sprintf(" %d running: %s", count, label))
+		parts = append(parts, fmt.Sprintf("%s %d running: %s",
+			a.appSpinner.View(), a.queryLog.RunningCount(), a.queryLog.CurrentLabel()))
 	}
-
 	if a.cacheLoading {
-		if runningPart != "" {
-			runningPart += "  "
-		}
-		runningPart += a.theme.StatusKey.Render(a.appSpinner.View()) +
-			a.theme.StatusDesc.Render(" schema loading…")
+		parts = append(parts, a.appSpinner.View()+" schema loading")
 	}
-
 	if a.statusMsg != "" {
-		if runningPart != "" {
-			runningPart += "  "
+		parts = append(parts, a.statusMsg)
+	}
+	if a.screen == screenSplit && a.focus == focusRowBrowser && a.rowBrowserReady &&
+		!a.rowBrowser.IsLoading() && a.rowBrowser.Err() == nil {
+		if line := a.rowBrowser.StatusLine(); line != "" {
+			parts = append(parts, line)
 		}
-		runningPart += a.theme.StatusDesc.Render(a.statusMsg)
 	}
-
-	if a.screen == screenSplit && a.focus == focusRowBrowser &&
-		a.rowBrowserReady && !a.rowBrowser.IsLoading() && a.rowBrowser.Err() == nil {
-		return a.renderRowBrowserStatusBar(runningPart)
-	}
-
-	if a.screen == screenSplit && a.focus == focusTables {
-		return a.renderTableListStatusBar(runningPart)
-	}
-
-	var bindings []key.Binding
-	switch {
-	case a.screen == screenCellViewer:
-		bindings = []key.Binding{a.keys.Back}
-	case a.screen == screenDatasourcePicker:
-		bindings = []key.Binding{a.keys.Quit, a.keys.Up, a.keys.Down, a.keys.Enter}
-	case a.screen == screenQueryLog:
-		bindings = []key.Binding{a.keys.Up, a.keys.Down, a.keys.QueryLog, a.keys.Back}
-	case a.screen == screenHelp:
-		bindings = nil // footer rendered inside the HelpOverlayView
-	case a.screen == screenTableInfo:
-		bindings = nil // footer rendered inside the TableInfoModel.View()
-	case a.screen == screenGoto:
-		bindings = nil // hint is rendered inside the GotoModel.View()
-	case a.screen == screenSQLEditor:
-		bindings = nil // hints rendered inside the SQLEditorModel.View()
-	case a.focus == focusSQL:
-		bindings = []key.Binding{a.keys.Quit, a.keys.Up, a.keys.Down, a.keys.SwitchFocus}
-	default:
-		bindings = a.keys.ShortHelp()
-	}
-	parts := make([]string, 0, len(bindings)+2)
-	if runningPart != "" {
-		parts = append(parts, runningPart)
-	}
-	if a.screen == screenSplit && a.maximized {
-		parts = append(parts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
-	}
-	for _, b := range bindings {
-		parts = append(parts, a.theme.StatusKey.Render(b.Help().Key)+a.theme.StatusDesc.Render(" "+b.Help().Desc))
-	}
-	return a.theme.StatusBar.Width(a.width).Render(strings.Join(parts, "  "))
+	return strings.Join(parts, "  ")
 }
 
-func (a *App) renderTableListStatusBar(runningPart string) string {
-	keyParts := []string{}
-	if a.maximized {
-		keyParts = append(keyParts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
-	}
-	for _, b := range a.keys.TableListHelp() {
-		keyParts = append(keyParts, a.theme.StatusKey.Render(b.Help().Key)+a.theme.StatusDesc.Render(" "+b.Help().Desc))
-	}
-	right := strings.Join(keyParts, "  ")
+// footerPrimaryMax caps the contextual hints. Beyond this the reference behind
+// "?" is the better place to look.
+const footerPrimaryMax = 3
 
-	gap := a.width - lipgloss.Width(runningPart) - lipgloss.Width(right) - 2
+func (a *App) renderFooter(scope keys.Scope, left string) string {
+	bindings := a.keys.Footer(scope)
+	if a.maximized && (scope == keys.ScopeTables || scope == keys.ScopeRowBrowser) {
+		restore := key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "restore"))
+		bindings = append([]key.Binding{restore}, bindings...)
+	}
+
+	quit := renderHelpKey(a.theme, a.keys.Quit)
+	tail := quit
+	if len(bindings) > 0 && scope != keys.ScopeHelp {
+		// The reference itself has nothing further to open.
+		tail = a.theme.StatusKey.Render("?") + a.theme.StatusDesc.Render(" all") + "  " + quit
+	}
+
+	budget := a.width - 2
+	leftW := lipgloss.Width(left)
+	if half := budget / 2; leftW > half {
+		leftW = half
+	}
+	var kept []string
+	for i, b := range bindings {
+		if i >= footerPrimaryMax {
+			break
+		}
+		candidate := strings.Join(append(kept, renderHelpKey(a.theme, b)), "  ") + "  " + tail
+		if i > 0 && lipgloss.Width(candidate)+leftW > budget {
+			break
+		}
+		kept = append(kept, renderHelpKey(a.theme, b))
+	}
+	right := strings.Join(append(kept, tail), "  ")
+
+	rightW := lipgloss.Width(right)
+	leftBudget := budget - rightW - 1
+	if leftBudget < 0 {
+		leftBudget = 0
+	}
+	left = truncateCells(left, leftBudget)
+
+	gap := budget - lipgloss.Width(left) - rightW
 	if gap < 1 {
 		gap = 1
 	}
-
-	content := runningPart + strings.Repeat(" ", gap) + right
+	content := a.theme.StatusDesc.Render(left) + strings.Repeat(" ", gap) + right
 	return a.theme.StatusBar.Width(a.width).Render(content)
 }
 
-func (a *App) renderRowBrowserStatusBar(runningPart string) string {
-	info := a.theme.StatusDesc.Render(a.rowBrowser.StatusLine())
+func renderHelpKey(t *style.Theme, b key.Binding) string {
+	h := b.Help()
+	return t.StatusKey.Render(h.Key) + t.StatusDesc.Render(" "+h.Desc)
+}
 
-	escDesc := " pane 1"
-	if a.rowBrowser.DrillDepth() > 0 {
-		escDesc = " collapse"
-	} else if a.maximized {
-		escDesc = " restore"
+// truncateCells cuts s to w terminal cells and marks the cut, so a long status
+// string never hides the key hints.
+func truncateCells(s string, w int) string {
+	if lipgloss.Width(s) <= w {
+		return s
 	}
+	runes := []rune(s)
+	for len(runes) > 0 && lipgloss.Width(string(runes)+"…") > w {
+		runes = runes[:len(runes)-1]
+	}
+	return string(runes) + "…"
+}
 
-	keyParts := []string{}
-	if a.maximized {
-		keyParts = append(keyParts, a.theme.StatusKey.Render("z")+a.theme.StatusDesc.Render(" restore"))
+// textInputActive reports whether a key press belongs to a text field rather
+// than to the app.
+func (a *App) textInputActive() bool {
+	switch a.screen {
+	case screenGoto, screenSQLEditor, screenPassword:
+		return true
 	}
-	keyParts = append(keyParts,
-		a.theme.StatusKey.Render("Q")+a.theme.StatusDesc.Render(" quit"),
-		a.theme.StatusKey.Render("esc")+a.theme.StatusDesc.Render(escDesc),
-		a.theme.StatusKey.Render("[")+a.theme.StatusDesc.Render(" prev"),
-		a.theme.StatusKey.Render("]")+a.theme.StatusDesc.Render(" next"),
-		a.theme.StatusKey.Render("↑↓")+a.theme.StatusDesc.Render(" row"),
-		a.theme.StatusKey.Render("←→")+a.theme.StatusDesc.Render(" col"),
-		a.theme.StatusKey.Render("q")+a.theme.StatusDesc.Render(" filter"),
-		a.theme.StatusKey.Render("/")+a.theme.StatusDesc.Render(" search"),
-		a.theme.StatusKey.Render("s")+a.theme.StatusDesc.Render(" sort"),
-		a.theme.StatusKey.Render("C")+a.theme.StatusDesc.Render(" cols"),
-		a.theme.StatusKey.Render("e")+a.theme.StatusDesc.Render(" export"),
-	)
-	if a.rowBrowser.IsFKColumn() {
-		keyParts = append(keyParts, a.theme.StatusKey.Render("↵")+a.theme.StatusDesc.Render(" drill"))
+	if a.screen != screenSplit {
+		return false
 	}
-	keyParts = append(keyParts, a.theme.StatusKey.Render("<")+a.theme.StatusDesc.Render(" ref by"))
-	// Show save-perspective shortcut only for saveable dataset kinds.
-	if a.rowBrowserReady {
-		switch a.rowBrowser.DatasetKind() {
-		case dataset.KindTable, dataset.KindView:
-			keyParts = append(keyParts, a.theme.StatusKey.Render("P")+a.theme.StatusDesc.Render(" save perspective"))
-		}
+	if a.focus == focusTables && a.tableList.BlocksGlobalKeys() {
+		return true
 	}
-	right := strings.Join(keyParts, "  ")
+	return a.rowBrowserReady && a.rowBrowser.BlocksGlobalKeys()
+}
 
-	left := info
-	if runningPart != "" {
-		left = runningPart + "  " + info
+// helpReachable reports whether "?" opens the reference from this screen. A
+// screen with a focused text input keeps the key for typing.
+func helpReachable(s screen) bool {
+	switch s {
+	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker:
+		return false
 	}
-
-	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right) - 2
-	if gap < 1 {
-		gap = 1
-	}
-
-	content := left + strings.Repeat(" ", gap) + right
-	return a.theme.StatusBar.Width(a.width).Render(content)
+	return true
 }
 
 // parseConnLabel extracts a safe display string (host/db only, no credentials).

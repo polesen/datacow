@@ -14,6 +14,7 @@ type Map struct {
 	Sort            key.Binding
 	Export          key.Binding
 	QueryLog        key.Binding
+	QueryLogShowAll key.Binding
 	Maximize        key.Binding
 	SwitchFocus     key.Binding
 	SwitchFocusBack key.Binding
@@ -43,20 +44,111 @@ type Map struct {
 	EditSQL         key.Binding
 }
 
+// Scope names the part of the screen that is asking for key hints. The footer
+// and the help overlay both read the same declaration, so they cannot disagree.
+type Scope int
+
+const (
+	ScopeTables Scope = iota
+	ScopeRowBrowser
+	ScopeSQL
+	ScopeTableInfo
+	ScopeQueryLog
+	ScopeGoto
+	ScopeCellViewer
+	ScopeSQLEditor
+	ScopeDatasourcePicker
+	ScopeModal
+	ScopePassword
+	ScopeError
+	ScopeHelp
+)
+
+// AllScopes lets a test walk every footer.
+func AllScopes() []Scope {
+	return []Scope{
+		ScopeTables, ScopeRowBrowser, ScopeSQL, ScopeTableInfo, ScopeQueryLog,
+		ScopeGoto, ScopeCellViewer, ScopeSQLEditor, ScopeDatasourcePicker,
+		ScopeModal, ScopePassword, ScopeError, ScopeHelp,
+	}
+}
+
+// Footer returns the hints shown for a scope, most important first. The footer
+// keeps only the leading few, so order is priority: what you would miss first
+// on a narrow terminal goes last.
+func (m Map) Footer(s Scope) []key.Binding {
+	switch s {
+	case ScopeTables:
+		return []key.Binding{m.Enter, m.TableListFilter, m.TableInfo, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
+	case ScopeRowBrowser:
+		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage}
+	case ScopeSQL:
+		return []key.Binding{m.Up, m.Down, m.SwitchFocus}
+	case ScopeTableInfo:
+		return []key.Binding{m.Back}
+	case ScopeQueryLog:
+		return []key.Binding{m.Up, m.Down, m.QueryLogShowAll, m.QueryLog, m.Back}
+	case ScopeGoto:
+		return []key.Binding{m.Up, m.Down, m.Enter, m.Back}
+	case ScopeCellViewer:
+		return []key.Binding{m.Up, m.Down, m.Back}
+	case ScopeSQLEditor:
+		return []key.Binding{m.Back}
+	case ScopeDatasourcePicker:
+		return []key.Binding{m.Up, m.Down, m.Enter}
+	case ScopeModal:
+		return []key.Binding{m.Back}
+	case ScopePassword:
+		return []key.Binding{m.Enter, m.Back}
+	case ScopeHelp:
+		return []key.Binding{m.Back}
+	}
+	return nil
+}
+
+// Group is one titled block of the full help reference.
+type Group struct {
+	Title    string
+	Bindings []key.Binding
+}
+
+// Groups returns the complete reference. Every binding in Map appears exactly
+// once; TestGroupsCoverEveryBinding enforces it.
+func (m Map) Groups() []Group {
+	return []Group{
+		{"Navigation", []key.Binding{
+			m.Up, m.Down, m.Left, m.Right, m.Enter, m.Back,
+			m.PrevPage, m.NextPage, m.FirstPage, m.LastPage, m.PageSize,
+		}},
+		{"Query Filter", []key.Binding{m.QueryFilter, m.LocalSearch, m.QuickFilterCell}},
+		{"Table List", []key.Binding{m.TableListFilter}},
+		{"Data", []key.Binding{
+			m.Sort, m.SortManager, m.Export, m.ViewCell, m.ColumnPicker, m.SavePerspective,
+		}},
+		{"Dataset", []key.Binding{m.DrillFwd, m.DrillReverse, m.EditSQL}},
+		{"Layout", []key.Binding{
+			m.SwitchFocus, m.SwitchFocusBack, m.Pane1, m.Pane2, m.Pane3, m.Maximize, m.Goto,
+		}},
+		{"System", []key.Binding{
+			m.QueryLog, m.QueryLogShowAll, m.Refresh, m.TableInfo, m.Help, m.Quit,
+		}},
+	}
+}
+
 // Default returns the default keybindings.
 func Default() Map {
 	return Map{
 		Quit: key.NewBinding(
-			key.WithKeys("Q", "ctrl+c"),
-			key.WithHelp("Q", "quit"),
+			key.WithKeys("q", "Q", "ctrl+c"),
+			key.WithHelp("q", "quit"),
 		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
 		),
 		QueryFilter: key.NewBinding(
-			key.WithKeys("q"),
-			key.WithHelp("q", "query filter"),
+			key.WithKeys("f"),
+			key.WithHelp("f", "query filter"),
 		),
 		LocalSearch: key.NewBinding(
 			key.WithKeys("/"),
@@ -75,12 +167,16 @@ func Default() Map {
 			key.WithHelp("s", "sort"),
 		),
 		Export: key.NewBinding(
-			key.WithKeys("e"),
-			key.WithHelp("e", "export"),
+			key.WithKeys("x"),
+			key.WithHelp("x", "export"),
 		),
 		QueryLog: key.NewBinding(
 			key.WithKeys("L"),
 			key.WithHelp("L", "query log"),
+		),
+		QueryLogShowAll: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "show all"),
 		),
 		Maximize: key.NewBinding(
 			key.WithKeys("z"),
@@ -116,11 +212,11 @@ func Default() Map {
 		),
 		Left: key.NewBinding(
 			key.WithKeys("left", "h"),
-			key.WithHelp("←/h", "back"),
+			key.WithHelp("←/h", "left"),
 		),
 		Right: key.NewBinding(
 			key.WithKeys("right", "l"),
-			key.WithHelp("→/l", "select"),
+			key.WithHelp("→/l", "right"),
 		),
 		Enter: key.NewBinding(
 			key.WithKeys("enter"),
@@ -131,12 +227,12 @@ func Default() Map {
 			key.WithHelp("esc", "back"),
 		),
 		NextPage: key.NewBinding(
-			key.WithKeys("]", "pgdown"),
-			key.WithHelp("]", "next page"),
+			key.WithKeys(".", "pgdown"),
+			key.WithHelp(".", "next page"),
 		),
 		PrevPage: key.NewBinding(
-			key.WithKeys("[", "pgup"),
-			key.WithHelp("[", "prev page"),
+			key.WithKeys(",", "pgup"),
+			key.WithHelp(",", "prev page"),
 		),
 		FirstPage: key.NewBinding(
 			key.WithKeys("g", "home"),
@@ -193,23 +289,18 @@ func Default() Map {
 	}
 }
 
-// ShortHelp returns a subset of bindings for the compact status bar.
-func (m Map) ShortHelp() []key.Binding {
-	return []key.Binding{m.Quit, m.Help, m.QueryFilter, m.Sort, m.Export}
-}
-
-// TableListHelp returns bindings shown in the status bar when the table list is focused.
-func (m Map) TableListHelp() []key.Binding {
-	return []key.Binding{m.Quit, m.Up, m.Down, m.FirstPage, m.LastPage, m.Enter, m.TableListFilter, m.TableInfo, m.SwitchFocus}
-}
-
-// FullHelp returns all bindings grouped for a full help overlay.
+// FullHelp satisfies bubbles/help's KeyMap interface. The overlay reads Groups
+// instead, which carries the section titles.
 func (m Map) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{m.Up, m.Down, m.Left, m.Right, m.Enter, m.Back, m.NextPage, m.PrevPage, m.FirstPage, m.LastPage, m.PageSize},
-		{m.QueryFilter, m.LocalSearch, m.QuickFilterCell, m.Sort, m.SortManager, m.Export, m.ViewCell},
-		{m.DrillFwd, m.DrillReverse, m.ColumnPicker, m.SavePerspective, m.EditSQL},
-		{m.SwitchFocus, m.SwitchFocusBack, m.Pane1, m.Pane2, m.Pane3, m.Maximize, m.Goto},
-		{m.TableListFilter, m.QueryLog, m.Refresh, m.TableInfo, m.Help, m.Quit},
+	groups := m.Groups()
+	out := make([][]key.Binding, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, g.Bindings)
 	}
+	return out
+}
+
+// ShortHelp satisfies bubbles/help's KeyMap interface.
+func (m Map) ShortHelp() []key.Binding {
+	return []key.Binding{m.Help, m.Quit}
 }

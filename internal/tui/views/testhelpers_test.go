@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
@@ -62,7 +63,7 @@ func addErrorQuery(ql *db.QueryLog, sql, msg string) {
 
 // sizedQueryLogView returns a QueryLogView sized to w×h.
 func sizedQueryLogView(ql *db.QueryLog, w, h int) views.QueryLogView {
-	v := views.NewQueryLogView(testTheme(), ql)
+	v := views.NewQueryLogView(testTheme(), keys.Default(), ql)
 	v, _ = v.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return v
 }
