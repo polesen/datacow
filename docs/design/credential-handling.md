@@ -1,12 +1,13 @@
 # Credential handling
 
-- **Status:** proposed, 2026-12-11
+- **Status:** shipped, 2026-12-12
 - **Spike scripts:** `.tmp/creds-spikes/` (gitignored, throwaway, rerun with `go run`)
-- **Stories:** [credential leaks](../../plan/stories/credential-leaks.md),
-  [credential sources](../../plan/stories/credential-sources.md),
-  [keychain source](../../plan/stories/keychain-source.md),
-  [password prompt](../../plan/stories/password-prompt.md),
-  [TLS config](../../plan/stories/tls-config.md)
+- **Shipped as:** [credential leaks](../history/000042-credential-leaks.md),
+  [credential sources](../history/000043-credential-sources.md),
+  [keychain source](../history/000044-keychain-source.md),
+  [password prompt](../history/000045-password-prompt.md),
+  [TLS config](../history/000046-tls-config.md),
+  [config diagnostics](../history/000047-config-diagnostics.md)
 
 ## Decision
 

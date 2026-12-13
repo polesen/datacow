@@ -254,7 +254,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 					return m, tea.Tick(400*time.Millisecond, func(time.Time) tea.Msg { return filterFlashExpiredMsg{} })
 				}
 				return m, nil
-			case key.Matches(msg, m.keys.Up):
+			case msg.Code == tea.KeyUp:
 				visible := m.visibleDatasetIndices()
 				for j := len(visible) - 1; j >= 0; j-- {
 					if visible[j] < m.cursor {
@@ -264,7 +264,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 					}
 				}
 				return m, nil
-			case key.Matches(msg, m.keys.Down):
+			case msg.Code == tea.KeyDown:
 				visible := m.visibleDatasetIndices()
 				for _, i := range visible {
 					if i > m.cursor {
