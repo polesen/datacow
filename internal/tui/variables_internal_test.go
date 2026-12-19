@@ -96,6 +96,78 @@ func TestAC_VariablesPromptGatesDatasetOpen(t *testing.T) {
 	}
 }
 
+// variablesApp builds an App whose table list holds the resolved config dataset
+// (name "q"), ready to receive Enter on the dataset row.
+func variablesApp(t *testing.T, client db.Client, dsCfg config.DatasetConfig) *App {
+	t.Helper()
+	a := New(Config{Version: "test", ConfigDatasets: []config.DatasetConfig{dsCfg}}, client, nil)
+	a.width, a.height = 120, 40
+	a.screen = screenSplit
+	a.focus = focusTables
+
+	resolver := dataset.NewResolver(client, a.cfg.ConfigDatasets, "")
+	datasets, err := resolver.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	a.tableList, _ = a.tableList.Update(views.TablesLoadedMsg(datasets))
+	return a
+}
+
+// TestAC_VariablesPromptShowsPrefilledDefault proves a declared default still
+// opens the prompt prefilled, and Enter accepts the default with its declared
+// type.
+func TestAC_VariablesPromptShowsPrefilledDefault(t *testing.T) {
+	dsCfg := config.DatasetConfig{
+		Name:      "q",
+		SQL:       "SELECT name FROM organizations WHERE year = :year",
+		Variables: []config.VariableConfig{{Name: "year", Default: 2026}},
+	}
+	a := variablesApp(t, &stubClient{}, dsCfg)
+
+	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.screen != screenVariables {
+		t.Fatalf("screen = %v, want screenVariables even with a default", a.screen)
+	}
+	if got := a.variablesPrompt.Values()["year"]; got != 2026 {
+		t.Fatalf("prefilled year = %#v, want int 2026", got)
+	}
+
+	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.screen != screenSplit || !a.rowBrowserReady {
+		t.Fatalf("screen=%v ready=%v, want split row browser after accepting", a.screen, a.rowBrowserReady)
+	}
+}
+
+// TestAC_VariablesPromptOverridesDefault proves editing a prefilled default
+// replaces it with the edited value.
+func TestAC_VariablesPromptOverridesDefault(t *testing.T) {
+	dsCfg := config.DatasetConfig{
+		Name:      "q",
+		SQL:       "SELECT name FROM organizations WHERE year = :year",
+		Variables: []config.VariableConfig{{Name: "year", Default: 2026}},
+	}
+	a := variablesApp(t, &stubClient{}, dsCfg)
+
+	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.screen != screenVariables {
+		t.Fatalf("screen = %v, want screenVariables", a.screen)
+	}
+	for range len("2026") {
+		_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	for _, r := range "2025" {
+		_, _ = a.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if got := a.variablesPrompt.Values()["year"]; got != "2025" {
+		t.Fatalf("edited year = %#v, want \"2025\"", got)
+	}
+	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.screen != screenSplit || !a.rowBrowserReady {
+		t.Fatalf("screen=%v ready=%v, want split row browser after overriding", a.screen, a.rowBrowserReady)
+	}
+}
+
 // TestAC_VariablesPromptEscReturnsToTableList proves Esc closes the prompt and
 // returns focus to the table list without opening the row browser.
 func TestAC_VariablesPromptEscReturnsToTableList(t *testing.T) {

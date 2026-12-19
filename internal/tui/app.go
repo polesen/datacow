@@ -397,21 +397,17 @@ func (a *App) openRowBrowser(ds dataset.Dataset) tea.Cmd {
 	return a.rowBrowser.Init()
 }
 
-// openDatasetOrPrompt opens a SQL dataset that still has unbound variables
-// through the variable prompt, and everything else straight into the row
-// browser. A dataset whose defaults or params already cover every reference
-// skips the prompt.
+// openDatasetOrPrompt opens a SQL dataset through the variable prompt when its
+// SQL references any :name variable, with declared defaults prefilled so they
+// can be accepted or overridden. A dataset with no variables goes straight into
+// the row browser.
 func (a *App) openDatasetOrPrompt(ds dataset.Dataset) tea.Cmd {
 	if ds.Kind == dataset.KindDataset {
-		unbound, err := ds.UnboundVariables()
-		if err != nil {
-			a.statusMsg = err.Error()
-			return nil
-		}
-		if len(unbound) > 0 {
+		vars := ds.QueryVariables()
+		if len(vars) > 0 {
 			a.screenBeforeOverlay = screenSplit
 			a.pendingDataset = ds
-			a.variablesPrompt = views.NewVariablesPromptModel(a.theme, unbound, a.width, a.contentHeight())
+			a.variablesPrompt = views.NewVariablesPromptModel(a.theme, vars, a.width, a.contentHeight())
 			var focusCmd tea.Cmd
 			a.variablesPrompt, focusCmd = a.variablesPrompt.Focus()
 			a.screen = screenVariables
@@ -597,11 +593,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			case a.variablesPrompt.IsSubmitted():
 				ds := a.pendingDataset
-				values := a.variablesPrompt.Values()
-				ds.Params = make(map[string]any, len(values))
-				for name, value := range values {
-					ds.Params[name] = value
-				}
+				ds.Params = a.variablesPrompt.Values()
 				return a, a.openRowBrowser(ds)
 			default:
 				return a, cmd
@@ -1083,9 +1075,9 @@ func (a *App) screenCursor() *tea.Cursor {
 	case screenSQLEditor:
 		return views.OffsetCursor(a.sqlEditor.InputCursor(), 0, 1)
 	case screenPassword:
-		return a.pwPrompt.InputCursor()
+		return views.OffsetCursor(a.pwPrompt.InputCursor(), 0, 1)
 	case screenVariables:
-		return a.variablesPrompt.InputCursor()
+		return views.OffsetCursor(a.variablesPrompt.InputCursor(), 0, 1)
 	}
 	return nil
 }

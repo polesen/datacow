@@ -61,9 +61,10 @@ structure; only values vary).
 - `datacow query orgs_by_plan` with no `--param` and no default prompts on a
   terminal and errors with a clear message naming the variable when piped or
   `--no-ask` is set.
-- Opening a `sql:` dataset with an unbound variable in the TUI shows the prompt
-  before the first query; Enter proceeds with the entered values, Esc returns to
-  the table list.
+- Opening a `sql:` dataset with any `:name` variable in the TUI shows the prompt
+  before the first query, with declared defaults prefilled and editable so they
+  can be overridden; Enter proceeds with the entered values, Esc returns to the
+  table list. Accepting an unedited default keeps its declared YAML type.
 - A variable default written as a YAML scalar (`2026`, `true`) binds with that
   type; `default: "2026"` binds as text.
 
@@ -131,8 +132,9 @@ type Variable struct {
 }
 ```
 
-New `variables.go` with `substituteVariables(sql, vars, params, placeholder)`
-and `func (ds Dataset) UnboundVariables() ([]Variable, error)`, plus
+New `variables.go` with `substituteVariables(sql, vars, params, placeholder)`,
+`func (ds Dataset) UnboundVariables() ([]Variable, error)`, and
+`func (ds Dataset) QueryVariables() []Variable`, plus
 `variablesFromConfig([]config.VariableConfig) []Variable`.
 
 `Resolver.Resolve` and `Lookup` carry `Variables` from config onto SQL datasets
@@ -158,7 +160,12 @@ the missing names when not a terminal or `--no-ask`.
 ### TUI (`internal/tui/app.go`, `internal/tui/views/*`)
 
 At the two dataset-open sites (Enter/Right and `GotoSelectedMsg`), when the
-dataset is `KindDataset` and `UnboundVariables()` is non-empty, open a
-full-screen variable prompt overlay (mirror the save-perspective overlay: one
-`textinput` per variable, Enter confirms, Esc cancels). On confirm, set
-`ds.Params` and build the row browser as today.
+dataset is `KindDataset` and `QueryVariables()` is non-empty, open a full-screen
+variable prompt overlay (mirror the save-perspective overlay: one `textinput`
+per variable, Enter confirms, Esc cancels). `QueryVariables()` returns every
+referenced variable seeded with its current value (Params, else declared
+default), so declared defaults open prefilled and editable. On confirm, set
+`ds.Params` from the prompt: an unedited prefilled field yields its declared
+default with its original YAML type, an edited field yields the entered string.
+The app composes the prompt into the content area, so its cursor offset includes
+the header row (covered by `internal/tui/app_cursor_test.go`).

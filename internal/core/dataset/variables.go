@@ -199,6 +199,42 @@ func (ds Dataset) UnboundVariables() ([]Variable, error) {
 	return unboundVariables(ds.SQL, ds.Variables, ds.Params)
 }
 
+// queryVariables returns every :name reference in sql, in first-appearance
+// order and deduplicated, seeded with the value a prompt should show: a Params
+// value when set, otherwise the declared default, otherwise nil.
+func queryVariables(sql string, vars []Variable, params map[string]any) []Variable {
+	var out []Variable
+	seen := make(map[string]bool)
+	for _, r := range scanSQL(sql) {
+		if seen[r.name] {
+			continue
+		}
+		seen[r.name] = true
+		var seed any
+		if v, ok := params[r.name]; ok {
+			seed = v
+		} else if v, ok := variableValue(r.name, vars, nil); ok {
+			seed = v
+		}
+		out = append(out, Variable{Name: r.name, Default: seed})
+	}
+	return out
+}
+
+// QueryVariables returns every variable ds.SQL references, in first-appearance
+// order, each carrying the value a prompt should seed with: a Params value
+// when set, otherwise the declared default, otherwise nil. A table dataset
+// (no SQL) returns nil.
+//
+// This is the full set a prompt shows so declared defaults can be overridden;
+// UnboundVariables is the subset still missing a value.
+func (ds Dataset) QueryVariables() []Variable {
+	if ds.SQL == "" {
+		return nil
+	}
+	return queryVariables(ds.SQL, ds.Variables, ds.Params)
+}
+
 // variablesFromConfig converts config.VariableConfig values to Variable values.
 func variablesFromConfig(cs []config.VariableConfig) []Variable {
 	if len(cs) == 0 {

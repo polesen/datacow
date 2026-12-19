@@ -62,7 +62,7 @@ statistics are not available.
 | Flow | Keys | Expected screen | Tests |
 |---|---|---|---|
 | Edit dataset SQL | `E` | SQL editor opens with completions; save updates config | `views/sqleditor_test.go` |
-| Variable prompt | `Enter` on a `sql:` dataset with unbound `:name` variables | Full-screen prompt with one input per variable before the first query; Enter runs, Esc returns to the table list; defaults apply silently | `views/variablesprompt_test.go`, `internal/tui/variables_internal_test.go` |
+| Variable prompt | `Enter` on a `sql:` dataset with `:name` variables | Full-screen prompt with one input per variable before the first query; enter runs, esc returns to the table list; declared defaults are prefilled and editable so they can be overridden; cursor sits on the focused input | `views/variablesprompt_test.go`, `internal/tui/variables_internal_test.go`, `internal/tui/app_cursor_test.go` |
 | Toggle query log | `L` | Running and history entries; user vs internal filter | `app_test.go` |
 | Query log file | `--query-log`, `query_log:` | JSONL file appends one line per query with the real SQL | `querylog_file_acceptance_test.go` |
 

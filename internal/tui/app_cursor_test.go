@@ -116,4 +116,26 @@ func TestScreenCursorOffsets(t *testing.T) {
 
 		assertAppCursorPrefix(t, a, "Save as: users-name.txt")
 	})
+
+	t.Run("password prompt", func(t *testing.T) {
+		a := newApp()
+		a.screen = screenPassword
+		a.pwPrompt = views.NewPasswordPrompt(a.theme, "prod", a.width, a.contentHeight())
+		a.pwPrompt, _ = a.pwPrompt.Focus()
+
+		assertAppCursorPrefix(t, a, "> ")
+	})
+
+	t.Run("variables prompt", func(t *testing.T) {
+		a := newApp()
+		a.screen = screenVariables
+		a.variablesPrompt = views.NewVariablesPromptModel(a.theme,
+			[]dataset.Variable{{Name: "plan", Default: "free"}}, a.width, a.contentHeight())
+		a.variablesPrompt, _ = a.variablesPrompt.Focus()
+		for _, r := range "paid" {
+			a.variablesPrompt, _ = a.variablesPrompt.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		}
+
+		assertAppCursorPrefix(t, a, "> freepaid")
+	})
 }

@@ -258,6 +258,55 @@ func TestDatasetUnboundVariables(t *testing.T) {
 	}
 }
 
+func TestQueryVariables(t *testing.T) {
+	t.Run("returns every reference in order seeded with values", func(t *testing.T) {
+		ds := Dataset{
+			SQL:       "SELECT :a, :b, :c, :a",
+			Variables: []Variable{{Name: "a", Default: 1}, {Name: "b"}},
+			Params:    map[string]any{"c": 3},
+		}
+		got := ds.QueryVariables()
+		if len(got) != 3 {
+			t.Fatalf("got %d variables (%v), want 3", len(got), names(got))
+		}
+		if got[0].Name != "a" || got[0].Default != 1 {
+			t.Errorf("got[0] = %+v, want a seeded with default 1", got[0])
+		}
+		if got[1].Name != "b" || got[1].Default != nil {
+			t.Errorf("got[1] = %+v, want b with nil seed", got[1])
+		}
+		if got[2].Name != "c" || got[2].Default != 3 {
+			t.Errorf("got[2] = %+v, want c seeded with param 3", got[2])
+		}
+	})
+
+	t.Run("params value wins over declared default as the seed", func(t *testing.T) {
+		ds := Dataset{
+			SQL:       "SELECT :a",
+			Variables: []Variable{{Name: "a", Default: "free"}},
+			Params:    map[string]any{"a": "paid"},
+		}
+		got := ds.QueryVariables()
+		if len(got) != 1 || got[0].Default != "paid" {
+			t.Fatalf("got %+v, want a seeded with param paid", got)
+		}
+	})
+
+	t.Run("table dataset has no query variables", func(t *testing.T) {
+		if got := (Dataset{Name: "t", Table: "t"}).QueryVariables(); got != nil {
+			t.Fatalf("got %+v, want nil", got)
+		}
+	})
+
+	t.Run("strings and comments are skipped", func(t *testing.T) {
+		ds := Dataset{SQL: "SELECT ':x', \"y\", -- :z\n :live"}
+		got := ds.QueryVariables()
+		if len(got) != 1 || got[0].Name != "live" {
+			t.Fatalf("got %v, want [live]", names(got))
+		}
+	})
+}
+
 func TestVariablesFromConfig(t *testing.T) {
 	got := variablesFromConfig([]config.VariableConfig{
 		{Name: "year", Default: 2026},

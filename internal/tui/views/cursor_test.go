@@ -220,6 +220,17 @@ func TestInputCursor(t *testing.T) {
 
 		assertCursorPrefix(t, m.View(), m.InputCursor(), "SELECT 1")
 	})
+
+	t.Run("variables prompt", func(t *testing.T) {
+		m := views.NewVariablesPromptModel(testTheme(),
+			[]dataset.Variable{{Name: "plan"}}, 80, 20)
+		m, _ = m.Focus()
+		for _, r := range "paid" {
+			m, _ = m.Update(pressKey(r))
+		}
+
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "> paid")
+	})
 }
 
 func TestInputCursorNilWithoutInput(t *testing.T) {

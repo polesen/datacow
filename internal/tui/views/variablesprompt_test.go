@@ -55,6 +55,62 @@ func TestVariablesPrompt_ValuesReturnsEnteredValues(t *testing.T) {
 	}
 }
 
+func TestVariablesPrompt_PrefillsDefaults(t *testing.T) {
+	vars := []dataset.Variable{
+		{Name: "year", Default: 2026},
+		{Name: "plan", Default: "free"},
+		{Name: "status"},
+	}
+	m := NewVariablesPromptModel(style.New(true), vars, 80, 20)
+	m, _ = m.Focus()
+
+	view := style.Plain(m.View())
+	for _, want := range []string{"2026", "free"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("prefilled default %q missing from view:\n%s", want, view)
+		}
+	}
+
+	// Unedited prefilled fields keep their declared type; a field with no
+	// default starts empty.
+	got := m.Values()
+	if got["year"] != 2026 {
+		t.Fatalf("year = %#v, want int 2026", got["year"])
+	}
+	if got["plan"] != "free" {
+		t.Fatalf("plan = %#v, want string \"free\"", got["plan"])
+	}
+	if got["status"] != "" {
+		t.Fatalf("status = %#v, want empty", got["status"])
+	}
+
+	// Editing a prefilled field overrides the default with the typed string.
+	for range len("2026") {
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	for _, r := range "2025" {
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if got := m.Values(); got["year"] != "2025" {
+		t.Fatalf("year after edit = %#v, want \"2025\"", got["year"])
+	}
+
+	// Enter is blocked until the one empty field is filled.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.IsSubmitted() {
+		t.Fatal("Enter with the empty status field must not submit")
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	for _, r := range "paid" {
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.IsSubmitted() {
+		t.Fatal("Enter with every field filled must submit")
+	}
+}
+
 func TestVariablesPrompt_TabMovesFocus(t *testing.T) {
 	m := variablesModel(t, "a", "b")
 

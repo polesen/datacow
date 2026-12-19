@@ -1,6 +1,7 @@
 package views
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -14,13 +15,15 @@ import (
 const variablesFooter = "↵ run   esc cancel"
 
 // VariablesPromptModel is a full-screen overlay that collects one value per
-// unbound query variable. Enter submits once every field has a value; Esc
+// query variable. A variable with a default opens prefilled so it can be
+// accepted or overridden. Enter submits once every field has a value; Esc
 // cancels back to the table list. Empty fields keep the prompt open so the user
 // can finish filling them.
 type VariablesPromptModel struct {
 	theme     *style.Theme
 	names     []string
 	inputs    []textinput.Model
+	defaults  []any
 	focus     int
 	width     int
 	height    int
@@ -29,18 +32,31 @@ type VariablesPromptModel struct {
 }
 
 // NewVariablesPromptModel builds an overlay with one labelled input per variable.
+// A variable with a default opens with that value prefilled.
 func NewVariablesPromptModel(theme *style.Theme, vars []dataset.Variable, width, height int) VariablesPromptModel {
 	names := make([]string, len(vars))
 	inputs := make([]textinput.Model, len(vars))
+	defaults := make([]any, len(vars))
 	for i, v := range vars {
 		ti := newInput()
 		ti.Placeholder = "value"
 		ti.CharLimit = 512
 		ti.SetWidth(30)
+		if v.Default != nil {
+			ti.SetValue(fmt.Sprint(v.Default))
+		}
 		names[i] = v.Name
 		inputs[i] = ti
+		defaults[i] = v.Default
 	}
-	return VariablesPromptModel{theme: theme, names: names, inputs: inputs, width: width, height: height}
+	return VariablesPromptModel{
+		theme:    theme,
+		names:    names,
+		inputs:   inputs,
+		defaults: defaults,
+		width:    width,
+		height:   height,
+	}
 }
 
 // Focus focuses the first input and starts its cursor blink.
@@ -57,11 +73,18 @@ func (m VariablesPromptModel) Focus() (VariablesPromptModel, tea.Cmd) {
 	return m, m.inputs[0].Focus()
 }
 
-// Values returns the entered value for each variable name.
-func (m VariablesPromptModel) Values() map[string]string {
-	out := make(map[string]string, len(m.inputs))
+// Values returns the value for each variable name: the edited text as a string,
+// or the declared default with its original type when the field still holds the
+// prefilled default.
+func (m VariablesPromptModel) Values() map[string]any {
+	out := make(map[string]any, len(m.inputs))
 	for i, in := range m.inputs {
-		out[m.names[i]] = in.Value()
+		v := in.Value()
+		if m.defaults[i] != nil && v == fmt.Sprint(m.defaults[i]) {
+			out[m.names[i]] = m.defaults[i]
+			continue
+		}
+		out[m.names[i]] = v
 	}
 	return out
 }
