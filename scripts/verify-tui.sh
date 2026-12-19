@@ -42,7 +42,7 @@ db.execute("SELECT 1 FROM alerts LIMIT 1").fetchone()' "$dsn_path" >/dev/null 2>
 esac
 
 rm -rf "$ROOT/.tmp/frames"
-go test ./internal/tui/ -run TestE2E_SmokeFlow -count=1 -v
+go test ./internal/tui/ -run TestE2E_ -count=1 -v
 
 echo "verify-tui: PASS"
 echo "verify-tui: frames: $ROOT/.tmp/frames"

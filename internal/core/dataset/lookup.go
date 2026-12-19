@@ -122,7 +122,7 @@ func scopedEntries(configDatasets []config.DatasetConfig, datasource string) ([]
 		if cd.SQL != "" {
 			kind = KindDataset
 		}
-		entries = append(entries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: kind})
+		entries = append(entries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: kind, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
 			perspectives = append(perspectives, perspectiveFromConfig(cd, p))
 		}

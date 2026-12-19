@@ -69,11 +69,23 @@ datasets:
   - name: recent_orders
     datasource: production
     sql: "SELECT * FROM orders WHERE created_at > now() - interval '7 days'"
+  - name: orders_by_status
+    datasource: production
+    sql: "SELECT * FROM orders WHERE status = :status"
+    variables:
+      - name: status
+        default: shipped
 ```
 
 ```bash
 datacow --config datacow.yaml
 ```
+
+A `sql:` dataset can reference `:name` variables, always bound as parameters. A
+`variables:` entry gives one a default; `--param name=value` overrides it on the
+command line, and a value with no default and no `--param` is prompted for on a
+terminal. The TUI shows a prompt when a `:name` query is opened, with declared
+defaults prefilled so they can be accepted or edited.
 
 A datasource can name where its password comes from instead of embedding it:
 

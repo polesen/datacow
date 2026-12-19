@@ -323,6 +323,45 @@ else
   pass "config SQL dataset skips the catalog"
 fi
 
+# --- query variables -----------------------------------------------------------
+# A :plan variable with a default runs without --param; --param overrides it. An
+# unbound variable with no terminal is a usage error naming it; an
+# injection-shaped value stays a bound parameter.
+cat >"$WORK/variables.yaml" <<'YAML'
+datasets:
+  - name: orgs_by_plan
+    sql: "SELECT name FROM organizations WHERE plan = :plan ORDER BY name"
+    variables:
+      - name: plan
+        default: enterprise
+  - name: orgs_unbound
+    sql: "SELECT name FROM organizations WHERE plan = :plan ORDER BY name"
+YAML
+VCFG="$WORK/variables.yaml"
+
+check_stdout "query --param overrides default" variables_pro.jsonl \
+  "$BIN" query orgs_by_plan --config="$VCFG" --connection-string="$DSN" --param plan=pro -o jsonl
+check_stdout "query uses the default" variables_enterprise.jsonl \
+  "$BIN" query orgs_by_plan --config="$VCFG" --connection-string="$DSN" -o jsonl
+check_stdout "query --param equals the default" variables_enterprise.jsonl \
+  "$BIN" query orgs_by_plan --config="$VCFG" --connection-string="$DSN" --param plan=enterprise -o jsonl
+
+check_exit "unbound variable without a terminal exits 2" 2 'query variable(s) "plan"' \
+  "$BIN" query orgs_unbound --config="$VCFG" --connection-string="$DSN"
+
+out="$WORK/variables-injection.out" err="$WORK/variables-injection.err" code=0
+"$BIN" query orgs_by_plan --config="$VCFG" --connection-string="$DSN" -o jsonl \
+  --param "plan=pro' OR '1'='1" >"$out" 2>"$err" || code=$?
+if [ "$code" -ne 0 ]; then
+  fail "injection-shaped --param exits 0 (exit $code)"
+  sed 's/^/     /' "$err"
+elif [ -s "$out" ]; then
+  fail "injection-shaped --param matched rows"
+  sed 's/^/     /' "$out"
+else
+  pass "injection-shaped --param value stays a parameter"
+fi
+
 # --- datasets and schema inspection ------------------------------------------
 S=(--connection-string="$DSN")
 

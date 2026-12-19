@@ -72,7 +72,7 @@ func (r *Resolver) Resolve(ctx context.Context) ([]Dataset, error) {
 				continue
 			}
 		}
-		configEntries = append(configEntries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: k})
+		configEntries = append(configEntries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: k, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
 			configEntries = append(configEntries, perspectiveFromConfig(cd, p))
 		}

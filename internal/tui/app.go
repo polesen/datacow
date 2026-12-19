@@ -36,6 +36,7 @@ const (
 	screenTableInfo                      // table info overlay
 	screenSQLEditor                      // SQL editor overlay for KindDataset
 	screenPassword                       // password prompt for a datasource with no credential
+	screenVariables                      // query-variable prompt for a SQL dataset with unbound variables
 )
 
 type focus int
@@ -125,6 +126,8 @@ type App struct {
 	multiDatasource     bool
 	pwPrompt            views.PasswordPromptModel
 	pwTarget            passwordTarget
+	variablesPrompt     views.VariablesPromptModel
+	pendingDataset      dataset.Dataset
 	connections         map[string]db.Client
 	tableList           views.TableListModel
 	rowBrowser          views.RowBrowserModel
@@ -380,6 +383,40 @@ func (a *App) Close() {
 	}
 }
 
+// openRowBrowser builds the row browser for ds, switches to the split view, and
+// returns the command that starts its first query. Callers that still need to
+// collect query variables must go through openDatasetOrPrompt.
+func (a *App) openRowBrowser(ds dataset.Dataset) tea.Cmd {
+	a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, ds, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
+		WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
+	sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
+	a.rowBrowser, _ = a.rowBrowser.Update(sizeMsg)
+	a.rowBrowserReady = true
+	a.screen = screenSplit
+	a.focus = focusRowBrowser
+	return a.rowBrowser.Init()
+}
+
+// openDatasetOrPrompt opens a SQL dataset through the variable prompt when its
+// SQL references any :name variable, with declared defaults prefilled so they
+// can be accepted or overridden. A dataset with no variables goes straight into
+// the row browser.
+func (a *App) openDatasetOrPrompt(ds dataset.Dataset) tea.Cmd {
+	if ds.Kind == dataset.KindDataset {
+		vars := ds.QueryVariables()
+		if len(vars) > 0 {
+			a.screenBeforeOverlay = screenSplit
+			a.pendingDataset = ds
+			a.variablesPrompt = views.NewVariablesPromptModel(a.theme, vars, a.width, a.contentHeight())
+			var focusCmd tea.Cmd
+			a.variablesPrompt, focusCmd = a.variablesPrompt.Focus()
+			a.screen = screenVariables
+			return focusCmd
+		}
+	}
+	return a.openRowBrowser(ds)
+}
+
 // Init implements tea.Model.
 func (a *App) Init() tea.Cmd {
 	cmds := []tea.Cmd{a.appSpinner.Tick, tea.RequestBackgroundColor}
@@ -539,6 +576,26 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, a.connectWithPasswordCmd(a.pwTarget.name, a.pwTarget.connStr, password)
 			default:
 				a.pwPrompt, cmd = a.pwPrompt.Update(msg)
+				return a, cmd
+			}
+		}
+
+		if a.screen == screenVariables {
+			if msg.String() == "ctrl+c" {
+				return a, tea.Quit
+			}
+			a.variablesPrompt, cmd = a.variablesPrompt.Update(msg)
+			switch {
+			case a.variablesPrompt.IsCancelled():
+				a.screen = screenSplit
+				a.focus = focusTables
+				a.tableList, cmd = a.tableList.OnFocusGained()
+				return a, cmd
+			case a.variablesPrompt.IsSubmitted():
+				ds := a.pendingDataset
+				ds.Params = a.variablesPrompt.Values()
+				return a, a.openRowBrowser(ds)
+			default:
 				return a, cmd
 			}
 		}
@@ -734,13 +791,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			if !inModalInput && a.focus == focusTables && (key.Matches(msg, a.keys.Enter) || key.Matches(msg, a.keys.Right)) {
 				if ds := a.tableList.SelectedDataset(); ds != nil {
-					a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, *ds, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
-						WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
-					sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
-					a.rowBrowser, _ = a.rowBrowser.Update(sizeMsg)
-					a.rowBrowserReady = true
-					a.focus = focusRowBrowser
-					return a, a.rowBrowser.Init()
+					return a, a.openDatasetOrPrompt(*ds)
 				}
 				return a, nil
 			}
@@ -837,14 +888,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Dataset != nil {
 			a.tableList, _ = a.tableList.SelectByName(msg.Dataset.Name)
-			a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, *msg.Dataset, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
-				WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
-			sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
-			a.rowBrowser, _ = a.rowBrowser.Update(sizeMsg)
-			a.rowBrowserReady = true
-			a.screen = screenSplit
-			a.focus = focusRowBrowser
-			return a, a.rowBrowser.Init()
+			return a, a.openDatasetOrPrompt(*msg.Dataset)
 		}
 		return a, nil
 
@@ -948,6 +992,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.screen == screenPassword {
 			a.pwPrompt = a.pwPrompt.Resize(a.width, a.contentHeight())
 		}
+		if a.screen == screenVariables {
+			a.variablesPrompt = a.variablesPrompt.Resize(a.width, a.contentHeight())
+		}
 		return a, nil
 	}
 
@@ -983,6 +1030,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case screenPassword:
 		a.pwPrompt, cmd = a.pwPrompt.Update(msg)
+	case screenVariables:
+		a.variablesPrompt, cmd = a.variablesPrompt.Update(msg)
 	}
 
 	return a, cmd
@@ -1026,7 +1075,9 @@ func (a *App) screenCursor() *tea.Cursor {
 	case screenSQLEditor:
 		return views.OffsetCursor(a.sqlEditor.InputCursor(), 0, 1)
 	case screenPassword:
-		return a.pwPrompt.InputCursor()
+		return views.OffsetCursor(a.pwPrompt.InputCursor(), 0, 1)
+	case screenVariables:
+		return views.OffsetCursor(a.variablesPrompt.InputCursor(), 0, 1)
 	}
 	return nil
 }
@@ -1076,6 +1127,8 @@ func (a *App) renderContent() string {
 		return a.sqlEditor.View()
 	case screenPassword:
 		return a.pwPrompt.View()
+	case screenVariables:
+		return a.variablesPrompt.View()
 	case screenError:
 		var msg string
 		if a.initErr != nil {
@@ -1236,6 +1289,8 @@ func (a *App) footerScope() keys.Scope {
 		return keys.ScopeDatasourcePicker
 	case screenPassword:
 		return keys.ScopePassword
+	case screenVariables:
+		return keys.ScopePassword
 	case screenHelp:
 		return keys.ScopeHelp
 	case screenError:
@@ -1350,7 +1405,7 @@ func truncateCells(s string, w int) string {
 // than to the app.
 func (a *App) textInputActive() bool {
 	switch a.screen {
-	case screenGoto, screenSQLEditor, screenPassword:
+	case screenGoto, screenSQLEditor, screenPassword, screenVariables:
 		return true
 	}
 	if a.screen != screenSplit {
@@ -1366,7 +1421,7 @@ func (a *App) textInputActive() bool {
 // screen with a focused text input keeps the key for typing.
 func helpReachable(s screen) bool {
 	switch s {
-	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker:
+	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker, screenVariables:
 		return false
 	}
 	return true

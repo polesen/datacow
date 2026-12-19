@@ -36,9 +36,10 @@ type ptyApp struct {
 	buf bytes.Buffer
 }
 
-func startPtyApp(t *testing.T, bin, dsn string, w, h int) *ptyApp {
+func startPtyApp(t *testing.T, bin, dsn string, w, h int, extraArgs ...string) *ptyApp {
 	t.Helper()
-	cmd := exec.Command(bin, "--connection-string="+dsn)
+	args := append([]string{"--connection-string=" + dsn}, extraArgs...)
+	cmd := exec.Command(bin, args...)
 	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(h), Cols: uint16(w)})
 	if err != nil {
 		t.Fatalf("start %s: %v", bin, err)
@@ -341,6 +342,84 @@ func TestE2E_SmokeFlow(t *testing.T) {
 	app.waitFor("16-empty-filter-applied", func(s string) bool {
 		return !strings.Contains(s, "Filter ·") && strings.Contains(s, "page 1/")
 	}, 30*time.Second)
+
+	app.send("Q")
+}
+
+// TestE2E_VariablesPrompt drives the real binary against a configured SQL
+// dataset whose query has a defaulted `:name` variable. It asserts the prompt
+// opens with the default prefilled, the terminal cursor sits on the focused
+// input, and editing the value overrides the default.
+func TestE2E_VariablesPrompt(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	cfgPath := filepath.Join(t.TempDir(), "datacow.yaml")
+	cfg := "datasets:\n" +
+		"  - name: orgs_by_plan\n" +
+		"    sql: \"SELECT name FROM organizations WHERE plan = :plan\"\n" +
+		"    variables:\n" +
+		"      - name: plan\n" +
+		"        default: pro\n"
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40, "--config="+cfgPath)
+
+	app.waitFor("v01-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables")
+	}, 60*time.Second)
+
+	// The configured SQL dataset is appended last; G selects it off the fold.
+	app.send("G")
+	app.waitFor("v02-dataset-selected", func(s string) bool {
+		return strings.Contains(s, "orgs_by_plan")
+	}, 10*time.Second)
+	app.send("\r")
+
+	app.waitFor("v03-variables-prompt", func(s string) bool {
+		return strings.Contains(s, "Query variables") &&
+			strings.Contains(s, "plan:") && strings.Contains(s, "> pro")
+	}, 20*time.Second)
+
+	// The terminal cursor must sit on the input row, after the prefilled value.
+	scr := app.screen()
+	row, col := -1, -1
+	for i, line := range strings.Split(scr, "\n") {
+		idx := strings.Index(line, "> pro")
+		if idx < 0 {
+			continue
+		}
+		row = i
+		col = lipgloss.Width(line[:idx+len("> pro")])
+		break
+	}
+	if row < 0 {
+		t.Fatalf("no prefilled input line in prompt:\n%s", scr)
+	}
+	x, y, visible := frames.Cursor(app.output(), app.w, app.h)
+	if !visible || x != col || y != row {
+		t.Fatalf("cursor = (%d,%d,visible=%v), want (%d,%d,visible=true). Screen:\n%s",
+			x, y, visible, col, row, scr)
+	}
+
+	// Replace the prefilled default with an override and run it.
+	for range len("pro") {
+		app.send("\x7f")
+	}
+	app.send("starter")
+	app.waitFor("v04-override-typed", func(s string) bool {
+		return strings.Contains(s, "> starter")
+	}, 10*time.Second)
+	app.send("\r")
+
+	app.waitFor("v05-rows", func(s string) bool {
+		return !strings.Contains(s, "Query variables") && strings.Contains(s, "page 1/")
+	}, 20*time.Second)
 
 	app.send("Q")
 }
