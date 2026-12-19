@@ -232,7 +232,7 @@ create and drop their own tables in, so it looks empty outside a test run. Drop 
 
 | Tool | Install | When to use |
 |---|---|---|
-| `go` | `brew install go` (1.26+) | Build and test |
+| `go` | `brew install go` (1.27+) | Build and test |
 | `gotestsum` | `go install gotest.tools/gotestsum@latest` | Always use instead of `go test` |
 | `staticcheck` | `go install honnef.co/go/tools/cmd/staticcheck@latest` | After lint: `make staticcheck` |
 | `golangci-lint` | `brew install golangci-lint` | `make lint` |
