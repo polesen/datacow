@@ -78,8 +78,14 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 		pageSize = 50
 	}
 
-	from := e.fromClause(ds)
-	where, args := e.buildWhere(opts.Filters, 1)
+	from, varArgs, err := e.from(ds)
+	if err != nil {
+		return nil, err
+	}
+	where, filterArgs := e.buildWhere(opts.Filters, len(varArgs)+1)
+	args := make([]any, 0, len(varArgs)+len(filterArgs))
+	args = append(args, varArgs...)
+	args = append(args, filterArgs...)
 
 	order := ""
 	if len(opts.Sort) > 0 {
@@ -124,7 +130,9 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 
 	if opts.SkipCount {
 		// Fetch one extra row to detect whether another page exists.
-		dataArgs := append(args, pageSize+1, offset) //nolint:gocritic
+		dataArgs := make([]any, 0, len(args)+2)
+		dataArgs = append(dataArgs, args...)
+		dataArgs = append(dataArgs, pageSize+1, offset)
 		rows, err := e.client.Query(ctx, dataSQL, dataArgs...)
 		if err != nil {
 			return nil, fmt.Errorf("query: %w", err)
@@ -158,7 +166,9 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 		countCh <- countResult{total: extractCount(countRows)}
 	}()
 
-	dataArgs := append(args, pageSize, offset) //nolint:gocritic
+	dataArgs := make([]any, 0, len(args)+2)
+	dataArgs = append(dataArgs, args...)
+	dataArgs = append(dataArgs, pageSize, offset)
 	rows, err := e.client.Query(ctx, dataSQL, dataArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
@@ -204,8 +214,15 @@ func (e *Executor) Count(ctx context.Context, ds Dataset, filters []Filter) (int
 		return 0, err
 	}
 
-	where, args := e.buildWhere(filters, 1)
-	countSQL := "SELECT COUNT(*) AS _dc_count FROM " + e.fromClause(ds) + where
+	from, varArgs, err := e.from(ds)
+	if err != nil {
+		return 0, err
+	}
+	where, filterArgs := e.buildWhere(filters, len(varArgs)+1)
+	args := make([]any, 0, len(varArgs)+len(filterArgs))
+	args = append(args, varArgs...)
+	args = append(args, filterArgs...)
+	countSQL := "SELECT COUNT(*) AS _dc_count FROM " + from + where
 	rows, err := e.client.Query(ctx, countSQL, args...)
 	if err != nil {
 		return 0, fmt.Errorf("count: %w", err)
@@ -240,10 +257,17 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 		limit = 20
 	}
 
-	query := "SELECT DISTINCT " + column + " AS _dc_value FROM " + e.fromClause(ds) +
+	from, varArgs, err := e.from(ds)
+	if err != nil {
+		return nil, err
+	}
+	query := "SELECT DISTINCT " + column + " AS _dc_value FROM " + from +
 		" WHERE " + column + " IS NOT NULL ORDER BY " + column +
-		" LIMIT " + e.client.Placeholder(1)
-	rows, err := e.client.Query(ctx, query, limit)
+		" LIMIT " + e.client.Placeholder(len(varArgs)+1)
+	args := make([]any, 0, len(varArgs)+1)
+	args = append(args, varArgs...)
+	args = append(args, limit)
+	rows, err := e.client.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("distinct values: %w", err)
 	}
@@ -278,9 +302,13 @@ func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error)
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
-	probe := "SELECT * FROM (" + subquerySQL(ds.SQL) + ") AS _dc_schema LIMIT 1"
+	sql, args, err := substituteVariables(ds.SQL, ds.Variables, ds.Params, e.client.Placeholder)
+	if err != nil {
+		return nil, err
+	}
+	probe := "SELECT * FROM (" + subquerySQL(sql) + ") AS _dc_schema LIMIT 1"
 	if provider, ok := e.client.(db.QueryColumnProvider); ok {
-		names, err := provider.QueryColumnNames(ctx, probe)
+		names, err := provider.QueryColumnNames(ctx, probe, args...)
 		if err == nil {
 			return columnsFromNames(names), nil
 		}
@@ -289,7 +317,7 @@ func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error)
 		}
 	}
 	// LIMIT 1 is the minimum needed; LIMIT 0 always returns empty with no key metadata.
-	rows, err := e.client.Query(ctx, probe)
+	rows, err := e.client.Query(ctx, probe, args...)
 	if err != nil {
 		return nil, fmt.Errorf("schema probe: %w", err)
 	}
@@ -313,13 +341,16 @@ func columnsFromNames(names []string) []db.Column {
 	return cols
 }
 
-// fromClause returns the SQL FROM target for a dataset.
-// Table name safety is guaranteed by the identRe check in columns().
-func (e *Executor) fromClause(ds Dataset) string {
+// from returns the FROM target and the dataset-variable args for a dataset.
+func (e *Executor) from(ds Dataset) (string, []any, error) {
 	if ds.Table != "" {
-		return ds.Table
+		return ds.Table, nil, nil
 	}
-	return "(" + subquerySQL(ds.SQL) + ") AS _dc_dataset"
+	sql, args, err := substituteVariables(ds.SQL, ds.Variables, ds.Params, e.client.Placeholder)
+	if err != nil {
+		return "", nil, err
+	}
+	return "(" + subquerySQL(sql) + ") AS _dc_dataset", args, nil
 }
 
 // subquerySQL prepares dataset SQL for embedding as a subquery. One trailing

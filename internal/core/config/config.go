@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -41,7 +42,23 @@ type DatasetConfig struct {
 	Datasource   string              `yaml:"datasource,omitempty"`
 	Table        string              `yaml:"table,omitempty"`
 	SQL          string              `yaml:"sql,omitempty"`
+	Variables    []VariableConfig    `yaml:"variables,omitempty"`
 	Perspectives []PerspectiveConfig `yaml:"perspectives,omitempty"`
+}
+
+// VariableConfig declares a named variable and its optional default value.
+type VariableConfig struct {
+	Name    string `yaml:"name"`
+	Default any    `yaml:"default,omitempty"`
+}
+
+// variableNameRe matches a named-variable identifier: a letter or underscore
+// followed by letters, digits, or underscores.
+var variableNameRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// validVariableName reports whether name is a valid named-variable identifier.
+func validVariableName(name string) bool {
+	return variableNameRe.MatchString(name)
 }
 
 type PerspectiveConfig struct {
@@ -98,6 +115,19 @@ func Load(path string) (*Config, error) {
 		}
 		if ds.SQL != "" && len(ds.Perspectives) > 0 {
 			return nil, fmt.Errorf("dataset %q: perspectives are only supported on table datasets", ds.Name)
+		}
+		if len(ds.Variables) > 0 && ds.SQL == "" {
+			return nil, fmt.Errorf("dataset %q: variables are only supported on sql datasets", ds.Name)
+		}
+		seen := make(map[string]bool, len(ds.Variables))
+		for _, v := range ds.Variables {
+			if !validVariableName(v.Name) {
+				return nil, fmt.Errorf("dataset %q: invalid variable name %q", ds.Name, v.Name)
+			}
+			if seen[v.Name] {
+				return nil, fmt.Errorf("dataset %q: duplicate variable name %q", ds.Name, v.Name)
+			}
+			seen[v.Name] = true
 		}
 		for _, p := range ds.Perspectives {
 			if p.Name == "" {

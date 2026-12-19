@@ -20,6 +20,14 @@ type Dataset struct {
 	Kind        Kind
 	ParentTable string              // set for KindPerspective; the table this lens is over
 	Preset      *QueryOptionsPreset // set for KindPerspective; nil otherwise
+	Variables   []Variable          // declared variables with optional defaults, in order
+	Params      map[string]any      // runtime values (name → value); nil means none
+}
+
+// Variable declares a named variable and its optional default value.
+type Variable struct {
+	Name    string
+	Default any
 }
 
 // QueryOptionsPreset holds the pre-seeded state for a perspective.
