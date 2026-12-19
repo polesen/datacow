@@ -279,8 +279,14 @@ func (m FilterModalModel) statusText() string {
 	}
 	switch {
 	case m.countErr != nil:
+		if m.previewManual {
+			return "count unavailable · ctrl+r retry"
+		}
 		return "count unavailable"
 	case m.countLoading || m.matchCount == nil:
+		if m.previewManual && !m.countLoading {
+			return "count paused · ctrl+r count"
+		}
 		return "counting…"
 	case *m.matchCount == 1:
 		return "1 row matches"
@@ -291,7 +297,7 @@ func (m FilterModalModel) statusText() string {
 
 func (m FilterModalModel) footerText() string {
 	if !m.editing {
-		return "↑↓ row · enter edit · a add · d remove · ctrl+s apply · esc cancel"
+		return "↑↓ row · enter edit · a add · d remove · ctrl+r count · ctrl+s apply · esc cancel"
 	}
 	hint := "type to filter · ↑↓ choose"
 	switch m.segment {
@@ -302,7 +308,7 @@ func (m FilterModalModel) footerText() string {
 			hint = "space toggle · enter done"
 		}
 	}
-	return "tab field · enter next · esc done · " + hint
+	return "tab field · enter next · ctrl+r count · esc done · " + hint
 }
 
 // --- Small layout helpers ---

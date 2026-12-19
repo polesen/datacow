@@ -358,7 +358,7 @@ func TestFilterModal_ViewChrome(t *testing.T) {
 	m := newModal(nil)
 	v := plainView(m)
 
-	for _, want := range []string{"Filter · orders", "+ add filter", "ctrl+s apply"} {
+	for _, want := range []string{"Filter · orders", "+ add filter", "ctrl+s apply", "ctrl+r count"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View() missing %q", want)
 		}
@@ -370,6 +370,15 @@ func TestFilterModal_ViewChrome(t *testing.T) {
 	}
 	if strings.Contains(v, "> >") {
 		t.Errorf("View() renders the old double prompt:\n%s", v)
+	}
+}
+
+func TestFilterModal_EditingFooterShowsRecount(t *testing.T) {
+	m := newModal([]dataset.Filter{{Column: "status", Operator: "=", Value: "active"}})
+	m, _ = m.Update(enterKey)
+
+	if v := plainView(m); !strings.Contains(v, "ctrl+r count") {
+		t.Errorf("editing footer missing ctrl+r count:\n%s", v)
 	}
 }
 

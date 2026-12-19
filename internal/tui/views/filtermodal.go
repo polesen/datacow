@@ -44,6 +44,7 @@ const (
 
 const (
 	filterPreviewDelay = 250 * time.Millisecond
+	filterPreviewSlow  = 500 * time.Millisecond
 	filterQueryTimeout = 3 * time.Second
 	filterColumnLimit  = 8
 	filterValueLimit   = 6
@@ -53,9 +54,10 @@ const (
 type filterPreviewTickMsg struct{ seq int }
 
 type filterCountMsg struct {
-	seq   int
-	count int64
-	err   error
+	seq     int
+	count   int64
+	err     error
+	elapsed time.Duration
 }
 
 type filterValuesMsg struct {
@@ -91,10 +93,12 @@ type FilterModalModel struct {
 	valuesLoading bool
 	valuesSeq     int
 
-	matchCount   *int64
-	countErr     error
-	countLoading bool
-	previewSeq   int
+	matchCount    *int64
+	countErr      error
+	countLoading  bool
+	previewSeq    int
+	previewManual bool
+	previewCancel context.CancelFunc
 
 	errMsg string
 	width  int
@@ -226,16 +230,20 @@ func (m FilterModalModel) Update(msg tea.Msg) (FilterModalModel, tea.Cmd) {
 		return m.SetSize(msg.Width, msg.Height), nil
 
 	case filterPreviewTickMsg:
-		if msg.seq != m.previewSeq {
+		if msg.seq != m.previewSeq || m.previewManual {
 			return m, nil
 		}
-		return m, m.countCmd(msg.seq)
+		return m.startCount(msg.seq)
 
 	case filterCountMsg:
 		if msg.seq != m.previewSeq {
 			return m, nil
 		}
+		m = m.cancelPreview()
 		m.countLoading = false
+		if msg.elapsed >= filterPreviewSlow {
+			m.previewManual = true
+		}
 		if msg.err != nil {
 			m.countErr = msg.err
 			m.matchCount = nil
@@ -280,6 +288,8 @@ func (m FilterModalModel) handleKey(msg tea.KeyPressMsg) (FilterModalModel, tea.
 	switch msg.String() {
 	case "ctrl+s", "ctrl+j", "ctrl+enter":
 		return m.apply()
+	case "ctrl+r":
+		return m.requery()
 	}
 
 	if msg.Code == tea.KeyEsc {
@@ -290,6 +300,7 @@ func (m FilterModalModel) handleKey(msg tea.KeyPressMsg) (FilterModalModel, tea.
 			m.errMsg = ""
 			return m, nil
 		}
+		m = m.cancelPreview()
 		m.cancelled = true
 		return m, nil
 	}
@@ -625,6 +636,7 @@ func (m FilterModalModel) apply() (FilterModalModel, tea.Cmd) {
 	if m.cursor > len(m.rows) {
 		m.cursor = len(m.rows)
 	}
+	m = m.cancelPreview()
 	m.errMsg = ""
 	m.applied = true
 	return m, nil
@@ -644,14 +656,15 @@ func (m FilterModalModel) nonEmptyRows() []dataset.Filter {
 // --- Feedback: preview count and value fetch ---
 
 func (m FilterModalModel) schedulePreview() (FilterModalModel, tea.Cmd) {
+	m.previewSeq++
+	m = m.cancelPreview()
+	m.countErr = nil
+	m.countLoading = false
+	m.matchCount = nil
 	if m.data == nil {
 		return m, nil
 	}
-	m.previewSeq++
-	m.countErr = nil
-	if !m.previewReady() {
-		m.countLoading = false
-		m.matchCount = nil
+	if !m.previewReady() || m.previewManual {
 		return m, nil
 	}
 	m.countLoading = true
@@ -659,6 +672,29 @@ func (m FilterModalModel) schedulePreview() (FilterModalModel, tea.Cmd) {
 	return m, tea.Tick(filterPreviewDelay, func(time.Time) tea.Msg {
 		return filterPreviewTickMsg{seq: seq}
 	})
+}
+
+// requery starts an immediate count for the current working set, even when
+// automatic previews are paused.
+func (m FilterModalModel) requery() (FilterModalModel, tea.Cmd) {
+	if m.data == nil || !m.previewReady() {
+		return m, nil
+	}
+	m.previewSeq++
+	m = m.cancelPreview()
+	m.countErr = nil
+	m.countLoading = true
+	m.matchCount = nil
+	return m.startCount(m.previewSeq)
+}
+
+// cancelPreview stops any in-flight count and clears its handle.
+func (m FilterModalModel) cancelPreview() FilterModalModel {
+	if m.previewCancel != nil {
+		m.previewCancel()
+		m.previewCancel = nil
+	}
+	return m
 }
 
 // previewReady reports whether every row that carries a column names a real
@@ -673,18 +709,21 @@ func (m FilterModalModel) previewReady() bool {
 	return true
 }
 
-func (m FilterModalModel) countCmd(seq int) tea.Cmd {
+func (m FilterModalModel) startCount(seq int) (FilterModalModel, tea.Cmd) {
 	if m.data == nil {
-		return nil
+		return m, nil
 	}
+	m = m.cancelPreview()
+	ctx, cancel := context.WithTimeout(context.Background(), filterQueryTimeout)
+	m.previewCancel = cancel
 	filters := m.nonEmptyRows()
 	ds := m.ds
 	data := m.data
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), filterQueryTimeout)
-		defer cancel()
+	return m, func() tea.Msg {
+		start := time.Now()
 		count, err := data.Count(ctx, ds, filters)
-		return filterCountMsg{seq: seq, count: count, err: err}
+		elapsed := time.Since(start)
+		return filterCountMsg{seq: seq, count: count, err: err, elapsed: elapsed}
 	}
 }
 
