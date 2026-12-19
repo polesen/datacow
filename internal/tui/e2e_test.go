@@ -236,6 +236,19 @@ func TestE2E_SmokeFlow(t *testing.T) {
 		return strings.Contains(s, "page 1/")
 	}, 20*time.Second)
 
+	// Refresh the current view in place: the same page stays on screen while
+	// the query re-runs, and the measured duration lands above the table.
+	app.send("r")
+	// Let the key take effect before polling the settled screen: the previous
+	// screen already contains "query took", so waiting immediately could match
+	// before the refresh starts.
+	time.Sleep(250 * time.Millisecond)
+	app.waitFor("05b-row-refreshed", func(s string) bool {
+		return strings.Contains(s, "page 1/") &&
+			strings.Contains(s, "query took ") &&
+			!strings.Contains(s, "querying…")
+	}, 20*time.Second)
+
 	// The TUI export reaches the same CSV writer the CLI uses. The file lands
 	// in the working directory; assert it holds a header and rows, then remove it.
 	before := exportFiles(t)

@@ -35,6 +35,7 @@ type Map struct {
 	ViewCell        key.Binding
 	Goto            key.Binding
 	Refresh         key.Binding
+	RefreshView     key.Binding
 	TableInfo       key.Binding
 	DrillFwd        key.Binding
 	DrillReverse    key.Binding
@@ -81,7 +82,7 @@ func (m Map) Footer(s Scope) []key.Binding {
 	case ScopeTables:
 		return []key.Binding{m.Enter, m.TableListFilter, m.TableInfo, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
 	case ScopeRowBrowser:
-		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage}
+		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage, m.RefreshView}
 	case ScopeSQL:
 		return []key.Binding{m.Up, m.Down, m.SwitchFocus}
 	case ScopeTableInfo:
@@ -130,7 +131,7 @@ func (m Map) Groups() []Group {
 			m.SwitchFocus, m.SwitchFocusBack, m.Pane1, m.Pane2, m.Pane3, m.Maximize, m.Goto,
 		}},
 		{"System", []key.Binding{
-			m.QueryLog, m.QueryLogShowAll, m.Refresh, m.TableInfo, m.Help, m.Quit,
+			m.QueryLog, m.QueryLogShowAll, m.Refresh, m.RefreshView, m.TableInfo, m.Help, m.Quit,
 		}},
 	}
 }
@@ -261,6 +262,10 @@ func Default() Map {
 		Refresh: key.NewBinding(
 			key.WithKeys("ctrl+r"),
 			key.WithHelp("ctrl+r", "refresh schema"),
+		),
+		RefreshView: key.NewBinding(
+			key.WithKeys("r"),
+			key.WithHelp("r", "refresh view"),
 		),
 		TableInfo: key.NewBinding(
 			key.WithKeys("i"),

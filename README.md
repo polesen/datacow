@@ -307,14 +307,15 @@ Exit codes are stable for scripts:
 | `↑` / `↓` / `j` / `k` | Move cursor |
 | `←` / `→` / `h` / `l` | Move / go back / select |
 | `Enter` | Open dataset / drill into FK |
-| `q` | Query filter |
+| `f` | Query filter |
 | `/` | Local search / filter tables |
 | `=` | Quick-filter the focused cell |
 | `s` / `S` | Sort / sort manager |
-| `e` | Export (CSV / Excel) |
+| `x` | Export (CSV / Excel) |
+| `r` | Refresh view |
 | `v` | Open cell viewer |
 | `L` | Toggle query log |
-| `[` / `]` | Previous / next page |
+| `,` / `.` | Previous / next page |
 | `g` / `G` | First / last row |
 | `N` | Page size |
 | `C` | Column picker |
@@ -329,7 +330,7 @@ Exit codes are stable for scripts:
 | `ctrl+r` | Refresh schema |
 | `P` | Save perspective |
 | `E` | Edit dataset SQL |
-| `Q` / `Ctrl+C` | Quit |
+| `q` / `Q` / `Ctrl+C` | Quit |
 
 ---
 

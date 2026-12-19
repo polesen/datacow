@@ -52,6 +52,7 @@ statistics are not available.
 | Quick filter cell | `=` | Dialog opens with the focused cell's column and value seeded, ready to refine or apply | `views/filtermodal_test.go`, `views/rowbrowser_test.go` |
 | View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
 | Export | `x` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
+| Refresh view | `r` | Same page, rows, filters, sort, columns, and local search stay visible behind a spinner and `querying…`; the loaded result shows `query took <duration>` in that line, and a failed refresh shows the error there over the old rows | `views/rowbrowser_test.go`, `views/refresh_acceptance_test.go`, `TestE2E_SmokeFlow` |
 | Columns | `C` | Column picker; `↑/↓` moves, `j`/`k` (or `J`/`K`) reorders, selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go`, `TestE2E_ColumnPickerReorder` |
 | Save perspective | `P` | Name prompt; perspective saved to config | `views/saveperspective_acceptance_test.go` |
 | FK drill forward | `>` | Related table opens; back returns | `app_test.go` |
@@ -133,11 +134,12 @@ text, so the PR's Verification section can quote the screen a user would see.
 1. Connect to `datacow_sample`; see the table list and `filter tables`.
 2. Open help with `?` and read `Keybindings`; close with `Esc`.
 3. Move down with `j` and open a table with `Enter`; see `page 1/`.
-4. Press `e`, choose `c` for CSV, and see `Exported N rows → <table>_<timestamp>.csv`; the file holds a header and rows.
-5. Open the query log with `L` and see `s: show all`; close with `Esc`.
-6. Return to the tables pane, press `/`, type `al`, and see `/al` with the
+4. Press `r` to refresh the view; the same page stays visible and `query took ...` appears above the table.
+5. Press `x`, choose `c` for CSV, and see `Exported N rows → <table>_<timestamp>.csv`; the file holds a header and rows.
+6. Open the query log with `L` and see `s: show all`; close with `Esc`.
+7. Return to the tables pane, press `/`, type `al`, and see `/al` with the
    terminal cursor directly after it.
-7. Quit with `Q`.
+8. Quit with `Q`.
 
 The same flow runs against a SQLite file with
 `DATACOW_VERIFY_DSN=sqlite://.tmp/datacow_sample.db`; `scripts/verify-tui.sh`
