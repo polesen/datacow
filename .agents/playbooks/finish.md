@@ -34,9 +34,11 @@ A step you deliberately skip stays in the list with a `skip: <reason>` line.
     `skip: <reason>` line.
 12. If the diff changes user-visible TUI behaviour, run
     `scripts/verify-tui.sh`. Read the frames under `.tmp/frames/` and confirm
-    the screens/strings in [`docs/FEATURES.md`](../../docs/FEATURES.md). Extend
-    `TestE2E_SmokeFlow` and `docs/FEATURES.md` if the change touches a flow the
-    smoke test does not cover.
+    the screens/strings in [`docs/FEATURES.md`](../../docs/FEATURES.md). Add or
+    extend a `TestE2E_*` test and update `docs/FEATURES.md` if the change
+    touches a flow no real-binary test covers; `verify-tui.sh` runs every
+    `TestE2E_` test, and `internal/architecture` checks each screen names one
+    in `screenVerifications` or its unit test.
 13. Run the acceptance tests: `make test-ac`. If the story added or changed
     user-visible behaviour, add or update the matching `TestAC_*` test. There is
     no hard count; use judgement.

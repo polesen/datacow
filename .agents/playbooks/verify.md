@@ -14,7 +14,8 @@ what a user sees or does in the TUI.
 2. Read the frames, not just the exit code. Each file is the terminal screen a
    user would see, as plain text. Confirm the screens and strings named in
    [`docs/FEATURES.md`](../../docs/FEATURES.md) for the feature you changed.
-3. If the change touches a flow the smoke test does not cover, add a step to
-   `TestE2E_SmokeFlow` and update `docs/FEATURES.md` in the same PR.
+3. If the change touches a flow no real-binary test covers, add or extend a
+   `TestE2E_*` test and update `docs/FEATURES.md` in the same PR;
+   `scripts/verify-tui.sh` runs every `TestE2E_` test.
 4. Report the frame paths and the exact screens you observed in the PR's
    Verification section. "Tests pass" is not a substitute for running the app.

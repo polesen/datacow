@@ -321,6 +321,7 @@ Run [`.agents/playbooks/finish.md`](.agents/playbooks/finish.md), then pstack's
 - **No global state.** Pass dependencies explicitly (factory pattern, like gh CLI).
 - **Keybindings configurable** — don't hardcode key handlers, route through a keybindings registry.
 - **New TUI features get a keybinding and a help entry.** When adding any user-visible action: add a `key.Binding` to `keys.Map`, wire it through `Update()`, and add it to the relevant group in `views/helpoverlay.go`. Do not add actions that are only reachable by reading the source code.
+- **New TUI screens and inputs are registered for verification.** A new `screen` constant goes in `allScreens` and `screenCursorCases` (`internal/tui/app_cursor_test.go`) and in `screenVerifications` (`internal/architecture/verification_test.go`); a new `InputCursor` model goes in `inputCursorCases` (`internal/tui/views/cursor_test.go`). `make test` fails with the file and entry to add when one is missing.
 - **Active view state belongs in the pill bar, not the status line.** Anything that changes what data is visible — filters, sort order, column projection — must be shown as a pill immediately above the table (see `renderActivePills()` in `rowbrowser.go`). The bottom status bar is too far from the data and too easy to miss. The status line (`StatusLine()`) is for transient messages (page info, export progress, search text) — not for persistent state the user needs to notice.
 
 ## Go Idioms
