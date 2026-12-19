@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,90 +53,213 @@ func cellsBefore(line string, x int) (string, int) {
 	return b.String(), width
 }
 
+// allScreens lists every screen constant in app.go. TestScreenCursorOffsets
+// walks it, so a new screen has no cursor case until this list and
+// screenCursorCases both name it; TestEveryScreenIsRegistered in
+// internal/architecture keeps this list equal to the const block.
+var allScreens = []screen{
+	screenDatasourcePicker,
+	screenSplit,
+	screenQueryLog,
+	screenCellViewer,
+	screenError,
+	screenGoto,
+	screenHelp,
+	screenTableInfo,
+	screenSQLEditor,
+	screenPassword,
+	screenVariables,
+}
+
+// screenCursorCase drives one screen into its focused state and either names
+// the text the composed terminal cursor must follow or marks the screen
+// cursorless.
+type screenCursorCase struct {
+	name    string
+	setup   func(t *testing.T, a *App)
+	wantNil bool
+	want    string
+}
+
+// screenCursorCases must have at least one case for every screen in
+// allScreens. A cursorless screen is written out so leaving it out cannot pass
+// by silence.
+var screenCursorCases = map[screen][]screenCursorCase{
+	screenDatasourcePicker: {{
+		name:    "datasource picker has no cursor",
+		wantNil: true,
+		setup: func(t *testing.T, a *App) {
+			a.datasourcePicker = views.NewDatasourceListModel(a.theme, a.keys, nil)
+			a.datasourcePicker, _ = a.datasourcePicker.Update(tea.WindowSizeMsg{Width: a.leftInnerW(), Height: a.modelH()})
+		},
+	}},
+	screenSplit: {
+		{
+			name: "split tables bottom bar",
+			setup: func(t *testing.T, a *App) {
+				a.focus = focusTables
+				a.tableList = views.NewTableListModel(a.theme, a.keys, nil, nil, nil, nil)
+				a.tableList, _ = a.tableList.Update(tea.WindowSizeMsg{Width: a.leftInnerW(), Height: a.modelH()})
+				a.tableList, _ = a.tableList.Update(views.TablesLoadedMsg{{Name: "users", Kind: dataset.KindTable}})
+				a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+				a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+				a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
+			},
+			want: "/al",
+		},
+		{
+			name: "split row browser bottom bar",
+			setup: func(t *testing.T, a *App) {
+				a.focus = focusRowBrowser
+				a.rowBrowser = views.NewRowBrowserModel(a.theme, a.keys, nil, nil,
+					dataset.Dataset{Name: "users", Table: "users"}, nil, nil)
+				a.rowBrowser, _ = a.rowBrowser.Update(tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()})
+				a.rowBrowser, _ = a.rowBrowser.Update(views.RowsLoadedMsg(&dataset.QueryResult{Columns: []db.Column{{Name: "id"}}, Page: 1, PageSize: 50}))
+				a.rowBrowser, _ = a.rowBrowser.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
+				a.rowBrowserReady = true
+			},
+			want: "Page size: > 50",
+		},
+		{
+			name: "maximized row browser",
+			setup: func(t *testing.T, a *App) {
+				a.focus = focusRowBrowser
+				a.maximized = true
+				a.rowBrowser = views.NewRowBrowserModel(a.theme, a.keys, nil, nil,
+					dataset.Dataset{Name: "users", Table: "users"}, nil, nil)
+				a.rowBrowser, _ = a.rowBrowser.Update(tea.WindowSizeMsg{Width: a.maximizedPanelInnerW(), Height: a.maximizedPanelH()})
+				a.rowBrowser, _ = a.rowBrowser.Update(views.RowsLoadedMsg(&dataset.QueryResult{Columns: []db.Column{{Name: "id"}}, Page: 1, PageSize: 50}))
+				a.rowBrowser, _ = a.rowBrowser.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
+				a.rowBrowserReady = true
+			},
+			want: "Page size: > 50",
+		},
+	},
+	screenQueryLog: {{
+		name:    "query log has no cursor",
+		wantNil: true,
+		setup: func(t *testing.T, a *App) {
+			a.queryLogView = views.NewQueryLogView(a.theme, a.keys, db.NewQueryLog())
+			a.queryLogView, _ = a.queryLogView.Update(tea.WindowSizeMsg{Width: a.width - 1, Height: a.contentHeight()})
+		},
+	}},
+	screenCellViewer: {{
+		name: "cell viewer save prompt",
+		setup: func(t *testing.T, a *App) {
+			a.cellViewer = views.NewCellViewerModel(a.theme, a.keys, views.OpenCellViewerMsg{
+				TableName:  "users",
+				ColumnName: "name",
+				Raw:        []byte("hello"),
+			})
+			a.cellViewer, _ = a.cellViewer.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
+			a.cellViewer, _ = a.cellViewer.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+		},
+		want: "Save as: users-name.txt",
+	}},
+	screenError: {{
+		name:    "error screen has no cursor",
+		wantNil: true,
+	}},
+	screenGoto: {{
+		name: "goto dialog",
+		setup: func(t *testing.T, a *App) {
+			a.gotoModel = views.NewGotoModel(a.theme, nil, nil)
+			a.gotoModel, _ = a.gotoModel.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
+			a.gotoModel, _ = a.gotoModel.Focus()
+		},
+		want: "│> ",
+	}},
+	screenHelp: {{
+		name:    "help overlay has no cursor",
+		wantNil: true,
+		setup: func(t *testing.T, a *App) {
+			a.helpView = views.NewHelpOverlayView(a.theme, a.keys)
+			a.helpView.SetSize(a.width, a.contentHeight())
+		},
+	}},
+	screenTableInfo: {{
+		name:    "table info has no cursor",
+		wantNil: true,
+		setup: func(t *testing.T, a *App) {
+			a.tableInfoModel = views.NewTableInfoModel(a.theme)
+			a.tableInfoModel.SetSize(a.width, a.contentHeight())
+		},
+	}},
+	screenSQLEditor: {{
+		name: "SQL editor",
+		setup: func(t *testing.T, a *App) {
+			a.sqlEditor = views.NewSQLEditorModel(a.theme, dataset.Dataset{
+				Name: "q",
+				Kind: dataset.KindDataset,
+				SQL:  "SELECT 1",
+			}, nil, "")
+			a.sqlEditor = a.sqlEditor.SetSize(a.width, a.contentHeight())
+		},
+		want: "SELECT 1",
+	}},
+	screenPassword: {{
+		name: "password prompt",
+		setup: func(t *testing.T, a *App) {
+			a.pwPrompt = views.NewPasswordPrompt(a.theme, "prod", a.width, a.contentHeight())
+			a.pwPrompt, _ = a.pwPrompt.Focus()
+		},
+		want: "> ",
+	}},
+	screenVariables: {{
+		name: "variables prompt",
+		setup: func(t *testing.T, a *App) {
+			a.variablesPrompt = views.NewVariablesPromptModel(a.theme,
+				[]dataset.Variable{{Name: "plan", Default: "free"}}, a.width, a.contentHeight())
+			a.variablesPrompt, _ = a.variablesPrompt.Focus()
+			for _, r := range "paid" {
+				a.variablesPrompt, _ = a.variablesPrompt.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+		},
+		want: "> freepaid",
+	}},
+}
+
+func newCursorApp() *App {
+	return &App{
+		theme:  style.New(true),
+		keys:   keys.Default(),
+		width:  120,
+		height: 40,
+		screen: screenSplit,
+	}
+}
+
 func TestScreenCursorOffsets(t *testing.T) {
-	newApp := func() *App {
-		return &App{
-			theme:  style.New(true),
-			keys:   keys.Default(),
-			width:  120,
-			height: 40,
-			screen: screenSplit,
+	for _, s := range allScreens {
+		cases, ok := screenCursorCases[s]
+		if !ok || len(cases) == 0 {
+			t.Errorf("screen %d has no cursor case; add one to screenCursorCases in app_cursor_test.go", s)
+			continue
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				a := newCursorApp()
+				a.screen = s
+				if c.setup != nil {
+					c.setup(t, a)
+				}
+				if c.wantNil {
+					v := a.View()
+					if v.Cursor != nil {
+						t.Fatalf("cursor = %+v, want nil for a cursorless screen", v.Cursor)
+					}
+					if strings.TrimSpace(style.Plain(v.Content)) == "" {
+						t.Fatal("cursorless screen rendered empty content")
+					}
+					return
+				}
+				assertAppCursorPrefix(t, a, c.want)
+			})
 		}
 	}
-
-	t.Run("split tables bottom bar", func(t *testing.T) {
-		a := newApp()
-		a.focus = focusTables
-		a.tableList = views.NewTableListModel(a.theme, a.keys, nil, nil, nil, nil)
-		a.tableList, _ = a.tableList.Update(tea.WindowSizeMsg{Width: a.leftInnerW(), Height: a.modelH()})
-		a.tableList, _ = a.tableList.Update(views.TablesLoadedMsg{{Name: "users", Kind: dataset.KindTable}})
-		a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
-		a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
-		a.tableList, _ = a.tableList.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
-
-		assertAppCursorPrefix(t, a, "/al")
-	})
-
-	t.Run("split row browser bottom bar", func(t *testing.T) {
-		a := newApp()
-		a.focus = focusRowBrowser
-		a.rowBrowser = views.NewRowBrowserModel(a.theme, a.keys, nil, nil,
-			dataset.Dataset{Name: "users", Table: "users"}, nil, nil)
-		a.rowBrowser, _ = a.rowBrowser.Update(tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()})
-		a.rowBrowser, _ = a.rowBrowser.Update(views.RowsLoadedMsg(&dataset.QueryResult{Columns: []db.Column{{Name: "id"}}, Page: 1, PageSize: 50}))
-		a.rowBrowser, _ = a.rowBrowser.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
-		a.rowBrowserReady = true
-
-		assertAppCursorPrefix(t, a, "Page size: > 50")
-	})
-
-	t.Run("maximized row browser", func(t *testing.T) {
-		a := newApp()
-		a.focus = focusRowBrowser
-		a.maximized = true
-		a.rowBrowser = views.NewRowBrowserModel(a.theme, a.keys, nil, nil,
-			dataset.Dataset{Name: "users", Table: "users"}, nil, nil)
-		a.rowBrowser, _ = a.rowBrowser.Update(tea.WindowSizeMsg{Width: a.maximizedPanelInnerW(), Height: a.maximizedPanelH()})
-		a.rowBrowser, _ = a.rowBrowser.Update(views.RowsLoadedMsg(&dataset.QueryResult{Columns: []db.Column{{Name: "id"}}, Page: 1, PageSize: 50}))
-		a.rowBrowser, _ = a.rowBrowser.Update(tea.KeyPressMsg{Code: 'N', Text: "N"})
-		a.rowBrowserReady = true
-
-		assertAppCursorPrefix(t, a, "Page size: > 50")
-	})
-
-	t.Run("full-content overlay", func(t *testing.T) {
-		a := newApp()
-		a.screen = screenCellViewer
-		a.cellViewer = views.NewCellViewerModel(a.theme, a.keys, views.OpenCellViewerMsg{
-			TableName:  "users",
-			ColumnName: "name",
-			Raw:        []byte("hello"),
-		})
-		a.cellViewer, _ = a.cellViewer.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
-		a.cellViewer, _ = a.cellViewer.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
-
-		assertAppCursorPrefix(t, a, "Save as: users-name.txt")
-	})
-
-	t.Run("password prompt", func(t *testing.T) {
-		a := newApp()
-		a.screen = screenPassword
-		a.pwPrompt = views.NewPasswordPrompt(a.theme, "prod", a.width, a.contentHeight())
-		a.pwPrompt, _ = a.pwPrompt.Focus()
-
-		assertAppCursorPrefix(t, a, "> ")
-	})
-
-	t.Run("variables prompt", func(t *testing.T) {
-		a := newApp()
-		a.screen = screenVariables
-		a.variablesPrompt = views.NewVariablesPromptModel(a.theme,
-			[]dataset.Variable{{Name: "plan", Default: "free"}}, a.width, a.contentHeight())
-		a.variablesPrompt, _ = a.variablesPrompt.Focus()
-		for _, r := range "paid" {
-			a.variablesPrompt, _ = a.variablesPrompt.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	for s := range screenCursorCases {
+		if !slices.Contains(allScreens, s) {
+			t.Errorf("screenCursorCases has cases for screen %d, which is not in allScreens", s)
 		}
-
-		assertAppCursorPrefix(t, a, "> freepaid")
-	})
+	}
 }

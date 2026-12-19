@@ -1,56 +1,45 @@
 package keys_test
 
 import (
+	"reflect"
 	"testing"
+
+	"charm.land/bubbles/v2/key"
 
 	"github.com/polesen/datacow/internal/tui/keys"
 )
 
-// Every binding must appear in the reference exactly once, so a new one cannot
-// be added without a help entry and two groups cannot both claim it.
+// Every binding field on Map must appear in the reference exactly once, so a
+// new binding cannot be added without a help entry and two groups cannot both
+// claim it. Reflection walks the struct, so there is no second list to forget.
 func TestGroupsCoverEveryBinding(t *testing.T) {
 	k := keys.Default()
 	seen := map[string]int{}
 	for _, g := range k.Groups() {
 		for _, b := range g.Bindings {
-			seen[b.Help().Key+" "+b.Help().Desc]++
-		}
-	}
-
-	for _, g := range k.Groups() {
-		for _, b := range g.Bindings {
-			if n := seen[b.Help().Key+" "+b.Help().Desc]; n > 1 {
-				t.Errorf("%q appears %d times in the reference", b.Help().Key, n)
+			id := b.Help().Key + " " + b.Help().Desc
+			seen[id]++
+			if seen[id] > 1 {
+				t.Errorf("%q appears %d times in the reference", b.Help().Key, seen[id])
 			}
 		}
 	}
 
-	// The list of keys the map declares is the authority. Any binding missing
-	// from the reference is invisible to a user who only reads "?".
-	want := []string{
-		k.Quit.Help().Key, k.Help.Help().Key, k.QueryFilter.Help().Key,
-		k.LocalSearch.Help().Key, k.TableListFilter.Help().Key,
-		k.QuickFilterCell.Help().Key, k.Sort.Help().Key, k.Export.Help().Key,
-		k.QueryLog.Help().Key, k.QueryLogShowAll.Help().Key, k.Maximize.Help().Key,
-		k.SwitchFocus.Help().Key, k.SwitchFocusBack.Help().Key,
-		k.Pane1.Help().Key, k.Pane2.Help().Key, k.Pane3.Help().Key,
-		k.Up.Help().Key, k.Down.Help().Key, k.Left.Help().Key, k.Right.Help().Key,
-		k.Enter.Help().Key, k.Back.Help().Key, k.NextPage.Help().Key,
-		k.PrevPage.Help().Key, k.FirstPage.Help().Key, k.LastPage.Help().Key,
-		k.PageSize.Help().Key, k.ViewCell.Help().Key, k.Goto.Help().Key,
-		k.Refresh.Help().Key, k.TableInfo.Help().Key, k.DrillFwd.Help().Key,
-		k.DrillReverse.Help().Key, k.ColumnPicker.Help().Key,
-		k.SavePerspective.Help().Key, k.SortManager.Help().Key, k.EditSQL.Help().Key,
-	}
-	inReference := map[string]bool{}
-	for _, g := range k.Groups() {
-		for _, b := range g.Bindings {
-			inReference[b.Help().Key] = true
+	v := reflect.ValueOf(k)
+	for i := range v.NumField() {
+		field := v.Type().Field(i)
+		b, ok := v.Field(i).Interface().(key.Binding)
+		if !ok {
+			t.Errorf("keys.Map.%s is %T, want key.Binding", field.Name, v.Field(i).Interface())
+			continue
 		}
-	}
-	for _, key := range want {
-		if !inReference[key] {
-			t.Errorf("binding %q is not in the help reference", key)
+		h := b.Help()
+		if h.Key == "" || h.Desc == "" {
+			t.Errorf("keys.Map.%s has no help text; every binding needs a key and description", field.Name)
+			continue
+		}
+		if seen[h.Key+" "+h.Desc] == 0 {
+			t.Errorf("keys.Map.%s (%q %q) is missing from Groups(); add it to a help section", field.Name, h.Key, h.Desc)
 		}
 	}
 }
