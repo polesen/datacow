@@ -86,13 +86,11 @@ func TestAC_CP02_PickerKeyboardControls(t *testing.T) {
 	// Open picker.
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 
-	// j moves the focused column down (id swaps with name).
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	v := style.Plain(m.View())
 	if idIdx, nameIdx := strings.Index(v, "[✓] id"), strings.Index(v, "[✓] name"); idIdx < 0 || nameIdx < 0 || nameIdx > idIdx {
 		t.Errorf("expected name before id after j reorder, got:\n%s", v)
 	}
-	// k moves it back up.
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
 	v = style.Plain(m.View())
 	if idIdx, nameIdx := strings.Index(v, "[✓] id"), strings.Index(v, "[✓] name"); idIdx < 0 || nameIdx < 0 || idIdx > nameIdx {

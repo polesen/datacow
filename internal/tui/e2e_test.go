@@ -424,9 +424,6 @@ func TestE2E_VariablesPrompt(t *testing.T) {
 	app.send("Q")
 }
 
-// TestE2E_ColumnPickerReorder drives the real binary through the column picker:
-// open alerts, press C, press j to move the focused column down, confirm, and
-// see the reordered projection applied.
 func TestE2E_ColumnPickerReorder(t *testing.T) {
 	dsn := os.Getenv("DATACOW_VERIFY_DSN")
 	if dsn == "" {
