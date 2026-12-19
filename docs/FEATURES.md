@@ -62,6 +62,7 @@ statistics are not available.
 | Flow | Keys | Expected screen | Tests |
 |---|---|---|---|
 | Edit dataset SQL | `E` | SQL editor opens with completions; save updates config | `views/sqleditor_test.go` |
+| Variable prompt | `Enter` on a `sql:` dataset with unbound `:name` variables | Full-screen prompt with one input per variable before the first query; Enter runs, Esc returns to the table list; defaults apply silently | `views/variablesprompt_test.go`, `internal/tui/variables_internal_test.go` |
 | Toggle query log | `L` | Running and history entries; user vs internal filter | `app_test.go` |
 | Query log file | `--query-log`, `query_log:` | JSONL file appends one line per query with the real SQL | `querylog_file_acceptance_test.go` |
 
@@ -109,6 +110,7 @@ datacow export [<dataset>] --to <path>
 | Schema formats | `-o table`, `-o json`, `-o jsonl` | Table on a terminal, JSON lines when piped; JSON shapes stable; `-o JSON` accepted; `-o csv` exits 2 | `TestAC_CLI07_SchemaList`, `TestAC_CLI09_DatasetsDescribe` |
 | Unknown object | any describe or schema verb | Exit 3 with a suggestion for an unknown name; an addressable-but-not-physical name exits 3 with a pointer to `datasets describe` | `TestAC_CLI09b_SchemaDescribePhysicalOnly`, `TestAC_CLI10_SchemaJSONAndErrors`, `scripts/verify-cli.sh` |
 | Query rows | `datacow query [<dataset>]` | Rows on stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; a perspective's saved columns/filters/sort apply | `TestAC_CLI12_QueryContext`, `internal/core/dataset/stream_test.go` |
+| Query variables | `--param name=value`, `variables:` default | `:name` references bind as parameters; a declared default applies when `--param` is absent; a value with no default and no `--param` prompts on a terminal and exits 2 naming the variable when piped or `--no-ask` | `internal/core/dataset/variables_test.go`, `scripts/verify-cli.sh` |
 | Formats | `-o table`, `-o json`, `-o jsonl` | Aligned table, JSON array, or one JSON object per line; column order preserved | `internal/core/render/render_test.go` |
 | File formats | `-o csv`, `-o tsv`, `-o xlsx` | Delimited text or a workbook on stdout; a terminal never truncates a file format | `TestQueryCSVAndTSVToStdout`, `TestQueryCSVOnTerminalHasNoCap` |
 | Export command | `datacow export <dataset> --to PATH` | Rows go to the file, nothing to stdout; name from the argument, `--dataset`, or `DATACOW_DATASET`; `--to` is required | `TestAC_CLI13_ExportCommand`, `scripts/verify-cli.sh` |
