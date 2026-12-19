@@ -33,8 +33,10 @@ type FKsLoadedMsg []db.ForeignKey
 // rowsLoadedInternal is the message returned by loadPageCmd, carrying a sequence
 // number so stale results from cancelled drill-downs are silently discarded.
 type rowsLoadedInternal struct {
-	result *dataset.QueryResult
-	seq    int
+	result       *dataset.QueryResult
+	seq          int
+	duration     time.Duration
+	preserveView bool
 }
 
 // fksLoadedInternal mirrors FKsLoadedMsg but carries a sequence number.
@@ -122,26 +124,27 @@ type savedLevel struct {
 const compactParentRows = 4
 
 type RowBrowserModel struct {
-	theme       *style.Theme
-	ds          dataset.Dataset
-	result      *dataset.QueryResult
-	colWidths   []int
-	colOffset   int
-	colCursor   int
-	rowOffset   int
-	rowCursor   int
-	fks         []db.ForeignKey
-	pkCols      []string
-	drillStack  []savedLevel
-	drillSeq    int // incremented on each drill/pop; stale async results are discarded
-	spinner     spinner.Model
-	loading     bool
-	err         error
-	keys        keys.Map
-	width       int
-	height      int
-	executor    *dataset.Executor
-	schemaCache *schema.Cache
+	theme             *style.Theme
+	ds                dataset.Dataset
+	result            *dataset.QueryResult
+	colWidths         []int
+	colOffset         int
+	colCursor         int
+	rowOffset         int
+	rowCursor         int
+	fks               []db.ForeignKey
+	pkCols            []string
+	drillStack        []savedLevel
+	drillSeq          int // incremented on each drill/pop; stale async results are discarded
+	spinner           spinner.Model
+	loading           bool
+	err               error
+	lastQueryDuration *time.Duration
+	keys              keys.Map
+	width             int
+	height            int
+	executor          *dataset.Executor
+	schemaCache       *schema.Cache
 
 	filters             []dataset.Filter
 	sort                []dataset.Sort
@@ -248,6 +251,7 @@ func (m RowBrowserModel) ReloadWithSQL(newSQL string) (RowBrowserModel, tea.Cmd)
 	m.drillSeq++
 	m.drillStack = nil
 	m.result = nil
+	m.lastQueryDuration = nil
 	m.knownTotalPages = nil
 	m.knownTotalRows = nil
 	m.knownTotalExact = false
@@ -260,6 +264,23 @@ func (m RowBrowserModel) ReloadWithSQL(newSQL string) (RowBrowserModel, tea.Cmd)
 	return m, tea.Batch(m.spinner.Tick, m.loadPageCmd(1))
 }
 
+// refreshView re-runs the current page with the active query options while
+// leaving the previous result on screen until the new one arrives.
+func (m RowBrowserModel) refreshView() (RowBrowserModel, tea.Cmd) {
+	page := 1
+	if m.result != nil && m.result.Page > 0 {
+		page = m.result.Page
+	}
+	m.loading = true
+	m.err = nil
+	m.statusMsg = ""
+	m.lastQueryDuration = nil
+	if m.executor == nil {
+		return m, nil
+	}
+	return m, tea.Batch(m.spinner.Tick, m.loadPagePreserveCmd(page))
+}
+
 func (m RowBrowserModel) Init() tea.Cmd {
 	return tea.Batch(m.spinner.Tick, m.loadPageCmd(1), m.loadFKsCmd(), m.loadPKColsCmd())
 }
@@ -270,6 +291,16 @@ func (m RowBrowserModel) currentPageSize() int {
 }
 
 func (m RowBrowserModel) loadPageCmd(page int) tea.Cmd {
+	return m.loadPageCmdWith(page, false)
+}
+
+// loadPagePreserveCmd loads a page without resetting the view's cursor, offset,
+// or local search when the result arrives.
+func (m RowBrowserModel) loadPagePreserveCmd(page int) tea.Cmd {
+	return m.loadPageCmdWith(page, true)
+}
+
+func (m RowBrowserModel) loadPageCmdWith(page int, preserveView bool) tea.Cmd {
 	if m.executor == nil {
 		return nil
 	}
@@ -282,6 +313,7 @@ func (m RowBrowserModel) loadPageCmd(page int) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		start := time.Now()
 		result, err := m.executor.Query(ctx, ds, dataset.QueryOptions{
 			Page:      page,
 			PageSize:  pageSize,
@@ -290,10 +322,11 @@ func (m RowBrowserModel) loadPageCmd(page int) tea.Cmd {
 			Columns:   cols,
 			SkipCount: true,
 		})
+		elapsed := time.Since(start)
 		if err != nil {
 			return ErrMsg{err}
 		}
-		return rowsLoadedInternal{result: result, seq: seq}
+		return rowsLoadedInternal{result: result, seq: seq, duration: elapsed, preserveView: preserveView}
 	}
 }
 
@@ -355,7 +388,7 @@ func (m RowBrowserModel) loadPKColsCmd() tea.Cmd {
 	}
 }
 
-func (m RowBrowserModel) applyLoadedResult(r *dataset.QueryResult) RowBrowserModel {
+func (m RowBrowserModel) applyLoadedResult(r *dataset.QueryResult, duration *time.Duration, preserveView bool) RowBrowserModel {
 	// Seed column registry on first load for this dataset.
 	m.columns.Seed(m.ds.Name, r.Columns)
 
@@ -367,8 +400,20 @@ func (m RowBrowserModel) applyLoadedResult(r *dataset.QueryResult) RowBrowserMod
 
 	m.result = r
 	m.loading = false
-	m.rowCursor = 0
-	m.rowOffset = 0
+	m.err = nil
+	m.lastQueryDuration = duration
+	if preserveView {
+		if len(r.Rows) == 0 {
+			m.rowCursor = 0
+			m.rowOffset = 0
+		} else {
+			m.rowCursor = min(max(m.rowCursor, 0), len(r.Rows)-1)
+			m.rowOffset = min(max(m.rowOffset, 0), len(r.Rows)-1)
+		}
+	} else {
+		m.rowCursor = 0
+		m.rowOffset = 0
+	}
 	if m.pendingRowCursor != nil {
 		target := *m.pendingRowCursor
 		m.pendingRowCursor = nil
@@ -619,7 +664,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 
 	case RowsLoadedMsg:
 		wasApplied := m.presetApplied
-		m = m.applyLoadedResult((*dataset.QueryResult)(msg))
+		m = m.applyLoadedResult((*dataset.QueryResult)(msg), nil, false)
 		if !wasApplied && m.presetApplied {
 			m.loading = true
 			return m, tea.Batch(m.spinner.Tick, m.loadPageCmd(1))
@@ -631,7 +676,8 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 			return m, nil
 		}
 		wasApplied := m.presetApplied
-		m = m.applyLoadedResult(msg.result)
+		duration := msg.duration
+		m = m.applyLoadedResult(msg.result, &duration, msg.preserveView)
 		if !wasApplied && m.presetApplied {
 			m.loading = true
 			return m, tea.Batch(m.spinner.Tick, m.loadPageCmd(1))
@@ -863,7 +909,12 @@ func (m RowBrowserModel) handleNormalKey(msg tea.KeyPressMsg) (RowBrowserModel, 
 		return m, func() tea.Msg { return OpenSQLEditorMsg{Dataset: openDS} }
 	}
 
-	if m.loading || m.err != nil || m.result == nil {
+	// RefreshView works with a held local search and retries after a failed load.
+	if key.Matches(msg, m.keys.RefreshView) && !m.loading {
+		return m.refreshView()
+	}
+
+	if m.loading || m.result == nil {
 		return m, nil
 	}
 
@@ -1190,6 +1241,7 @@ func (m RowBrowserModel) handleDrillDown() (RowBrowserModel, tea.Cmd) {
 
 	m.ds = dataset.Dataset{Name: fk.ReferencedTable, Table: fk.ReferencedTable}
 	m.result = nil
+	m.lastQueryDuration = nil
 	m.fks = nil
 	m.pkCols = nil
 	m.colWidths = nil
@@ -1289,6 +1341,7 @@ func (m RowBrowserModel) drillReverse(ibfk schema.InboundFK, cellValue any) (Row
 
 	m.ds = dataset.Dataset{Name: ibfk.FromTable, Table: ibfk.FromTable}
 	m.result = nil
+	m.lastQueryDuration = nil
 	m.fks = nil
 	m.pkCols = nil
 	m.colWidths = nil
@@ -1376,6 +1429,7 @@ func (m RowBrowserModel) popDrillStack() (RowBrowserModel, tea.Cmd) {
 	m.sort = last.sort
 	m.loading = false
 	m.err = nil
+	m.lastQueryDuration = nil
 	m.statusMsg = ""
 	m.mode = modeNormal
 	m = m.clearLocalSearch()
@@ -1610,11 +1664,15 @@ func (m RowBrowserModel) visibleRowCount() int {
 	if m.hasActivePills() {
 		filterPillLines = 1
 	}
+	activityLines := 0
+	if m.hasActivityLine() {
+		activityLines = 1
+	}
 	bottomBarLines := 0
 	if m.localSearch.IsActive() || m.mode == modeExportMenu || m.mode == modeExporting || m.mode == modePageSizeInput {
 		bottomBarLines = 1
 	}
-	tableHeight := m.height - parentLines - filterPillLines - bottomBarLines
+	tableHeight := m.height - parentLines - filterPillLines - activityLines - bottomBarLines
 	return max(0, tableHeight-2) // subtract header + separator rows
 }
 
@@ -1785,15 +1843,15 @@ func (m RowBrowserModel) viewBase() string {
 		return m.theme.Content.Width(m.width).Height(m.height).Render(m.sortManager.View())
 	}
 
-	// Full-screen spinner for the initial root-level load (no parent levels yet).
-	if m.loading && len(m.drillStack) == 0 {
+	// Full-screen spinner for the initial root-level load (no result or parent levels yet).
+	if m.loading && m.result == nil && len(m.drillStack) == 0 {
 		return m.theme.Content.Width(m.width).Height(m.height).Render(
 			m.spinner.View() + " Loading...",
 		)
 	}
 
-	// Full-screen error for root-level failure.
-	if m.err != nil && len(m.drillStack) == 0 {
+	// Full-screen error for root-level failure before any result exists.
+	if m.err != nil && m.result == nil && len(m.drillStack) == 0 {
 		return m.theme.Content.Width(m.width).Height(m.height).Render(
 			m.theme.Error.Render("Error: " + m.err.Error()),
 		)
@@ -1812,12 +1870,12 @@ func (m RowBrowserModel) viewBase() string {
 	}
 
 	// Render the active (bottom) level.
-	if m.loading {
+	if m.loading && m.result == nil {
 		sections = append(sections, m.spinner.View()+" Loading...")
 		return m.theme.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
 	}
 
-	if m.err != nil {
+	if m.err != nil && m.result == nil {
 		sections = append(sections, m.theme.Error.Render("Error: "+m.err.Error()))
 		return m.theme.Content.Width(m.width).Height(m.height).Render(strings.Join(sections, "\n"))
 	}
@@ -1831,12 +1889,17 @@ func (m RowBrowserModel) viewBase() string {
 		sections = append(sections, m.renderActivePills())
 		filterPillLines = 1
 	}
+	activityLines := 0
+	if m.hasActivityLine() {
+		sections = append(sections, m.activityLine())
+		activityLines = 1
+	}
 	bottomBarLines := 0
 	if m.localSearch.IsActive() || m.mode == modeExportMenu || m.mode == modeExporting || m.mode == modePageSizeInput {
 		bottomBarLines = 1
 	}
 
-	tableHeight := m.height - parentLines - filterPillLines - bottomBarLines
+	tableHeight := m.height - parentLines - filterPillLines - activityLines - bottomBarLines
 	if tableHeight < 2 {
 		tableHeight = 2
 	}
@@ -1889,6 +1952,27 @@ func (m RowBrowserModel) viewBase() string {
 		return main + "\n" + bottomBar
 	}
 	return main
+}
+
+// hasActivityLine reports whether an activity line renders between the pills
+// and the table: a refresh spinner, a refresh error, or the last query duration.
+func (m RowBrowserModel) hasActivityLine() bool {
+	return m.result != nil && (m.loading || m.err != nil || m.lastQueryDuration != nil)
+}
+
+// activityLine renders the line above the table that shows query progress, a
+// refresh error, or how long the current result took.
+func (m RowBrowserModel) activityLine() string {
+	switch {
+	case !m.hasActivityLine():
+		return ""
+	case m.loading:
+		return m.spinner.View() + " " + m.theme.Muted.Render("querying…")
+	case m.err != nil:
+		return m.theme.Error.Render("Error: " + m.err.Error())
+	default:
+		return m.theme.Muted.Render("query took " + formatDuration(*m.lastQueryDuration))
+	}
 }
 
 func (m RowBrowserModel) hasActivePills() bool {

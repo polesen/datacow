@@ -1,6 +1,7 @@
 package views_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -1541,5 +1542,231 @@ func TestRowBrowserModel_LastPage_G_LandsOnLastRow(t *testing.T) {
 	vis := m.VisibleRowCount()
 	if vis > 0 && (m.RowCursor() < off || m.RowCursor() >= off+vis) {
 		t.Errorf("last row not visible: cursor=%d offset=%d visible=%d", m.RowCursor(), off, vis)
+	}
+}
+
+// --- Refresh view ---
+
+func TestRowBrowserModel_RefreshView_KeepsViewWhileLoading(t *testing.T) {
+	stub := &queryStub{columns: []db.Column{{Name: "id"}, {Name: "name"}}}
+	m := newStubRowBrowser(perspectiveStubDataset(), stub)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	initial := makeResult(1, 1, 2,
+		[]db.Column{{Name: "id"}, {Name: "name"}},
+		[]map[string]any{
+			{"id": int64(1), "name": "Alice"},
+			{"id": int64(2), "name": "Bob"},
+		},
+	)
+	m, _ = m.Update(views.RowsLoadedMsg(initial))
+	m = holdSearch(m, "Ali")
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if !m.IsLoading() {
+		t.Fatal("pressing r must put the model in loading state")
+	}
+	if cmd == nil {
+		t.Fatal("pressing r with an executor must return a load command")
+	}
+	if m.Err() != nil {
+		t.Fatalf("refresh should clear error, got %v", m.Err())
+	}
+
+	v := style.Plain(m.View())
+	for _, want := range []string{"Alice", "name = 'Alice'", "id ↓", `search: "Ali"`, "querying…"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view while refreshing must contain %q, got:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "Bob") {
+		t.Errorf("view while refreshing must keep the local search applied, got:\n%s", v)
+	}
+	if strings.Contains(v, "Loading...") {
+		t.Errorf("refresh with an existing result must keep the table, not show full-screen loading, got:\n%s", v)
+	}
+}
+
+func TestRowBrowserModel_RefreshView_NilExecutor(t *testing.T) {
+	m := newModel(perspectiveStubDataset())
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m, _ = m.Update(views.RowsLoadedMsg(makeResult(1, 1, 1,
+		[]db.Column{{Name: "id"}},
+		[]map[string]any{{"id": int64(1)}},
+	)))
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if !m.IsLoading() {
+		t.Error("refresh without an executor should still set loading")
+	}
+	if cmd != nil {
+		t.Error("refresh without an executor must return a nil command")
+	}
+}
+
+func TestRowBrowserModel_RefreshView_ReloadsPageAndPreservesState(t *testing.T) {
+	stub := &queryStub{
+		columns: []db.Column{{Name: "id"}, {Name: "name"}},
+		rows: []map[string]any{
+			{"id": int64(3), "name": "Alicia"},
+			{"id": int64(4), "name": "Robert"},
+		},
+	}
+	m := newStubRowBrowser(perspectiveStubDataset(), stub)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	initial := makeResult(2, 3, 0,
+		[]db.Column{{Name: "id"}, {Name: "name"}},
+		[]map[string]any{
+			{"id": int64(1), "name": "Alice"},
+			{"id": int64(2), "name": "Bobby"},
+		},
+	)
+	m, _ = m.Update(views.RowsLoadedMsg(initial))
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = holdSearch(m, "ob")
+
+	before := style.Plain(m.View())
+	if !strings.Contains(before, "Bobby") || !strings.Contains(before, `search: "ob"`) {
+		t.Fatalf("setup: expected held search to show Bobby, got:\n%s", before)
+	}
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if !m.IsLoading() {
+		t.Fatal("pressing r must start loading")
+	}
+	m = feedMessages(m, runCmd(t, cmd))
+
+	if m.IsLoading() {
+		t.Error("model should not be loading after the refresh result arrives")
+	}
+	if m.Err() != nil {
+		t.Fatalf("refresh failed: %v", m.Err())
+	}
+	if m.Page() != 2 {
+		t.Errorf("refresh must stay on page 2, got page %d", m.Page())
+	}
+	if m.RowCursor() != 1 {
+		t.Errorf("refresh must keep cursor at row 1, got %d", m.RowCursor())
+	}
+	if got := m.Filters(); len(got) != 1 || got[0].Column != "name" || got[0].Value != "Alice" {
+		t.Errorf("filters changed across refresh: %+v", got)
+	}
+	if got := m.ActiveSort(); len(got) != 1 || got[0].Column != "id" || !got[0].Desc {
+		t.Errorf("sort changed across refresh: %+v", got)
+	}
+
+	v := style.Plain(m.View())
+	for _, want := range []string{"Robert", "name = 'Alice'", "id ↓", `search: "ob"`, "query took "} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view after refresh must contain %q, got:\n%s", want, v)
+		}
+	}
+	for _, stale := range []string{"Bobby", "Alicia"} {
+		if strings.Contains(v, stale) {
+			t.Errorf("view after refresh must not contain %q, got:\n%s", stale, v)
+		}
+	}
+
+	if len(stub.calls) != 1 {
+		t.Fatalf("expected one query, got %d", len(stub.calls))
+	}
+	call := stub.calls[0]
+	if !strings.Contains(call.sql, "WHERE name = ?") || !strings.Contains(call.sql, "ORDER BY id DESC") {
+		t.Errorf("refresh query lost filters or sort: %s", call.sql)
+	}
+	if len(call.args) != 3 || call.args[0] != "Alice" || call.args[1] != 51 || call.args[2] != 50 {
+		t.Errorf("refresh query args = %#v, want [Alice 51 50] (page 2, page size 50)", call.args)
+	}
+
+	// A second refresh clears the previous duration while the query runs.
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "querying…") {
+		t.Errorf("view during second refresh must show querying…, got:\n%s", v)
+	}
+	if strings.Contains(v, "query took ") {
+		t.Errorf("view during second refresh must clear the old duration, got:\n%s", v)
+	}
+}
+
+func TestRowBrowserModel_RefreshView_RetriesAfterInitialError(t *testing.T) {
+	stub := &queryStub{
+		columns: []db.Column{{Name: "id"}, {Name: "name"}},
+		rows:    []map[string]any{{"id": int64(1), "name": "Alice"}},
+	}
+	m := newStubRowBrowser(perspectiveStubDataset(), stub)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m, _ = m.Update(views.ErrMsg{Err: errors.New("connection reset")})
+
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "Error: connection reset") {
+		t.Fatalf("setup: expected full-screen error, got:\n%s", v)
+	}
+
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if !m.IsLoading() || m.Err() != nil {
+		t.Fatalf("refresh from initial error: loading=%v err=%v, want loading=true err=nil", m.IsLoading(), m.Err())
+	}
+	if cmd == nil {
+		t.Fatal("refresh from initial error must return a load command")
+	}
+	m = feedMessages(m, runCmd(t, cmd))
+
+	if m.IsLoading() || m.Err() != nil {
+		t.Fatalf("after retry: loading=%v err=%v, want both clear", m.IsLoading(), m.Err())
+	}
+	if m.Page() != 1 {
+		t.Errorf("refresh without a result must load page 1, got %d", m.Page())
+	}
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "Alice") || !strings.Contains(v, "query took ") {
+		t.Errorf("view after retry must show rows and duration, got:\n%s", v)
+	}
+	last := stub.calls[len(stub.calls)-1]
+	if len(last.args) != 3 || last.args[2] != 0 {
+		t.Errorf("retry should load offset 0 (page 1), args = %#v", last.args)
+	}
+}
+
+func TestRowBrowserModel_RefreshView_ErrorKeepsOldResult(t *testing.T) {
+	stub := &queryStub{columns: []db.Column{{Name: "id"}, {Name: "name"}}}
+	ds := dataset.Dataset{Name: "users", Table: "users"}
+	m := newStubRowBrowser(ds, stub)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	initial := makeResult(1, 1, 2,
+		[]db.Column{{Name: "id"}, {Name: "name"}},
+		[]map[string]any{
+			{"id": int64(1), "name": "Alice"},
+			{"id": int64(2), "name": "Bob"},
+		},
+	)
+	m, _ = m.Update(views.RowsLoadedMsg(initial))
+
+	stub.queryErr = errors.New("connection lost")
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m = feedMessages(m, runCmd(t, cmd))
+
+	if m.IsLoading() {
+		t.Error("model should not be loading after failed refresh")
+	}
+	if m.Err() == nil {
+		t.Fatal("expected the refresh error to be recorded")
+	}
+	v := style.Plain(m.View())
+	for _, want := range []string{"Alice", "Bob", "Error:", "connection lost"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view after failed refresh must contain %q, got:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "querying…") {
+		t.Errorf("failed refresh must replace the spinner line, got:\n%s", v)
+	}
+	if strings.Contains(v, "query took ") {
+		t.Errorf("failed refresh must not show a duration, got:\n%s", v)
+	}
+
+	// The old result stays usable after a failed refresh.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.RowCursor() != 1 {
+		t.Errorf("cursor should still move over the old result, got %d", m.RowCursor())
 	}
 }
