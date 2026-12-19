@@ -82,26 +82,34 @@ func TestColumnPicker_ToggleVisibility(t *testing.T) {
 	}
 }
 
-// TestColumnPicker_ReorderJ verifies that J moves the focused column down.
+// TestColumnPicker_ReorderJ verifies that J and j move the focused column down.
 func TestColumnPicker_ReorderJ(t *testing.T) {
-	p := makePicker("id", "name", "email")
-	// cursor at 0 ("id"), J moves it down to position 1.
-	p = p.HandleKey("J")
-	sel := p.Selection()
-	if sel[0].Name != "name" || sel[1].Name != "id" {
-		t.Errorf("J should swap id and name, got: %v %v", sel[0].Name, sel[1].Name)
+	for _, key := range []string{"J", "j"} {
+		t.Run(key, func(t *testing.T) {
+			p := makePicker("id", "name", "email")
+			// cursor at 0 ("id"), J moves it down to position 1.
+			p = p.HandleKey(key)
+			sel := p.Selection()
+			if sel[0].Name != "name" || sel[1].Name != "id" {
+				t.Errorf("%s should swap id and name, got: %v %v", key, sel[0].Name, sel[1].Name)
+			}
+		})
 	}
 }
 
-// TestColumnPicker_ReorderK verifies that K moves the focused column up.
+// TestColumnPicker_ReorderK verifies that K and k move the focused column up.
 func TestColumnPicker_ReorderK(t *testing.T) {
-	p := makePicker("id", "name", "email")
-	// Move cursor to position 1 ("name"), then K moves it up.
-	p = p.HandleKey("down")
-	p = p.HandleKey("K")
-	sel := p.Selection()
-	if sel[0].Name != "name" || sel[1].Name != "id" {
-		t.Errorf("K should swap name and id, got: %v %v", sel[0].Name, sel[1].Name)
+	for _, key := range []string{"K", "k"} {
+		t.Run(key, func(t *testing.T) {
+			p := makePicker("id", "name", "email")
+			// Move cursor to position 1 ("name"), then K moves it up.
+			p = p.HandleKey("down")
+			p = p.HandleKey(key)
+			sel := p.Selection()
+			if sel[0].Name != "name" || sel[1].Name != "id" {
+				t.Errorf("%s should swap name and id, got: %v %v", key, sel[0].Name, sel[1].Name)
+			}
+		})
 	}
 }
 
