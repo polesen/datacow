@@ -733,6 +733,24 @@ func TestParseColumns(t *testing.T) {
 	}
 }
 
+func TestParseParams(t *testing.T) {
+	got, err := parseParams([]string{"year=2026", "status=paid", "note=a=b"})
+	if err != nil {
+		t.Fatalf("parseParams: %v", err)
+	}
+	if got["year"] != "2026" || got["status"] != "paid" || got["note"] != "a=b" {
+		t.Fatalf("got %v", got)
+	}
+	if got, err := parseParams(nil); err != nil || got != nil {
+		t.Fatalf("empty input = %v, %v; want nil, nil", got, err)
+	}
+	for _, raw := range []string{"", "=value", "name"} {
+		if _, err := parseParams([]string{raw}); err == nil {
+			t.Errorf("parseParams(%q) should fail", raw)
+		}
+	}
+}
+
 func TestApplyPresetOverlay(t *testing.T) {
 	preset := &dataset.QueryOptionsPreset{
 		Columns: []string{"id", "name"},

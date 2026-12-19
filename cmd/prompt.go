@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
 
+	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
 )
 
@@ -99,6 +103,70 @@ func openTTY() (*os.File, func(), bool) {
 		return os.Stdin, func() {}, true
 	}
 	return nil, func() {}, false
+}
+
+// resolveVariables fills ds.Params from the provided --param values, then
+// prompts on the TTY for variables still missing, or fails with a usage error
+// when there is no terminal or --no-ask is set.
+func resolveVariables(cmd *cobra.Command, ds dataset.Dataset, provided map[string]any) (dataset.Dataset, error) {
+	ds.Params = provided
+
+	unbound, err := ds.UnboundVariables()
+	if err != nil {
+		return ds, err
+	}
+	if len(unbound) == 0 {
+		return ds, nil
+	}
+
+	noAsk, _ := cmd.Flags().GetBool("no-ask")
+	if noAsk || !stdoutIsTerminal() {
+		return ds, missingVariablesError(unbound)
+	}
+
+	tty, closer, ok := openTTY()
+	if !ok {
+		return ds, missingVariablesError(unbound)
+	}
+	defer closer()
+
+	if ds.Params == nil {
+		ds.Params = make(map[string]any, len(unbound))
+	}
+	reader := bufio.NewReader(tty)
+	for _, v := range unbound {
+		value, err := promptVariable(reader, tty, v.Name)
+		if err != nil {
+			return ds, err
+		}
+		ds.Params[v.Name] = value
+	}
+	return ds, nil
+}
+
+// missingVariablesError reports the variables that have no value and no default.
+func missingVariablesError(unbound []dataset.Variable) error {
+	names := make([]string, len(unbound))
+	for i, v := range unbound {
+		names[i] = strconv.Quote(v.Name)
+	}
+	return usageErrorf("query variable(s) %s have no value and no default; pass --param name=value or run on a terminal", strings.Join(names, ", "))
+}
+
+// promptVariable writes the prompt to tty and reads one line with echo on.
+func promptVariable(r *bufio.Reader, tty *os.File, name string) (string, error) {
+	if _, err := fmt.Fprintf(tty, "%s: ", name); err != nil {
+		return "", fmt.Errorf("write variable prompt: %w", err)
+	}
+	line, err := r.ReadString('\n')
+	if line == "" && err != nil {
+		return "", fmt.Errorf("read variable %q: %w", name, err)
+	}
+	value := strings.TrimSpace(line)
+	if value == "" {
+		return "", fmt.Errorf("variable %q: empty value", name)
+	}
+	return value, nil
 }
 
 func connectionLabel(name, dsn string) string {

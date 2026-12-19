@@ -56,6 +56,11 @@ func runExport(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
+	ds, err = resolveVariables(cmd, ds, in.params)
+	if err != nil {
+		return err
+	}
+
 	opts := dataset.QueryOptions{Filters: in.filters, Sort: in.sorts, Columns: in.columns}
 	applyPreset(&opts, ds, in.filters, in.sorts, in.columns)
 

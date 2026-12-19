@@ -199,6 +199,24 @@ func parseSorts(values []string) ([]dataset.Sort, error) {
 	return sorts, nil
 }
 
+// parseParams turns repeatable --param values into a name→value map. Values
+// stay strings: the executor passes them as parameters.
+func parseParams(values []string) (map[string]any, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	params := make(map[string]any, len(values))
+	for _, raw := range values {
+		name, value, ok := strings.Cut(raw, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return nil, usageErrorf("--param %q: expected name=value", raw)
+		}
+		params[name] = value
+	}
+	return params, nil
+}
+
 // parseColumns splits --columns on commas.
 func parseColumns(raw string) ([]string, error) {
 	if strings.TrimSpace(raw) == "" {

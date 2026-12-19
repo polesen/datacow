@@ -33,6 +33,7 @@ func addQueryFlags(cmd *cobra.Command) {
 	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped or exporting)")
 	cmd.Flags().String("dataset", "", "dataset to use when no positional argument is given; combining the two is an error")
 	cmd.Flags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
+	cmd.Flags().StringArray("param", nil, "query variable: name=value (repeatable)")
 }
 
 func newQueryCommand() *cobra.Command {
@@ -91,6 +92,11 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
+	ds, err = resolveVariables(cmd, ds, in.params)
+	if err != nil {
+		return err
+	}
+
 	opts := dataset.QueryOptions{Filters: in.filters, Sort: in.sorts, Columns: in.columns}
 	applyPreset(&opts, ds, in.filters, in.sorts, in.columns)
 
@@ -121,6 +127,7 @@ type queryFlags struct {
 	sorts   []dataset.Sort
 	columns []string
 	dataset string
+	params  map[string]any
 }
 
 // readQueryFlags reads and parses the flags addQueryFlags registered.
@@ -131,6 +138,7 @@ func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
 	sortFlags, _ := cmd.Flags().GetStringArray("sort")     // same
 	columnFlag, _ := cmd.Flags().GetString("columns")      // same
 	datasetFlag, _ := cmd.Flags().GetString("dataset")     // same
+	paramFlags, _ := cmd.Flags().GetStringArray("param")   // same
 
 	filters, err := parseFilters(filterFlags)
 	if err != nil {
@@ -144,7 +152,11 @@ func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
 	if err != nil {
 		return queryFlags{}, err
 	}
-	return queryFlags{output: output, limit: limit, filters: filters, sorts: sorts, columns: columns, dataset: datasetFlag}, nil
+	params, err := parseParams(paramFlags)
+	if err != nil {
+		return queryFlags{}, err
+	}
+	return queryFlags{output: output, limit: limit, filters: filters, sorts: sorts, columns: columns, dataset: datasetFlag, params: params}, nil
 }
 
 // openDataset opens the connection and resolves the dataset name. The caller
