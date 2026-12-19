@@ -1,6 +1,8 @@
 BINARY := datacow
 CMD    := ./cmd
 
+VERSION ?= $(shell bash scripts/version.sh)
+
 POSTGRES_HOST ?= 127.0.0.1
 MYSQL_HOST    ?= 127.0.0.1
 PYTHON        ?= python3
@@ -16,7 +18,7 @@ export TEST_POSTGRES_DSN TEST_POSTGRES_TLS_DSN TEST_MYSQL_DSN
 .PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui verify-cli wait-for-db seed seed-sqlite clean
 
 build:
-	go build -o $(BINARY) $(CMD)
+	go build -ldflags "-X main.version=$(VERSION)" -o $(BINARY) $(CMD)
 
 # -p 1: the DB-backed packages share the `datacow` fixture database, so a serial
 # run is the only deterministic one. In parallel, one package's DROP lands
@@ -31,7 +33,7 @@ test-race:
 	gotestsum --format testdox -- -race -p 1 ./...
 
 run:
-	go run $(CMD) $(ARGS)
+	go run -ldflags "-X main.version=$(VERSION)" $(CMD) $(ARGS)
 
 fmt:
 	gofumpt -l -w .

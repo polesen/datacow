@@ -58,7 +58,6 @@ type Config struct {
 	// ConnectionString is the raw DSN supplied via --connection-string.
 	ConnectionString string
 
-	// Version is the binary version string (e.g. "0.1.0-dev").
 	Version string
 
 	// ConfigDatasets are datasets loaded from the config file.

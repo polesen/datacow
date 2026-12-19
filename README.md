@@ -354,7 +354,7 @@ Upgrade later with `brew upgrade datacow`.
 git clone https://github.com/polesen/datacow
 cd datacow
 make doctor
-go build -o datacow ./cmd
+make build
 ```
 
 Go 1.27 or later required. `make doctor` checks the rest of the host tooling and
