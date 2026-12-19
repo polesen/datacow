@@ -79,7 +79,9 @@ tools and the existing sort manager behave.
   available. Typing filters the suggestions. Up and Down choose one, Enter
   accepts it.
 - The dialog shows a match count for the working filter set, refreshed after a
-  short debounce. A count failure does not block applying.
+  short debounce. When a count takes 500 ms or more, automatic counting pauses
+  after that result and Ctrl+R starts an immediate recount in any mode. A count
+  failure does not block applying.
 - Applying with no valid filters clears the filters. Escape leaves the applied
   filters unchanged.
 - `make test`, `make test-race`, `make lint`, `make staticcheck`, and
@@ -108,4 +110,10 @@ Opening a PR playbook.
 - The captured frames still show a frame-emulator replay artifact around the dialog:
   the emulator's LF handling moves some erase runs to the wrong column. The dialog
   and the table behind it are legible; the emulator fix is a separate follow-up.
+- Match counts that take `filterPreviewSlow` (500 ms) or longer switch the dialog
+  into manual mode: later edits stop scheduling automatic counts, the status line
+  names Ctrl+R, and Ctrl+R starts an immediate count in row and segment modes. The
+  count command's timeout context is created when the count starts so the model can
+  cancel an in-flight count when a new preview, edit, or manual recount begins. The
+  threshold is a heuristic; fast queries keep the debounced live count.
 
