@@ -275,9 +275,11 @@ func TestAC_AC04_PPrefilledOnPerspective(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	// Wait for row browser to load the perspective.
+	// Wait for the row browser to finish loading the perspective. The title
+	// ("2 My Saved View") renders while the query is still in flight, and keys
+	// are dropped during loading, so also require the loaded "page 1/" signal.
 	tm.waitFor(t, func(screen string) bool {
-		return strings.Contains(screen, "2 My Saved View")
+		return strings.Contains(screen, "2 My Saved View") && strings.Contains(screen, "page 1/")
 	}, acWait)
 
 	// Press P — must open the overlay pre-filled with "My Saved View".

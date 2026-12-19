@@ -35,13 +35,13 @@ need() { # name, install hint, required (1/0)
 }
 
 echo "==> Core"
-need go "brew install go (1.26+)"
+need go "brew install go (1.27+)"
 need gotestsum "go install gotest.tools/gotestsum@latest"
 need staticcheck "go install honnef.co/go/tools/cmd/staticcheck@latest"
 if command -v staticcheck >/dev/null 2>&1; then
   scver=$(staticcheck -version 2>/dev/null | sed -n 's/.*(v\([0-9][0-9.]*\)).*/\1/p')
   case "$scver" in
-    0.[0-6].*) bad "staticcheck version" "v$scver is too old for Go 1.26; reinstall @latest" ;;
+    0.[0-7].*) bad "staticcheck version" "v$scver is too old for Go 1.27; reinstall @latest" ;;
     "") : ;;
     *) ok "staticcheck v$scver" ;;
   esac

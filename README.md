@@ -357,7 +357,7 @@ make doctor
 go build -o datacow ./cmd
 ```
 
-Go 1.26 or later required. `make doctor` checks the rest of the host tooling and
+Go 1.27 or later required. `make doctor` checks the rest of the host tooling and
 prints install hints for anything missing.
 
 ---

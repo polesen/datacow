@@ -16,7 +16,7 @@ cd datacow
 go build ./cmd
 ```
 
-You need **Go 1.26+** (see `go.mod`). Check the rest of the host tooling and start
+You need **Go 1.27+** (see `go.mod`). Check the rest of the host tooling and start
 the test databases:
 
 ```bash
