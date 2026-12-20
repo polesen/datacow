@@ -89,6 +89,8 @@ Run `datacow --config datacow.yaml` to use it.
 
 A `sql:` dataset can reference `:name` variables. The CLI takes `--param name=value` and prompts on a terminal for a value with no default. The TUI prompts when the dataset is opened, with declared defaults prefilled.
 
+A large query can live in a `.sql` file instead of YAML. Point a dataset's `query_file:` at a file, or set a top-level `queries_dir:` and every `.sql` file in that directory becomes a dataset named after the file. Relative paths resolve against the config file's directory, a leading `~` expands to your home directory, and editing a file-backed dataset in the TUI saves back to the `.sql` file.
+
 Passwords can come from an environment variable, a `0600` file, the OS keychain, or a credential helper instead of the connection string. TLS is configured in a `tls:` block per datasource. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the reference for every key, the precedence rules, and troubleshooting. Run `datacow config check` to see which credential source and TLS mode each datasource resolves. Neither that command nor `--connect` prints a password.
 
 ### Headless and scripting

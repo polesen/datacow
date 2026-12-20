@@ -341,7 +341,7 @@ func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error)
 	if err != nil {
 		return nil, err
 	}
-	probe := "SELECT * FROM (" + subquerySQL(sql) + ") AS _dc_schema LIMIT 1"
+	probe := "SELECT * FROM (" + subquerySQL(sql) + "\n) AS _dc_schema LIMIT 1"
 	if provider, ok := e.client.(db.QueryColumnProvider); ok {
 		names, err := provider.QueryColumnNames(ctx, probe, args...)
 		if err == nil {
@@ -385,19 +385,143 @@ func (e *Executor) from(ds Dataset) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return "(" + subquerySQL(sql) + ") AS _dc_dataset", args, nil
+	return "(" + subquerySQL(sql) + "\n) AS _dc_dataset", args, nil
 }
 
 // subquerySQL prepares dataset SQL for embedding as a subquery. One trailing
-// statement terminator and its surrounding whitespace are dropped, because
-// copied SQL usually ends with one and the wrapper cannot contain it. A second
-// statement is left in place and still fails at the database.
+// statement terminator and everything after it that is only whitespace or
+// comments are dropped, because copied SQL usually ends with one and the
+// wrapper cannot contain it. A terminator followed by another statement is
+// left in place and still fails at the database. A trailing line comment with
+// no terminator is left in place; the wrapper's newline before the closing
+// paren keeps it from swallowing the rest of the generated SQL.
 func subquerySQL(sql string) string {
 	trimmed := strings.TrimSpace(sql)
-	if !strings.HasSuffix(trimmed, ";") {
-		return trimmed
+	if semi := trailingTerminator(trimmed); semi >= 0 {
+		return strings.TrimSpace(trimmed[:semi])
 	}
-	return strings.TrimSpace(trimmed[:len(trimmed)-1])
+	return trimmed
+}
+
+// trailingTerminator returns the index of the last statement terminator in
+// sql that sits outside any string, quoted identifier, or comment and has
+// only whitespace or comments after it, or -1 when there is no such
+// terminator. The scan mirrors scanSQL, so a semicolon inside a single-quoted
+// string never counts.
+func trailingTerminator(sql string) int {
+	semi := -1
+	state := scanNormal
+	for i := 0; i < len(sql); {
+		c := sql[i]
+		switch state {
+		case scanNormal:
+			switch c {
+			case ';':
+				semi = i
+				i++
+			case '\'':
+				state = scanSingleQuote
+				i++
+			case '"':
+				state = scanDoubleQuote
+				i++
+			case '-':
+				if i+1 < len(sql) && sql[i+1] == '-' {
+					state = scanLineComment
+					i += 2
+				} else {
+					i++
+				}
+			case '/':
+				if i+1 < len(sql) && sql[i+1] == '*' {
+					state = scanBlockComment
+					i += 2
+				} else {
+					i++
+				}
+			default:
+				i++
+			}
+		case scanSingleQuote:
+			if c == '\\' && i+1 < len(sql) {
+				i += 2 // MySQL-style escape: skip the escaped byte.
+			} else if c == '\'' {
+				if i+1 < len(sql) && sql[i+1] == '\'' {
+					i += 2 // '' is an escaped quote, stay in the string.
+				} else {
+					state = scanNormal
+					i++
+				}
+			} else {
+				i++
+			}
+		case scanDoubleQuote:
+			if c == '"' {
+				if i+1 < len(sql) && sql[i+1] == '"' {
+					i += 2 // "" is an escaped identifier quote.
+				} else {
+					state = scanNormal
+					i++
+				}
+			} else {
+				i++
+			}
+		case scanLineComment:
+			if c == '\n' {
+				state = scanNormal
+			}
+			i++
+		case scanBlockComment:
+			if c == '*' && i+1 < len(sql) && sql[i+1] == '/' {
+				state = scanNormal
+				i += 2
+			} else {
+				i++
+			}
+		}
+	}
+	if semi < 0 || !onlyWhitespaceOrComments(sql[semi+1:]) {
+		return -1
+	}
+	return semi
+}
+
+// onlyWhitespaceOrComments reports whether s holds nothing but whitespace and
+// SQL comments. Any other byte in the open, including a quote that would open
+// a string, makes it false.
+func onlyWhitespaceOrComments(s string) bool {
+	state := scanNormal
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch state {
+		case scanNormal:
+			switch {
+			case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
+				i++
+			case c == '-' && i+1 < len(s) && s[i+1] == '-':
+				state = scanLineComment
+				i += 2
+			case c == '/' && i+1 < len(s) && s[i+1] == '*':
+				state = scanBlockComment
+				i += 2
+			default:
+				return false
+			}
+		case scanLineComment:
+			if c == '\n' {
+				state = scanNormal
+			}
+			i++
+		case scanBlockComment:
+			if c == '*' && i+1 < len(s) && s[i+1] == '/' {
+				state = scanNormal
+				i += 2
+			} else {
+				i++
+			}
+		}
+	}
+	return true
 }
 
 // buildWhere builds a parameterized WHERE clause.

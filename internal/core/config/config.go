@@ -14,6 +14,7 @@ import (
 type Config struct {
 	Datasources []DatasourceConfig `yaml:"datasources"`
 	Datasets    []DatasetConfig    `yaml:"datasets"`
+	QueriesDir  string             `yaml:"queries_dir,omitempty"`
 	QueryLog    string             `yaml:"query_log,omitempty"`
 }
 
@@ -55,8 +56,13 @@ type DatasetConfig struct {
 	Datasource   string              `yaml:"datasource,omitempty"`
 	Table        string              `yaml:"table,omitempty"`
 	SQL          string              `yaml:"sql,omitempty"`
+	QueryFile    string              `yaml:"query_file,omitempty"`
 	Variables    []VariableConfig    `yaml:"variables,omitempty"`
 	Perspectives []PerspectiveConfig `yaml:"perspectives,omitempty"`
+
+	// discovered marks a dataset found by scanning QueriesDir in Load. It is
+	// never written to YAML; the file on disk stays the only record.
+	discovered bool
 }
 
 // VariableConfig declares a named variable and its optional default value.
@@ -120,16 +126,23 @@ func Load(path string) (*Config, error) {
 		if ds.Name == "" {
 			return nil, fmt.Errorf("dataset missing required field: name")
 		}
-		if ds.Table == "" && ds.SQL == "" {
-			return nil, fmt.Errorf("dataset %q: must specify either table or sql", ds.Name)
+		sources := 0
+		for _, set := range []bool{ds.Table != "", ds.SQL != "", ds.QueryFile != ""} {
+			if set {
+				sources++
+			}
 		}
-		if ds.Table != "" && ds.SQL != "" {
-			return nil, fmt.Errorf("dataset %q: table and sql are mutually exclusive", ds.Name)
+		if sources == 0 {
+			return nil, fmt.Errorf("dataset %q: must specify one of table, sql, or query_file", ds.Name)
 		}
-		if ds.SQL != "" && len(ds.Perspectives) > 0 {
+		if sources > 1 {
+			return nil, fmt.Errorf("dataset %q: table, sql, and query_file are mutually exclusive", ds.Name)
+		}
+		sqlBearing := ds.SQL != "" || ds.QueryFile != ""
+		if sqlBearing && len(ds.Perspectives) > 0 {
 			return nil, fmt.Errorf("dataset %q: perspectives are only supported on table datasets", ds.Name)
 		}
-		if len(ds.Variables) > 0 && ds.SQL == "" {
+		if len(ds.Variables) > 0 && !sqlBearing {
 			return nil, fmt.Errorf("dataset %q: variables are only supported on sql datasets", ds.Name)
 		}
 		seen := make(map[string]bool, len(ds.Variables))
@@ -149,7 +162,104 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
+	for i := range cfg.Datasets {
+		ds := &cfg.Datasets[i]
+		if ds.QueryFile == "" {
+			continue
+		}
+		resolved, err := resolveConfigPath(path, ds.QueryFile)
+		if err != nil {
+			return nil, fmt.Errorf("dataset %q: query_file %q: %w", ds.Name, ds.QueryFile, err)
+		}
+		content, err := readQueryFile(ds.Name, ds.QueryFile, resolved)
+		if err != nil {
+			return nil, err
+		}
+		ds.SQL = content
+	}
+
+	if cfg.QueriesDir != "" {
+		if err := discoverQueries(&cfg, path); err != nil {
+			return nil, err
+		}
+	}
+
 	return &cfg, nil
+}
+
+// resolveConfigPath expands a leading "~" or "~/" against the user's home
+// directory and anchors a relative path at the directory holding the config
+// file at configPath. Absolute paths pass through unchanged. An empty
+// configPath anchors at "." because filepath.Dir("") is ".".
+func resolveConfigPath(configPath, p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
+	}
+	if filepath.IsAbs(p) {
+		return p, nil
+	}
+	return filepath.Join(filepath.Dir(configPath), p), nil
+}
+
+// readQueryFile reads the query at resolved and returns its content verbatim.
+// An unreadable file or content that is empty after trimming is an error
+// naming the dataset and its configured query_file value.
+func readQueryFile(datasetName, queryFile, resolved string) (string, error) {
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return "", fmt.Errorf("dataset %q: query_file %q: %w", datasetName, queryFile, err)
+	}
+	content := string(data)
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("dataset %q: query_file %q is empty", datasetName, queryFile)
+	}
+	return content, nil
+}
+
+// discoverQueries appends one dataset per .sql file in cfg.QueriesDir to cfg.
+// Files are visited in sorted order. Directory entries, dotfiles, and names
+// not ending in .sql are skipped. A file whose stem matches an explicit
+// dataset name is skipped; the explicit entry wins. Discovered datasets are
+// unscoped, like any dataset with an empty datasource.
+func discoverQueries(cfg *Config, configPath string) error {
+	dir, err := resolveConfigPath(configPath, cfg.QueriesDir)
+	if err != nil {
+		return fmt.Errorf("queries_dir %q: %w", cfg.QueriesDir, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("queries_dir %q: %w", cfg.QueriesDir, err)
+	}
+	explicit := make(map[string]bool, len(cfg.Datasets))
+	for _, ds := range cfg.Datasets {
+		explicit[ds.Name] = true
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".sql")
+		if explicit[stem] {
+			continue
+		}
+		queryFile := filepath.Join(cfg.QueriesDir, name)
+		content, err := readQueryFile(stem, queryFile, filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		cfg.Datasets = append(cfg.Datasets, DatasetConfig{
+			Name:       stem,
+			QueryFile:  queryFile,
+			SQL:        content,
+			discovered: true,
+		})
+	}
+	return nil
 }
 
 // validateCredentialSource rejects a datasource that names more than one place to
@@ -221,12 +331,27 @@ func isSQLiteConnStr(cs string) bool {
 }
 
 // Save writes cfg to path atomically (write to .tmp, then rename).
-// Creates parent directories as needed.
+// Creates parent directories as needed. Discovered datasets are skipped, and
+// a dataset with a query_file keeps only the reference in YAML, never the SQL
+// loaded from the file. The caller's Config is not modified.
 func Save(path string, cfg *Config) error {
+	sanitized := *cfg
+	datasets := make([]DatasetConfig, 0, len(cfg.Datasets))
+	for _, ds := range cfg.Datasets {
+		if ds.discovered {
+			continue
+		}
+		if ds.QueryFile != "" {
+			ds.SQL = ""
+		}
+		datasets = append(datasets, ds)
+	}
+	sanitized.Datasets = datasets
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
-	data, err := yaml.Marshal(cfg)
+	data, err := yaml.Marshal(&sanitized)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
@@ -295,8 +420,11 @@ func AppendPerspective(path, datasource, tableName string, p PerspectiveConfig) 
 }
 
 // UpdateDatasetSQL replaces the SQL of an existing KindDataset entry whose
-// Name matches datasetName, then atomically writes the config back to path.
-// Returns an error if no matching SQL-bearing dataset exists or if I/O fails.
+// Name matches datasetName. A dataset backed by a query_file, explicit or
+// discovered, writes the new SQL to that file and leaves the YAML untouched,
+// so editing never inlines file SQL into the config. Any other SQL dataset
+// keeps its SQL inline in YAML. Returns an error if no matching SQL-bearing
+// dataset exists or if I/O fails.
 func UpdateDatasetSQL(path, datasetName, newSQL string) error {
 	cfg, err := Load(path)
 	if err != nil {
@@ -304,7 +432,7 @@ func UpdateDatasetSQL(path, datasetName, newSQL string) error {
 	}
 	idx := -1
 	for i, ds := range cfg.Datasets {
-		if ds.Name == datasetName && ds.SQL != "" {
+		if ds.Name == datasetName && (ds.SQL != "" || ds.QueryFile != "") {
 			idx = i
 			break
 		}
@@ -312,8 +440,39 @@ func UpdateDatasetSQL(path, datasetName, newSQL string) error {
 	if idx < 0 {
 		return fmt.Errorf("dataset not found in config: %s", datasetName)
 	}
+	ds := cfg.Datasets[idx]
+	if ds.QueryFile != "" {
+		resolved, err := resolveConfigPath(path, ds.QueryFile)
+		if err != nil {
+			return fmt.Errorf("dataset %q: query_file %q: %w", ds.Name, ds.QueryFile, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+			return fmt.Errorf("dataset %q: query_file %q: %w", ds.Name, ds.QueryFile, err)
+		}
+		return writeFileAtomic(resolved, []byte(newSQL), 0o644)
+	}
 	cfg.Datasets[idx].SQL = newSQL
 	return Save(path, cfg)
+}
+
+// writeFileAtomic writes data to path through a temp sibling and a rename, so
+// a reader never sees a partially written file. Query files are not secrets,
+// unlike the config file, so callers pass a plain mode such as 0644.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	// WriteFile applies the mode only when it creates the file.
+	if err := os.Chmod(tmp, perm); err != nil {
+		_ = os.Remove(tmp) // remove the temp file so a retry starts clean
+		return fmt.Errorf("chmod %s: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp) // remove the temp file so a retry starts clean
+		return fmt.Errorf("rename %s: %w", path, err)
+	}
+	return nil
 }
 
 // DefaultPaths returns the search order for config files.

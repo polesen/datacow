@@ -129,7 +129,7 @@ func TestSQLDatasetVariableFilterLimitNumbering(t *testing.T) {
 	if !ok {
 		t.Fatal("no data query recorded")
 	}
-	want := "SELECT * FROM (SELECT * FROM t WHERE year = $1) AS _dc_dataset WHERE name = $2 LIMIT $3 OFFSET $4"
+	want := "SELECT * FROM (SELECT * FROM t WHERE year = $1\n) AS _dc_dataset WHERE name = $2 LIMIT $3 OFFSET $4"
 	if data.sql != want {
 		t.Errorf("data SQL = %q\nwant %q", data.sql, want)
 	}

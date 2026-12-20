@@ -18,6 +18,12 @@ func TestQuery_SQLDatasetTrailingSemicolon(t *testing.T) {
 		{"trailing spaces", "SELECT name, id FROM ds_products ORDER BY id;   "},
 		{"trailing newline", "SELECT name, id FROM ds_products ORDER BY id;\n"},
 		{"whitespace both sides", "SELECT name, id FROM ds_products ORDER BY id ;\n\t"},
+		{"line comment after terminator", "SELECT name, id FROM ds_products ORDER BY id; -- done"},
+		{"block comment after terminator", "SELECT name, id FROM ds_products ORDER BY id; /* done */"},
+		{"terminator after block comment", "SELECT name, id FROM ds_products ORDER BY id /* done */;"},
+		{"terminator after line comment", "SELECT name, id FROM ds_products ORDER BY id -- done\n;"},
+		{"semicolon in string", "SELECT ';' AS name, id FROM ds_products ORDER BY id;"},
+		{"trailing line comment no terminator", "SELECT name, id FROM ds_products ORDER BY id -- done"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -46,7 +52,9 @@ func TestQuery_SQLDatasetMultipleStatementsRejected(t *testing.T) {
 	ex := dataset.NewExecutor(sqliteClient(t))
 	for _, sql := range []string{
 		"SELECT id FROM ds_products; SELECT id FROM ds_products;",
+		"SELECT id FROM ds_products; SELECT id FROM ds_products",
 		"SELECT id FROM ds_products;;",
+		"SELECT id FROM ds_products; -- done\nSELECT id FROM ds_products;",
 	} {
 		ds := dataset.Dataset{Name: "multi", SQL: sql}
 		if _, err := ex.Query(context.Background(), ds, dataset.QueryOptions{}); err == nil {
