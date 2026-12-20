@@ -21,11 +21,23 @@ type DatasourceConfig struct {
 	Name             string     `yaml:"name"`
 	Description      string     `yaml:"description,omitempty"`
 	ConnectionString string     `yaml:"connection_string"`
+	SchemaOnly       bool       `yaml:"schema_only,omitempty"`
 	PasswordEnv      string     `yaml:"password_env,omitempty"`
 	PasswordFile     string     `yaml:"password_file,omitempty"`
 	PasswordKeyring  string     `yaml:"password_keyring,omitempty"`
 	CredentialHelper []string   `yaml:"credential_helper,omitempty"`
 	TLS              *TLSConfig `yaml:"tls,omitempty"`
+}
+
+// SchemaOnlyDatasource reports whether the named datasource is schema-only.
+// An unknown name reports false.
+func SchemaOnlyDatasource(datasources []DatasourceConfig, name string) bool {
+	for _, ds := range datasources {
+		if ds.Name == name {
+			return ds.SchemaOnly
+		}
+	}
+	return false
 }
 
 // TLSConfig is the vendor-neutral transport policy for a datasource. Mode is

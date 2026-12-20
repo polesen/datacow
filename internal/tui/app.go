@@ -81,6 +81,10 @@ type Config struct {
 	// Trace receives credential-resolution lines for --debug-log. The App adds
 	// the datasource name; lines never contain a secret.
 	Trace func(string)
+
+	// SchemaOnly limits every connection to schema and catalog statistics.
+	// Row data is unavailable.
+	SchemaOnly bool
 }
 
 // schemaCacheReadyMsg signals that the initial schema cache load completed.
@@ -146,6 +150,7 @@ type App struct {
 	sqlEditor           views.SQLEditorModel
 	statusMsg           string
 	cacheLoading        bool
+	schemaOnly          bool
 	activeClient        db.Client
 	activeResolver      *dataset.Resolver
 	cacheInitCmd        tea.Cmd
@@ -203,7 +208,12 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 		tag = a.connLabel
 	}
 	queryLog.Configure(tag, a.cfg.QueryLogSink)
-	lc := db.NewLoggingClient(client, queryLog)
+	a.schemaOnly = a.schemaOnlyFor(name)
+	wrapped := client
+	if a.schemaOnly {
+		wrapped = db.NewSchemaOnlyClient(client)
+	}
+	lc := db.NewLoggingClient(wrapped, queryLog)
 	resolver := dataset.NewResolver(lc, a.cfg.ConfigDatasets, name)
 	executor := dataset.NewExecutor(lc)
 	a.queryLog = queryLog
@@ -352,6 +362,10 @@ func (a *App) credentialFor(name string) db.CredentialSource {
 	return db.CredentialSource{}
 }
 
+func (a *App) schemaOnlyFor(name string) bool {
+	return a.cfg.SchemaOnly || config.SchemaOnlyDatasource(a.cfg.Datasources, name)
+}
+
 // tlsFor returns the transport policy for a named datasource, or nil.
 func (a *App) tlsFor(name string) *db.TLSConfig {
 	for _, ds := range a.cfg.Datasources {
@@ -386,6 +400,10 @@ func (a *App) Close() {
 // returns the command that starts its first query. Callers that still need to
 // collect query variables must go through openDatasetOrPrompt.
 func (a *App) openRowBrowser(ds dataset.Dataset) tea.Cmd {
+	if a.schemaOnly {
+		a.statusMsg = db.ErrSchemaOnly.Error()
+		return nil
+	}
 	a.rowBrowser = views.NewRowBrowserModelWithColumns(a.theme, a.keys, a.executor, a.exporter, ds, a.pageSizeRegistry, a.schemaCache, a.columnRegistry).
 		WithConfigPath(a.cfg.ConfigPath, a.cfg.ActiveDatasource)
 	sizeMsg := tea.WindowSizeMsg{Width: a.rightInnerW(), Height: a.modelH()}
@@ -401,6 +419,10 @@ func (a *App) openRowBrowser(ds dataset.Dataset) tea.Cmd {
 // can be accepted or overridden. A dataset with no variables goes straight into
 // the row browser.
 func (a *App) openDatasetOrPrompt(ds dataset.Dataset) tea.Cmd {
+	if a.schemaOnly {
+		a.statusMsg = db.ErrSchemaOnly.Error()
+		return nil
+	}
 	if ds.Kind == dataset.KindDataset {
 		vars := ds.QueryVariables()
 		if len(vars) > 0 {
@@ -1093,7 +1115,11 @@ func (a *App) render() string {
 
 func (a *App) renderHeader() string {
 	title := a.theme.HeaderTitle.Render(fmt.Sprintf("datacow %s", a.cfg.Version))
-	connInfo := a.theme.HeaderMeta.Render(a.connLabel)
+	label := a.connLabel
+	if a.schemaOnly {
+		label += " schema-only"
+	}
+	connInfo := a.theme.HeaderMeta.Render(label)
 	gap := a.width - lipgloss.Width(title) - lipgloss.Width(connInfo)
 	if gap < 0 {
 		gap = 0

@@ -13,6 +13,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	_ "modernc.org/sqlite"
 
+	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/db"
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
@@ -24,6 +25,16 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 
 func newMCPClientWithIdentity(t *testing.T, datasource, description string, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
+	return newMCPClientFull(t, datasource, description, false, nil, audit...)
+}
+
+func newMCPClientSchemaOnly(t *testing.T, configDatasets []config.DatasetConfig) *sdkmcp.ClientSession {
+	t.Helper()
+	return newMCPClientFull(t, "", "", true, configDatasets)
+}
+
+func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly bool, configDatasets []config.DatasetConfig, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 
 	path := filepath.Join(t.TempDir(), "mcp.db")
@@ -31,12 +42,16 @@ func newMCPClientWithIdentity(t *testing.T, datasource, description string, audi
 	if err != nil {
 		t.Fatalf("open fixture: %v", err)
 	}
-	for _, stmt := range []string{
+	stmts := []string{
 		`CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)`,
 		`CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL REFERENCES authors(id), title TEXT, status TEXT)`,
 		`INSERT INTO authors VALUES (1, 'Alice'), (2, 'Bob')`,
 		`INSERT INTO books VALUES (1, 1, 'Go in Practice', 'published'), (2, 1, 'Draft Notes', 'draft'), (3, 2, 'SQLite Guide', 'draft'), (4, 2, 'Other Book', 'published')`,
-	} {
+	}
+	if schemaOnly {
+		stmts = append(stmts, `CREATE VIEW published_books AS SELECT id, title FROM books WHERE status = 'published'`)
+	}
+	for _, stmt := range stmts {
 		if _, err := raw.Exec(stmt); err != nil {
 			t.Fatalf("fixture %q: %v", stmt, err)
 		}
@@ -50,12 +65,15 @@ func newMCPClientWithIdentity(t *testing.T, datasource, description string, audi
 		t.Fatalf("connect read-only: %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
+	if schemaOnly {
+		client = db.NewSchemaOnlyClient(client)
+	}
 
 	var sink datacowmcp.AuditSink
 	if len(audit) > 0 {
 		sink = audit[0]
 	}
-	server, err := datacowmcp.New(client, nil, datasource, description, "test", sink)
+	server, err := datacowmcp.New(client, configDatasets, datasource, description, "test", schemaOnly, sink)
 	if err != nil {
 		t.Fatalf("new mcp server: %v", err)
 	}
@@ -80,6 +98,7 @@ func newMCPClientWithIdentity(t *testing.T, datasource, description string, audi
 type listDatasetsResult struct {
 	Datasource  string `json:"datasource"`
 	Description string `json:"description"`
+	SchemaOnly  bool   `json:"schemaOnly"`
 	Datasets    []struct {
 		Name  string `json:"name"`
 		Kind  string `json:"kind"`
@@ -191,8 +210,8 @@ func TestMCPToolsListReturnsReadOnlyTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(result.Tools) != 3 {
-		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	if len(result.Tools) != 4 {
+		t.Fatalf("tools/list returned %d tools, want 4: %v", len(result.Tools), result.Tools)
 	}
 	names := make(map[string]bool, len(result.Tools))
 	for _, tool := range result.Tools {
@@ -204,11 +223,12 @@ func TestMCPToolsListReturnsReadOnlyTools(t *testing.T) {
 			t.Errorf("tool %s: openWorldHint is true, want false", tool.Name)
 		}
 	}
-	for _, want := range []string{"list_datasets", "describe_dataset", "query_dataset"} {
+	for _, want := range []string{"list_datasets", "describe_dataset", "query_dataset", "table_stats"} {
 		if !names[want] {
 			t.Errorf("tools/list is missing %s (got %v)", want, names)
 		}
 	}
+	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "authors"}, "not available for this database")
 }
 
 func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
@@ -218,8 +238,8 @@ func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(result.Tools) != 3 {
-		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	if len(result.Tools) != 4 {
+		t.Fatalf("tools/list returned %d tools, want 4: %v", len(result.Tools), result.Tools)
 	}
 	for _, tool := range result.Tools {
 		if !strings.Contains(tool.Description, `Serves the "sample" datasource.`) {
@@ -237,6 +257,51 @@ func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
 	if out.Description != description {
 		t.Errorf("list_datasets description = %q, want %q", out.Description, description)
 	}
+}
+
+func TestMCPSchemaOnlyTools(t *testing.T) {
+	session := newMCPClientSchemaOnly(t, []config.DatasetConfig{
+		{Name: "recent_books", SQL: "SELECT id, title FROM books"},
+	})
+
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	if len(result.Tools) != 3 {
+		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	}
+	names := make(map[string]bool, len(result.Tools))
+	for _, tool := range result.Tools {
+		names[tool.Name] = true
+		if tool.Name == "list_datasets" || tool.Name == "describe_dataset" {
+			if !strings.Contains(tool.Description, "row data is not available") {
+				t.Errorf("tool %s description does not state schema-only mode: %q", tool.Name, tool.Description)
+			}
+		}
+		if strings.Contains(tool.Description, "query_dataset") {
+			t.Errorf("tool %s description mentions query_dataset in schema-only mode: %q", tool.Name, tool.Description)
+		}
+	}
+	if names["query_dataset"] {
+		t.Error("tools/list includes query_dataset in schema-only mode")
+	}
+	if !names["table_stats"] {
+		t.Errorf("tools/list is missing table_stats in schema-only mode (got %v)", names)
+	}
+	if !names["list_datasets"] || !names["describe_dataset"] {
+		t.Errorf("tools/list is missing a schema tool (got %v)", names)
+	}
+
+	out := decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	if !out.SchemaOnly {
+		t.Errorf("list_datasets schemaOnly = false, want true")
+	}
+
+	callToolExpectToolError(t, session, "describe_dataset", map[string]any{"name": "recent_books"}, "schema-only")
+	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "recent_books"}, "sql dataset")
+	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "published_books"}, "view")
+	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "authors"}, "not available for this database")
 }
 
 func TestListDatasetsIncludesTables(t *testing.T) {

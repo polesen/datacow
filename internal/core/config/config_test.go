@@ -360,6 +360,31 @@ func TestAC_CF05_AppendPerspectiveUpsert(t *testing.T) {
 	}
 }
 
+func TestLoad_SchemaOnlyDatasource(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: guarded
+    connection_string: postgres://user:pass@prod/mydb
+    schema_only: true
+  - name: open
+    connection_string: postgres://user:pass@prod/mydb
+`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(cfg.Datasources) != 2 {
+		t.Fatalf("expected 2 datasources, got %d", len(cfg.Datasources))
+	}
+	if !cfg.Datasources[0].SchemaOnly {
+		t.Errorf("guarded schema_only = false, want true")
+	}
+	if cfg.Datasources[1].SchemaOnly {
+		t.Errorf("open schema_only = true, want false")
+	}
+}
+
 // CF06: Save writes atomically — no .tmp file remains; contents parseable by Load().
 func TestAC_CF06_SaveIsAtomic(t *testing.T) {
 	dir := t.TempDir()

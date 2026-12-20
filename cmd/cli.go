@@ -241,6 +241,7 @@ type cliConnection struct {
 	cfg         *config.Config
 	datasource  string
 	description string
+	schemaOnly  bool
 	close       func()
 }
 
@@ -270,6 +271,7 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
+	schemaOnlyFlag, _ := cmd.Flags().GetBool("schema-only")  // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, err := selectedDatasource(cmd)
 	if err != nil {
@@ -306,14 +308,20 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 		return nil, connectError(err)
 	}
 
+	schemaOnly := schemaOnlyFlag || target.schemaOnly
+	wrapped := raw
+	if schemaOnly {
+		wrapped = db.NewSchemaOnlyClient(raw)
+	}
 	queryLog := db.NewQueryLog()
 	queryLog.Configure(target.label, sink)
-	client := db.NewLoggingClient(raw, queryLog)
+	client := db.NewLoggingClient(wrapped, queryLog)
 	return &cliConnection{
 		client:      client,
 		cfg:         cfg,
 		datasource:  target.name,
 		description: target.description,
+		schemaOnly:  schemaOnly,
 		close: func() {
 			_ = client.Close()
 			cleanup()
@@ -328,11 +336,14 @@ type connectionTarget struct {
 	dsn         string
 	cred        db.CredentialSource
 	tls         *db.TLSConfig
+	schemaOnly  bool
 }
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
+	namedSchemaOnly := config.SchemaOnlyDatasource(cfg.Datasources, datasourceName)
 	if connStr != "" {
-		return connectionTarget{label: connectionLabel("", connStr), dsn: connStr}, nil
+		target := connectionTarget{label: connectionLabel("", connStr), dsn: connStr, schemaOnly: namedSchemaOnly}
+		return target, nil
 	}
 	if datasourceName != "" {
 		ds, ok := findDatasource(cfg, datasourceName)
@@ -376,6 +387,7 @@ func targetFromConfig(ds config.DatasourceConfig) connectionTarget {
 		dsn:         ds.ConnectionString,
 		cred:        credentialSource(ds),
 		tls:         tlsOptions(ds.TLS),
+		schemaOnly:  ds.SchemaOnly,
 	}
 }
 

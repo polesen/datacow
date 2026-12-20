@@ -27,6 +27,7 @@ type tools struct {
 	configDatasets []config.DatasetConfig
 	datasource     string
 	description    string
+	schemaOnly     bool
 	audit          AuditSink
 }
 
@@ -38,22 +39,33 @@ func (t *tools) record(e Event) {
 	}
 }
 
-// New returns an MCP server bound to client, serving exactly the
-// list_datasets, describe_dataset, and query_dataset tools plus the
-// embedded datacow skill. version is reported as the server version and
-// stamped into the skill. datasource and description state which
-// datasource the tools serve and what it holds, and either may be empty.
-// audit may be nil, which disables audit recording. An error is returned
-// when the embedded skill fails to load or register.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, audit AuditSink) (*sdkmcp.Server, error) {
+// New returns an MCP server bound to client, serving the list_datasets,
+// describe_dataset, and table_stats tools plus the embedded datacow skill.
+// Outside schema-only mode it also serves query_dataset. In schema-only mode
+// it states that row data is not available. version is
+// reported as the server version and stamped into the skill. datasource and
+// description state which datasource the tools serve and what it holds, and
+// either may be empty. audit may be nil, which disables audit recording. An
+// error is returned when the embedded skill fails to load or register.
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, schemaOnly bool, audit AuditSink) (*sdkmcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
-	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, description: description, audit: audit}
+	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, description: description, schemaOnly: schemaOnly, audit: audit}
 	identity := identitySentence(datasource, description)
 	prefix := ""
 	if identity != "" {
 		prefix = identity + " "
+	}
+	schemaOnlyNote := ""
+	acceptsList := "describe_dataset and query_dataset"
+	describeIntro := "Describe one dataset by name before querying it. "
+	sqlDescribeNote := "For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. "
+	if schemaOnly {
+		schemaOnlyNote = "Schema-only mode: row data is not available. "
+		acceptsList = "describe_dataset and table_stats"
+		describeIntro = "Describe one dataset by name. "
+		sqlDescribeNote = "Describing a saved SQL dataset fails in this mode because it needs a probe query. "
 	}
 	capabilities := &sdkmcp.ServerCapabilities{}
 	capabilities.AddExtension(skillsExtensionName, map[string]any{"directoryRead": true})
@@ -75,19 +87,26 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	})
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_datasets",
-		Description: prefix + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
+		Description: prefix + schemaOnlyNote + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names " + acceptsList + " accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
 		Annotations: readOnlyAnnotations(),
 	}, t.listDatasets)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "describe_dataset",
-		Description: prefix + "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
+		Description: prefix + schemaOnlyNote + describeIntro + "Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. " + sqlDescribeNote + "Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
-		Name:        "query_dataset",
-		Description: prefix + "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
+		Name:        "table_stats",
+		Description: prefix + "Report catalog statistics for one table-backed dataset by name. Returns the row estimate, byte sizes, description, last analyzed and vacuumed times, creation time, engine, and next auto-increment value. A field the driver cannot report is null. Views and saved SQL datasets have no statistics. Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
-	}, t.queryDataset)
+	}, t.tableStats)
+	if !schemaOnly {
+		sdkmcp.AddTool(server, &sdkmcp.Tool{
+			Name:        "query_dataset",
+			Description: prefix + "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
+			Annotations: readOnlyAnnotations(),
+		}, t.queryDataset)
+	}
 
 	skill, err := agent.Load(version)
 	if err != nil {
@@ -132,6 +151,7 @@ type datasetEntry struct {
 type listDatasetsOutput struct {
 	Datasource  string         `json:"datasource,omitempty" jsonschema:"name of the datasource these tools serve, empty when the server was started with a bare connection string"`
 	Description string         `json:"description,omitempty" jsonschema:"what the datasource holds, as configured on the datasource"`
+	SchemaOnly  bool           `json:"schemaOnly,omitempty" jsonschema:"true in schema-only mode, where row data is not available"`
 	Datasets    []datasetEntry `json:"datasets" jsonschema:"every dataset list_datasets can address"`
 }
 
@@ -153,7 +173,7 @@ func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ l
 	if err != nil {
 		return nil, listDatasetsOutput{}, err
 	}
-	out = listDatasetsOutput{Datasource: t.datasource, Description: t.description, Datasets: make([]datasetEntry, 0, len(entries))}
+	out = listDatasetsOutput{Datasource: t.datasource, Description: t.description, SchemaOnly: t.schemaOnly, Datasets: make([]datasetEntry, 0, len(entries))}
 	for _, entry := range entries {
 		table := backingTable(entry)
 		if table == entry.Name {
@@ -228,6 +248,9 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		out.Table = table
 	}
 	if ds.Kind == dataset.KindDataset {
+		if t.schemaOnly {
+			return nil, describeDatasetOutput{}, db.ErrSchemaOnly
+		}
 		cols, err := dataset.NewExecutor(t.client).Columns(ctx, ds)
 		if err != nil {
 			return nil, describeDatasetOutput{}, err
@@ -321,6 +344,9 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		}
 		t.record(e)
 	}()
+	if t.schemaOnly {
+		return nil, queryDatasetOutput{}, db.ErrSchemaOnly
+	}
 	if name == "" {
 		return nil, queryDatasetOutput{}, fmt.Errorf("name must not be empty")
 	}
@@ -389,6 +415,97 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		TotalPages: result.TotalPages,
 		HasMore:    result.HasMore,
 	}, nil
+}
+
+type tableStatsInput struct {
+	Name string `json:"name" jsonschema:"dataset name to report statistics for, as returned by list_datasets"`
+}
+
+type tableStatsOutput struct {
+	Table             string  `json:"table" jsonschema:"backing table the statistics describe"`
+	RowEstimate       *int64  `json:"rowEstimate" jsonschema:"planner row estimate, null when unknown"`
+	TotalBytes        *int64  `json:"totalBytes" jsonschema:"table plus indexes and overflow, null when unknown"`
+	TableBytes        *int64  `json:"tableBytes" jsonschema:"data pages only, null when unknown"`
+	IndexBytes        *int64  `json:"indexBytes" jsonschema:"all indexes, null when unknown"`
+	FreeBytes         *int64  `json:"freeBytes" jsonschema:"unused or fragmented space, null when unknown"`
+	Description       *string `json:"description" jsonschema:"table comment or description, null when none"`
+	LastAnalyzed      *string `json:"lastAnalyzed" jsonschema:"last analyzed time as RFC3339, null when unknown"`
+	LastVacuumed      *string `json:"lastVacuumed" jsonschema:"last vacuumed time as RFC3339, null when unknown"`
+	CreatedAt         *string `json:"createdAt" jsonschema:"creation time as RFC3339, null when unknown"`
+	Engine            *string `json:"engine" jsonschema:"storage engine, null when unknown"`
+	NextAutoIncrement *int64  `json:"nextAutoIncrement" jsonschema:"next auto-increment value, null when unknown"`
+}
+
+func (t *tools) tableStats(ctx context.Context, _ *sdkmcp.CallToolRequest, input tableStatsInput) (_ *sdkmcp.CallToolResult, out tableStatsOutput, err error) {
+	name := strings.TrimSpace(input.Name)
+	start := time.Now()
+	defer func() {
+		e := Event{Event: "tool_call", Tool: "table_stats", Dataset: name, DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			e.Outcome = "error"
+			e.Error = err.Error()
+		} else {
+			e.Outcome = "ok"
+		}
+		t.record(e)
+	}()
+	if name == "" {
+		return nil, tableStatsOutput{}, fmt.Errorf("name must not be empty")
+	}
+	ds, err := dataset.Lookup(ctx, t.client, t.configDatasets, t.datasource, name)
+	if err != nil {
+		return nil, tableStatsOutput{}, err
+	}
+	if ds.Kind == dataset.KindDataset {
+		return nil, tableStatsOutput{}, fmt.Errorf("%q is a sql dataset; statistics are for tables", ds.Name)
+	}
+	backing := backingTable(ds)
+	entries, err := t.client.ListTables(ctx)
+	if err != nil {
+		return nil, tableStatsOutput{}, err
+	}
+	for _, entry := range entries {
+		if entry.Name == backing && entry.Kind == db.KindView {
+			return nil, tableStatsOutput{}, fmt.Errorf("%q is a view; statistics are for tables", backing)
+		}
+	}
+	provider, ok := t.client.(db.StatsProvider)
+	if !ok {
+		return nil, tableStatsOutput{}, fmt.Errorf("statistics are not available for this database")
+	}
+	stats, err := provider.TableStats(ctx, backing)
+	if err != nil {
+		return nil, tableStatsOutput{}, err
+	}
+	return nil, tableStatsOutput{
+		Table:             backing,
+		RowEstimate:       stats.RowEstimate,
+		TotalBytes:        stats.TotalBytes,
+		TableBytes:        stats.TableBytes,
+		IndexBytes:        stats.IndexBytes,
+		FreeBytes:         stats.FreeBytes,
+		Description:       optionalString(stats.Description),
+		LastAnalyzed:      optionalTime(stats.LastAnalyzed),
+		LastVacuumed:      optionalTime(stats.LastVacuumed),
+		CreatedAt:         optionalTime(stats.CreatedAt),
+		Engine:            optionalString(stats.Engine),
+		NextAutoIncrement: stats.NextAutoIncr,
+	}, nil
+}
+
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func optionalTime(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	formatted := t.UTC().Format(time.RFC3339)
+	return &formatted
 }
 
 // bindValue converts a JSON-decoded tool argument value into the Go value

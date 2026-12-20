@@ -56,6 +56,7 @@ func newRootCommand() *cobra.Command {
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
+	root.PersistentFlags().Bool("schema-only", false, "Expose only the schema and catalog statistics; row data is unavailable")
 	root.PersistentFlags().String("debug-log", "", "Append credential-resolution lines to this file (0600, names only, never secrets)")
 
 	serve := &cobra.Command{
@@ -86,6 +87,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
+	schemaOnly, _ := cmd.Flags().GetBool("schema-only")      // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, err := selectedDatasource(cmd)
 	if err != nil {
@@ -98,6 +100,9 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	cfg, loadedConfigPath, err := loadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+	if config.SchemaOnlyDatasource(cfg.Datasources, datasourceName) {
+		schemaOnly = true
 	}
 
 	if queryLogPath == "" {
@@ -158,6 +163,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		QueryLogSink:     queryLogSink,
 		NoAsk:            noAsk,
 		Trace:            trace,
+		SchemaOnly:       schemaOnly,
 	}
 
 	// A headless run cannot render the TUI, so surface the connection error

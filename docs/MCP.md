@@ -71,13 +71,14 @@ A typical client configuration looks like this:
 }
 ```
 
-Phase 1 exposes three tools:
+Phase 1 exposes four tools:
 
 | Tool | Input | Returns |
 |---|---|---|
 | `list_datasets` | none | Every addressable dataset with its kind and backing table |
 | `describe_dataset` | `name` | Columns, primary key, indexes, outbound foreign keys, and tables that reference this one |
 | `query_dataset` | `name`, `page`, `pageSize`, `filters`, `sort`, `columns`, `params` | One page of rows plus pagination totals |
+| `table_stats` | `name` | Row estimate, byte sizes, and other catalog statistics for a table-backed dataset |
 
 The tool set mirrors what a person does in the TUI. List what exists. Describe
 one dataset. Read a page, then the next. `describe_dataset` resolves names the
@@ -87,6 +88,14 @@ datasets, tables, views, and perspectives share one name space.
 `query_dataset` applies a perspective preset the same way the CLI does. A
 filter passed in the call replaces the preset filter on the same column. Other
 preset filters stay in force.
+
+`table_stats` takes a table-backed dataset name and returns the same catalog
+statistics as `datacow schema stats`. It is available in every mode.
+
+With `--schema-only`, or a datasource with `schema_only: true` in config, the
+server drops `query_dataset`. `list_datasets` carries `schemaOnly: true` in
+this mode, and describing a saved SQL dataset fails because it needs a probe
+query.
 
 Limits and connection rules for phase 1:
 
@@ -227,7 +236,7 @@ Two additions need core work before any adapter work:
 - A related-rows lookup in core. The TUI can already drill along a foreign
   key. A `get_related` tool needs that path as a core function that takes a
   key value and returns the related page. Until core owns it, the adapter
-  stays at three tools.
+  stays at four tools.
 - A decision on arbitrary read-only SQL. If datacow ever offers it, it ships
   behind an explicit launch flag, with a SELECT-only check, a statement
   timeout, and the same row cap as `query_dataset`. The read-only session
