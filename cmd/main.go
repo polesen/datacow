@@ -46,6 +46,7 @@ func newRootCommand() *cobra.Command {
 	root.SuggestionsMinimumDistance = 2
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
+	root.PersistentFlags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
@@ -77,6 +78,10 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
+	datasourceName, err := selectedDatasource(cmd)
+	if err != nil {
+		return err
+	}
 
 	trace, closeTrace := openTraceLog(debugLogPath)
 	defer closeTrace()
@@ -102,6 +107,19 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	case connStr != "":
 		// Explicit connection string — connect immediately, ignore config datasources.
 		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, nil, noAsk, trace)
+		if client != nil {
+			defer func() { _ = client.Close() }()
+		}
+
+	case datasourceName != "":
+		// Explicitly selected datasource — connect immediately.
+		ds, ok := findDatasource(cfg, datasourceName)
+		if !ok {
+			return unknownObjectError(unknownDatasourceError(cfg, datasourceName))
+		}
+		connStr = ds.ConnectionString
+		activeDatasource = ds.Name
+		client, connErr = connectWithPrompt(ds.Name, connStr, credentialSource(ds), tlsOptions(ds.TLS), noAsk, trace)
 		if client != nil {
 			defer func() { _ = client.Close() }()
 		}

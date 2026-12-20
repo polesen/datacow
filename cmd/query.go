@@ -32,7 +32,6 @@ func addQueryFlags(cmd *cobra.Command) {
 	cmd.Flags().String("columns", "", "comma-separated column names to select")
 	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped or exporting)")
 	cmd.Flags().String("dataset", "", "dataset to use when no positional argument is given; combining the two is an error")
-	cmd.Flags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
 	cmd.Flags().StringArray("param", nil, "query variable: name=value (repeatable)")
 }
 
