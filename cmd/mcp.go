@@ -33,6 +33,7 @@ func newMCPCommand() *cobra.Command {
 	}
 	cmd.Flags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
 	cmd.Flags().String("audit-log", "", "append a metadata-only JSONL audit log of MCP sessions and tool calls to this file (0600)")
+	cmd.AddCommand(newMCPInstallCommand())
 	return cmd
 }
 
