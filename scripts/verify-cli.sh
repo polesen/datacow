@@ -543,6 +543,38 @@ else
   sed 's/^/     /' "$WORK/commands_list.err" "$WORK/commands_list.json"
 fi
 
+# skill install --dry-run prints the plan and writes nothing. The harness name
+# is capitalized here to pin the lowercase normalization mcp install also does.
+mkdir -p "$WORK/skill-dryrun"
+code=0
+(cd "$WORK/skill-dryrun" && "$BIN" skill install --dry-run --harness Claude) \
+  >"$WORK/skill_dryrun.out" 2>"$WORK/skill_dryrun.err" || code=$?
+if [ "$code" -eq 0 ] && grep -qF "would install" "$WORK/skill_dryrun.out" \
+  && [ ! -e "$WORK/skill-dryrun/.claude/skills/datacow/SKILL.md" ]; then
+  pass "skill install dry-run writes nothing"
+else
+  fail "skill install dry-run writes nothing (exit $code)"
+  sed 's/^/     /' "$WORK/skill_dryrun.err" "$WORK/skill_dryrun.out"
+fi
+
+# mcp install --dry-run prints the harness command and writes nothing.
+cat >"$WORK/mcpinstall.yaml" <<'YAML'
+datasources:
+  - name: sample
+    connection_string: "sqlite://.tmp/datacow_sample.db"
+YAML
+code=0
+(cd "$WORK/skill-dryrun" && "$BIN" mcp install --config="$WORK/mcpinstall.yaml" \
+  --harness claude --scope project --datasource sample --dry-run) \
+  >"$WORK/mcpinstall.out" 2>"$WORK/mcpinstall.err" || code=$?
+if [ "$code" -eq 0 ] && grep -qF "claude mcp add" "$WORK/mcpinstall.out" \
+  && [ ! -e "$WORK/skill-dryrun/.mcp.json" ]; then
+  pass "mcp install dry-run prints command and writes nothing"
+else
+  fail "mcp install dry-run prints command and writes nothing (exit $code)"
+  sed 's/^/     /' "$WORK/mcpinstall.err" "$WORK/mcpinstall.out"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "verify-cli: $failures check(s) failed; output in $WORK" >&2
   exit 1

@@ -315,9 +315,12 @@ and `.claude/skills/datacow/SKILL.md`. Use `--harness claude` to write only the
 Claude Code location, and repeat `--harness` (or comma-separate the names) for
 any other harness. After upgrading datacow, rerun `datacow skill install` to
 update the copy. `datacow skill check` reports whether an installed copy still
-matches the binary. `datacow commands list -o json` names every command and
-flag for discovery. Hosts that prefer tools over the CLI can run
-`datacow mcp` instead; see `docs/MCP.md`.
+matches the binary. `datacow skill install --dry-run` previews the writes
+without doing them. `datacow commands list -o json` names every command and
+flag for discovery. Register the MCP server with a harness by running
+`datacow mcp install --harness claude --datasource sample`; a host that
+supports the MCP skills extension also picks the skill up from the server
+itself. See `docs/MCP.md`.
 
 ### Keybindings
 

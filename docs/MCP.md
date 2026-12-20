@@ -190,7 +190,9 @@ skills package, the methods are registered as custom methods in
 releases, registration swaps to it in that one file. With `--audit-log` set,
 a successful `skills/get` records a `skill_read` event naming the skill.
 The same bytes install to disk with `datacow skill install` and print with
-`datacow skill show`.
+`datacow skill show`. Pair the two installs: `mcp install` registers the
+server in a harness, and `skill install` puts the workflow instructions
+next to it for harnesses that read skills from disk instead.
 
 ## Security rules that carry into every phase
 
