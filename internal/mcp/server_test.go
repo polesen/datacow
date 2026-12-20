@@ -84,6 +84,7 @@ func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
 func newMCPClientWithLogCapture(t *testing.T) (*sdkmcp.ClientSession, *logCapture) {
 	t.Helper()
 	capture := &logCapture{}
+	//lint:ignore SA1019 MCP logging is current in protocol 2025-11-25. The SDK deprecates it only for 2026-07-28 (SEP-2577).
 	session := newMCPClientWithOptions(t, &sdkmcp.ClientOptions{LoggingMessageHandler: capture.handler})
 	return session, capture
 }
@@ -124,6 +125,7 @@ func newMCPClientWithOptions(t *testing.T, clientOpts *sdkmcp.ClientOptions) *sd
 		t.Fatalf("connect server: %v", err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
+	//lint:ignore SA1019 MCP logging is current in protocol 2025-11-25. The SDK deprecates it only for 2026-07-28 (SEP-2577).
 	server.BindLogger(slog.New(sdkmcp.NewLoggingHandler(serverSession, nil)))
 
 	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "test"}, clientOpts).Connect(ctx, clientTransport, nil)
@@ -415,6 +417,7 @@ func TestAC_MCPToolsListAndQuery(t *testing.T) {
 
 func TestLoggingDebugQueryInfoOmitsFilterValue(t *testing.T) {
 	session, capture := newMCPClientWithLogCapture(t)
+	//lint:ignore SA1019 MCP logging is current in protocol 2025-11-25. The SDK deprecates it only for 2026-07-28 (SEP-2577).
 	if err := session.SetLoggingLevel(context.Background(), &sdkmcp.SetLoggingLevelParams{Level: "debug"}); err != nil {
 		t.Fatalf("set logging level: %v", err)
 	}
@@ -450,6 +453,7 @@ func TestLoggingDebugQueryInfoOmitsFilterValue(t *testing.T) {
 
 func TestLoggingErrorLevelSuppressesInfoAndSendsFailures(t *testing.T) {
 	session, capture := newMCPClientWithLogCapture(t)
+	//lint:ignore SA1019 MCP logging is current in protocol 2025-11-25. The SDK deprecates it only for 2026-07-28 (SEP-2577).
 	if err := session.SetLoggingLevel(context.Background(), &sdkmcp.SetLoggingLevelParams{Level: "error"}); err != nil {
 		t.Fatalf("set logging level: %v", err)
 	}

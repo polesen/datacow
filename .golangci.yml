@@ -7,9 +7,15 @@ linters:
     - ineffassign
     - staticcheck
     - unused
-
-issues:
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+      # MCP logging is current in protocol 2025-11-25, which datacow negotiates.
+      # The SDK deprecates it only for 2026-07-28 (SEP-2577). The matching
+      # //lint:ignore comments carry the same reason for standalone staticcheck.
+      - path: (cmd/mcp\.go|internal/mcp/server_test\.go)
+        linters:
+          - staticcheck
+        text: 'deprecated: the logging feature is deprecated'

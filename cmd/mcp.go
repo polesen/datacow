@@ -47,6 +47,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	// The logging handler needs the session, which only exists after Connect.
+	//lint:ignore SA1019 MCP logging is current in protocol 2025-11-25, which datacow negotiates. The SDK deprecates it only for 2026-07-28 (SEP-2577).
 	server.BindLogger(slog.New(sdkmcp.NewLoggingHandler(ss, &sdkmcp.LoggingHandlerOptions{LoggerName: "datacow"})))
 	closed := make(chan error, 1)
 	go func() {
@@ -54,9 +55,11 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	}()
 	select {
 	case <-cmd.Context().Done():
-		ss.Close()
-		<-closed
-		err = cmd.Context().Err()
+		_ = ss.Close() // already closing on context cancel; shutdown proceeds either way
+		err = <-closed
+		if err == nil {
+			err = cmd.Context().Err()
+		}
 	case err = <-closed:
 	}
 	if hostStopped(cmd.Context(), err) {

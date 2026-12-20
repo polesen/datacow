@@ -42,6 +42,9 @@ func (s *Server) BindLogger(l *slog.Logger) {
 	s.tools.logger.Store(l)
 }
 
+// Handlers call the plain Logger methods, not the Context variants. The
+// request context carries an empty per-request log level, which suppresses
+// records before the session level from logging/setLevel is consulted.
 func (t *tools) log() *slog.Logger {
 	if l := t.logger.Load(); l != nil {
 		return l
@@ -97,6 +100,7 @@ type listDatasetsOutput struct {
 func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ listDatasetsInput) (*sdkmcp.CallToolResult, listDatasetsOutput, error) {
 	entries, err := dataset.NewResolver(t.client, t.configDatasets, t.datasource).Resolve(ctx)
 	if err != nil {
+		t.log().Error("list_datasets failed", "error", err.Error())
 		return nil, listDatasetsOutput{}, err
 	}
 	out := listDatasetsOutput{Datasets: make([]datasetEntry, 0, len(entries))}
@@ -265,6 +269,7 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 
 	ds, err := dataset.Lookup(ctx, t.client, t.configDatasets, t.datasource, name)
 	if err != nil {
+		t.log().Error("query_dataset failed", "dataset", name, "error", err.Error())
 		return nil, queryDatasetOutput{}, err
 	}
 	start := time.Now()
