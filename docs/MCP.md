@@ -51,7 +51,7 @@ protection as a human at the CLI, with no extra code.
 Phase 1 is one new command:
 
 ```
-datacow mcp [--datasource NAME] [--connection-string DSN] [--config PATH]
+datacow mcp [--datasource NAME] [--connection-string DSN] [--config PATH] [--audit-log PATH]
 ```
 
 The command uses the persistent flags the other headless commands use. It
@@ -107,6 +107,17 @@ Limits and connection rules for phase 1:
 - Every tool carries read-only and idempotent annotations and a closed-world
   annotation. Annotations are hints for the host approval prompt. The
   enforcement is the read-only session that `db.Connect` opens.
+
+With `--audit-log PATH`, the server appends one JSON object per line to PATH,
+creating it with mode 0600 if needed. Each line is one event, either a
+`session_start` with the client name, client version, and protocol version,
+or a `tool_call` with the tool name, the dataset name where the tool takes
+one, the outcome, the duration, and a row or dataset count on success.
+Records are metadata only. Error text from a failed call is recorded, because
+it names the problem, such as an unknown column. Argument values, filter
+values, and row data are never recorded. When the flag is absent, no audit
+file is written, and if PATH cannot be opened the server warns on stderr,
+disables the audit log, and keeps serving.
 
 ## Security rules that carry into every phase
 

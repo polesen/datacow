@@ -127,6 +127,7 @@ datacow mcp [--datasource <name>]
 | Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
 | MCP tools | `datacow mcp` over stdio | `list_datasets`, `describe_dataset`, `query_dataset`; read-only annotations; page size capped at 200; perspective presets apply as in `datacow query` | `TestAC_MCPToolsListAndQuery`, `internal/mcp/server_test.go` |
 | MCP start failure | `datacow mcp` with no connection configured | The command fails before any protocol output; stdout stays empty | `TestAC_MCPNoConnectionFailsBeforeProtocol`, `cmd/mcp_test.go` |
+| MCP audit log | `datacow mcp --audit-log PATH` | Appends one JSON object per line (0600) for session starts and tool calls; metadata only, so filter values and rows never appear; error text from a failed call is recorded | `TestAuditLogRecordsSessionStart`, `TestAuditLogRecordsToolCalls`, `TestAuditLogErrorsRecordedWithoutValues`, `internal/mcp/server_test.go` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 
