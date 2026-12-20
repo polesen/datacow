@@ -300,6 +300,28 @@ Exit codes are stable for scripts:
 | 3 | unknown dataset, table, or datasource |
 | 4 | connection or authentication failure |
 
+### For AI agents
+
+Datacow ships the skill an agent needs to use it well. Print it with
+`datacow skill show`. Install it into a project with:
+
+```bash
+datacow skill install
+datacow skill install --scope user
+```
+
+The project install is the default. It writes `.agents/skills/datacow/SKILL.md`
+and `.claude/skills/datacow/SKILL.md`. Use `--harness claude` to write only the
+Claude Code location, and repeat `--harness` (or comma-separate the names) for
+any other harness. After upgrading datacow, rerun `datacow skill install` to
+update the copy. `datacow skill check` reports whether an installed copy still
+matches the binary. `datacow skill install --dry-run` previews the writes
+without doing them. `datacow commands list -o json` names every command and
+flag for discovery. Register the MCP server with a harness by running
+`datacow mcp install --harness claude --datasource sample`; a host that
+supports the MCP skills extension also picks the skill up from the server
+itself. See `docs/MCP.md`.
+
 ### Keybindings
 
 | Key | Action |

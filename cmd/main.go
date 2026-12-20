@@ -30,8 +30,14 @@ func main() {
 
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
-		Use:          "datacow",
-		Short:        "Like k9s or lazygit, but for databases.",
+		Use:   "datacow",
+		Short: "Like k9s or lazygit, but for databases.",
+		Long: "Like k9s or lazygit, but for databases.\n\n" +
+			"Without a subcommand, datacow starts the TUI. The subcommands are\n" +
+			"headless: they print rows for scripts, with JSON lines when piped.\n" +
+			"`datacow mcp` serves the read-only MCP tools over stdio. Agents\n" +
+			"should run `datacow skill show` for the workflow and\n" +
+			"`datacow commands list -o json` to discover every command.",
 		Version:      version,
 		SilenceUsage: true,
 		Args:         rootArgs,
@@ -70,6 +76,8 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newQueryCommand())
 	root.AddCommand(newExportCommand())
 	root.AddCommand(newMCPCommand())
+	root.AddCommand(newSkillCommand())
+	root.AddCommand(newCommandsCommand())
 	return root
 }
 

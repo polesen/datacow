@@ -12,6 +12,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/polesen/datacow/internal/core/agent"
 	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
@@ -38,11 +39,13 @@ func (t *tools) record(e Event) {
 }
 
 // New returns an MCP server bound to client, serving exactly the
-// list_datasets, describe_dataset, and query_dataset tools. version is
-// reported as the server version. datasource and description state which
+// list_datasets, describe_dataset, and query_dataset tools plus the
+// embedded datacow skill. version is reported as the server version and
+// stamped into the skill. datasource and description state which
 // datasource the tools serve and what it holds, and either may be empty.
-// audit may be nil, which disables audit recording.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, audit AuditSink) *sdkmcp.Server {
+// audit may be nil, which disables audit recording. An error is returned
+// when the embedded skill fails to load or register.
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, audit AuditSink) (*sdkmcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
@@ -52,7 +55,10 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	if identity != "" {
 		prefix = identity + " "
 	}
+	capabilities := &sdkmcp.ServerCapabilities{}
+	capabilities.AddExtension(skillsExtensionName, map[string]any{"directoryRead": true})
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, &sdkmcp.ServerOptions{
+		Capabilities: capabilities,
 		InitializedHandler: func(_ context.Context, req *sdkmcp.InitializedRequest) {
 			e := Event{Event: "session_start"}
 			if req != nil && req.Session != nil {
@@ -82,7 +88,15 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 		Description: prefix + "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
 		Annotations: readOnlyAnnotations(),
 	}, t.queryDataset)
-	return server
+
+	skill, err := agent.Load(version)
+	if err != nil {
+		return nil, err
+	}
+	if err := registerSkills(server, skill, t); err != nil {
+		return nil, err
+	}
+	return server, nil
 }
 
 // identitySentence states which datasource the tools serve. It is empty when

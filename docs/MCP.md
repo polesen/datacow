@@ -119,7 +119,7 @@ values, and row data are never recorded. When the flag is absent, no audit
 file is written, and if PATH cannot be opened the server warns on stderr,
 disables the audit log, and keeps serving.
 
-### Installing into an agent tool
+<### Installing into an agent tool
 
 ```
 datacow mcp install --harness claude [--harness opencode] [--scope user|project]
@@ -168,6 +168,31 @@ datasources:
     description: Sample shop orders and customers
     connection_string: postgres://datacow@127.0.0.1:5432/sample
 ```
+## Skills extension (Beta)
+
+The server also declares the MCP skills extension
+(`io.modelcontextprotocol/skills`) with `directoryRead: true`, and declares
+the `resources` capability the extension depends on. It serves one embedded
+skill, `datacow`, at `skill://datacow/SKILL.md`, plus the `skill://datacow`
+directory resource. The skill is datacow-authored and version-stamped: the
+manifest entry carries the rendered frontmatter verbatim and one resource
+whose SHA-256 digest and size are computed from the rendered bytes at
+startup, so the manifest cannot disagree with the served content. Row data
+keeps the security rules below unchanged.
+
+The extension methods are `skills/list` (one skill, never paginated),
+`skills/get` (the same entry by URI), and `resources/directory/read` (the
+children of `skill://datacow`). An unrecognised skill or directory URI
+returns `-32602` naming the URI. Every result sets `resultType: complete`,
+`ttlMs`, and `cacheScope` explicitly. Because go-sdk v1.9.1 has no native
+skills package, the methods are registered as custom methods in
+`internal/mcp/skills.go`; when the native `extensions/skills` package
+releases, registration swaps to it in that one file. With `--audit-log` set,
+a successful `skills/get` records a `skill_read` event naming the skill.
+The same bytes install to disk with `datacow skill install` and print with
+`datacow skill show`. Pair the two installs: `mcp install` registers the
+server in a harness, and `skill install` puts the workflow instructions
+next to it for harnesses that read skills from disk instead.
 
 ## Security rules that carry into every phase
 
