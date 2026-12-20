@@ -42,12 +42,16 @@ func newSkillCommand() *cobra.Command {
 			"and claude harnesses. Files are copies, never symlinks. Current\n" +
 			"copies are left untouched, outdated copies are updated in place,\n" +
 			"and modified or foreign copies are refused unless --force is set.\n" +
-			"Rerun install after upgrading datacow to update the skill.",
+			"Every target is checked before anything is written, so one refused\n" +
+			"target leaves the rest untouched. --dry-run prints the plan and\n" +
+			"writes nothing. Rerun install after upgrading datacow to update\n" +
+			"the skill.",
 		Args: noArgs,
 		RunE: runSkillInstall,
 	}
 	addSkillTargetFlags(install)
 	install.Flags().Bool("force", false, "overwrite modified or foreign copies")
+	install.Flags().Bool("dry-run", false, "print the plan without writing anything")
 
 	check := &cobra.Command{
 		Use:   "check",
@@ -88,7 +92,29 @@ func runSkillInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
-	force, _ := cmd.Flags().GetBool("force") // error only if flag unregistered or wrong type, impossible here
+	force, _ := cmd.Flags().GetBool("force")    // error only if flag unregistered or wrong type, impossible here
+	dryRun, _ := cmd.Flags().GetBool("dry-run") // same
+
+	if dryRun {
+		results, err := agent.Plan(targets, version, force)
+		r := &reportWriter{w: cmd.OutOrStdout()}
+		for _, result := range results {
+			switch {
+			case result.Status == agent.StatusCurrent:
+				r.printf("current %s (version %s)\n", result.Target.Path(), result.InstalledVersion)
+			case result.Status == agent.StatusOutdated:
+				r.printf("would update %s (version %s -> %s)\n", result.Target.Path(), result.InstalledVersion, version)
+			case (result.Status == agent.StatusModified || result.Status == agent.StatusForeign) && !force:
+				r.printf("refused %s (%s)\n", result.Target.Path(), result.Status)
+			default:
+				r.printf("would install %s\n", result.Target.Path())
+			}
+		}
+		if err != nil {
+			return err
+		}
+		return r.err
+	}
 
 	results, err := agent.Install(targets, skill.Content, version, force)
 	r := &reportWriter{w: cmd.OutOrStdout()}
@@ -148,7 +174,7 @@ func skillTargets(cmd *cobra.Command) ([]agent.Target, error) {
 	harness := make([]string, 0, len(harnessFlag))
 	for _, value := range harnessFlag {
 		for _, name := range strings.Split(value, ",") {
-			if name = strings.TrimSpace(name); name != "" {
+			if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
 				harness = append(harness, name)
 			}
 		}

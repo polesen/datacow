@@ -128,8 +128,8 @@ func (t Target) Path() string {
 // harness is named.
 var defaultHarnesses = []string{"agents", "claude"}
 
-// validHarnesses lists every harness Targets accepts.
-var validHarnesses = []string{"agents", "claude", "codex", "opencode", "cursor", "copilot", "gemini"}
+// knownHarnesses lists every harness Targets accepts.
+var knownHarnesses = []string{"agents", "claude", "codex", "opencode", "cursor", "copilot", "gemini"}
 
 // Targets resolves harnesses to skills roots for scope. An empty harness
 // list means the default harnesses. Duplicate roots are returned once, in
@@ -140,7 +140,7 @@ func Targets(scope Scope, harness []string, homeDir, cwd, xdgConfigHome string) 
 		names = defaultHarnesses
 	}
 	if scope != ScopeProject && scope != ScopeUser {
-		return nil, fmt.Errorf("unknown scope %q (use project or user)", scope)
+		return nil, fmt.Errorf("unknown scope %q (use user or project)", scope)
 	}
 	seen := make(map[string]bool)
 	var targets []Target
@@ -193,7 +193,7 @@ func harnessDir(scope Scope, harness, homeDir, cwd, xdgConfigHome string) (strin
 			suffix = []string{".copilot", "skills"}
 		}
 	default:
-		return "", fmt.Errorf("unknown harness %q (valid harnesses: %s)", harness, strings.Join(validHarnesses, ", "))
+		return "", fmt.Errorf("unknown harness %q (valid harnesses: %s)", harness, strings.Join(knownHarnesses, ", "))
 	}
 	if scope == ScopeProject {
 		if cwd == "" {
@@ -265,10 +265,10 @@ type Result struct {
 	Wrote            bool
 }
 
-// Install writes content to every writable target, processing all of
-// them even when some refuse. Modified and foreign copies are refused
-// unless force is set. A current target is left untouched.
-func Install(targets []Target, content, version string, force bool) ([]Result, error) {
+// Plan reports the status of every target and the error Install would
+// return before writing anything, without writing. Modified and foreign
+// copies refuse unless force is set, matching Install.
+func Plan(targets []Target, version string, force bool) ([]Result, error) {
 	results := make([]Result, 0, len(targets))
 	var refused []string
 	var problems []string
@@ -278,34 +278,50 @@ func Install(targets []Target, content, version string, force bool) ([]Result, e
 		result.Status, result.InstalledVersion = status, installedVersion
 		if err != nil {
 			problems = append(problems, err.Error())
-			results = append(results, result)
-			continue
-		}
-		if status == StatusCurrent {
-			results = append(results, result)
-			continue
-		}
-		if (status == StatusModified || status == StatusForeign) && !force {
+		} else if (status == StatusModified || status == StatusForeign) && !force {
 			refused = append(refused, target.Path())
-			results = append(results, result)
-			continue
-		}
-		if err := writeFile(target, content); err != nil {
-			problems = append(problems, fmt.Sprintf("write %s: %v", target.Path(), err))
-		} else {
-			result.Wrote = true
 		}
 		results = append(results, result)
 	}
+	return results, joinFailures(refused, problems)
+}
+
+// Install plans every target first, then writes content to each target
+// that is not current. When the plan refuses any target or cannot read
+// one, nothing is written, so the targets never end up half updated.
+// A current target is left untouched.
+func Install(targets []Target, content, version string, force bool) ([]Result, error) {
+	results, err := Plan(targets, version, force)
+	if err != nil {
+		return results, err
+	}
+	var problems []string
+	for i := range results {
+		if results[i].Status == StatusCurrent {
+			continue
+		}
+		if err := writeFile(results[i].Target, content); err != nil {
+			problems = append(problems, fmt.Sprintf("write %s: %v", results[i].Target.Path(), err))
+		} else {
+			results[i].Wrote = true
+		}
+	}
+	if len(problems) > 0 {
+		return results, errors.New(strings.Join(problems, "; "))
+	}
+	return results, nil
+}
+
+func joinFailures(refused, problems []string) error {
 	var failures []string
 	if len(refused) > 0 {
 		failures = append(failures, fmt.Sprintf("refusing to overwrite modified or foreign skill at %s; rerun with --force to overwrite", strings.Join(refused, ", ")))
 	}
 	failures = append(failures, problems...)
-	if len(failures) > 0 {
-		return results, errors.New(strings.Join(failures, "; "))
+	if len(failures) == 0 {
+		return nil
 	}
-	return results, nil
+	return errors.New(strings.Join(failures, "; "))
 }
 
 func writeFile(t Target, content string) error {
