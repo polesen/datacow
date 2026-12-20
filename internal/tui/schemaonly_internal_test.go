@@ -52,6 +52,31 @@ func TestSchemaOnlyFromDatasourceConfig(t *testing.T) {
 	}
 }
 
+func TestSchemaOnlySkipsVariablesPrompt(t *testing.T) {
+	a := New(Config{Version: "test", SchemaOnly: true}, &stubClient{}, nil)
+	a.width, a.height = 120, 40
+
+	ds := dataset.Dataset{
+		Name:      "recent",
+		Kind:      dataset.KindDataset,
+		SQL:       "select * from users where id > :min_id",
+		Variables: []dataset.Variable{{Name: "min_id"}},
+	}
+	cmd := a.openDatasetOrPrompt(ds)
+	if cmd != nil {
+		t.Errorf("openDatasetOrPrompt cmd = %v, want nil", cmd)
+	}
+	if a.screen == screenVariables {
+		t.Error("variables prompt opened in schema-only mode, want it skipped")
+	}
+	if a.rowBrowserReady {
+		t.Error("row browser ready in schema-only mode, want not ready")
+	}
+	if !strings.Contains(a.statusMsg, "schema-only") {
+		t.Errorf("statusMsg = %q, want a schema-only message", a.statusMsg)
+	}
+}
+
 func TestSchemaOnlyOffOpensRowBrowser(t *testing.T) {
 	a := New(Config{Version: "test"}, &stubClient{}, nil)
 	a.width, a.height = 120, 40

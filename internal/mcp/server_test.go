@@ -278,6 +278,9 @@ func TestMCPSchemaOnlyTools(t *testing.T) {
 				t.Errorf("tool %s description does not state schema-only mode: %q", tool.Name, tool.Description)
 			}
 		}
+		if strings.Contains(tool.Description, "query_dataset") {
+			t.Errorf("tool %s description mentions query_dataset in schema-only mode: %q", tool.Name, tool.Description)
+		}
 	}
 	if names["query_dataset"] {
 		t.Error("tools/list includes query_dataset in schema-only mode")

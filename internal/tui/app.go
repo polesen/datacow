@@ -433,6 +433,10 @@ func (a *App) openRowBrowser(ds dataset.Dataset) tea.Cmd {
 // can be accepted or overridden. A dataset with no variables goes straight into
 // the row browser.
 func (a *App) openDatasetOrPrompt(ds dataset.Dataset) tea.Cmd {
+	if a.schemaOnly {
+		a.statusMsg = db.ErrSchemaOnly.Error()
+		return nil
+	}
 	if ds.Kind == dataset.KindDataset {
 		vars := ds.QueryVariables()
 		if len(vars) > 0 {

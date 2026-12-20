@@ -58,8 +58,14 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 		prefix = identity + " "
 	}
 	schemaOnlyNote := ""
+	acceptsList := "describe_dataset and query_dataset"
+	describeIntro := "Describe one dataset by name before querying it. "
+	sqlDescribeNote := "For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. "
 	if schemaOnly {
 		schemaOnlyNote = "Schema-only mode: row data is not available. "
+		acceptsList = "describe_dataset and table_stats"
+		describeIntro = "Describe one dataset by name. "
+		sqlDescribeNote = "Describing a saved SQL dataset fails in this mode because it needs a probe query. "
 	}
 	capabilities := &sdkmcp.ServerCapabilities{}
 	capabilities.AddExtension(skillsExtensionName, map[string]any{"directoryRead": true})
@@ -81,12 +87,12 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	})
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_datasets",
-		Description: prefix + schemaOnlyNote + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
+		Description: prefix + schemaOnlyNote + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names " + acceptsList + " accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
 		Annotations: readOnlyAnnotations(),
 	}, t.listDatasets)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "describe_dataset",
-		Description: prefix + schemaOnlyNote + "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
+		Description: prefix + schemaOnlyNote + describeIntro + "Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. " + sqlDescribeNote + "Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
 	if schemaOnly {
