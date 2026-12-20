@@ -6,8 +6,9 @@ Current stories live in [`plan/stories/`](stories/). Parked ideas live in
 
 ## Now
 
-- [`mcp-server`](stories/mcp-server.md). Phase 1 MCP server over stdio.
-  Direction in [`docs/MCP.md`](../docs/MCP.md).
+No story is in progress. The agent skill, the MCP server, query variables,
+and the filter dialog redesign shipped in December 2026. See
+[`docs/HISTORY.md`](../docs/HISTORY.md).
 
 ## Later
 
