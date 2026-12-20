@@ -50,7 +50,10 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 	if len(audit) > 0 {
 		sink = audit[0]
 	}
-	server := datacowmcp.New(client, nil, "", "test", sink)
+	server, err := datacowmcp.New(client, nil, "", "test", sink)
+	if err != nil {
+		t.Fatalf("new mcp server: %v", err)
+	}
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
