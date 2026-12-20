@@ -121,7 +121,7 @@ datacow skill check
 
 The default project install writes `.agents/skills/datacow/SKILL.md` and `.claude/skills/datacow/SKILL.md`. Repeat `--harness` to target other harnesses. `skill check` reports whether an installed copy still matches the binary. Rerun `skill install` after upgrading datacow to update the copy. `skill show` prints the skill text to stdout.
 
-Register the MCP server with an agent tool, then point the agent at a configured datasource.
+<Register the MCP server with an agent tool, then point the agent at a configured datasource.
 
 ```bash
 datacow mcp install --harness claude --datasource sample
@@ -134,6 +134,19 @@ datacow mcp --datasource sample
 The server exposes three read-only tools. `list_datasets` names every addressable dataset. `describe_dataset` returns columns, keys, indexes, and foreign keys for one name. `query_dataset` reads one bounded page of rows, capped at 200 rows per page. There is no raw SQL tool. An agent works through dataset names, exactly as a person does in the TUI. Add `--audit-log PATH` to record metadata-only session and tool-call events, with no filter values and no row data.
 
 The MCP server also serves the embedded skill through the MCP skills extension, for hosts that support it. [docs/MCP.md](docs/MCP.md) documents the tools, the install scopes, and the security rules in full.
+
+#### Schema-only mode for agents
+
+Pass `--schema-only` to expose only the schema of a datasource. An agent can learn tables, columns, keys, relationships, and catalog sizes, and can never read row data. Set `schema_only: true` on a datasource in the config file for the same behavior on every run that uses that datasource, with no flag needed.
+
+```yaml
+datasources:
+  - name: sample
+    connection_string: postgres://datacow@127.0.0.1:5432/sample
+    schema_only: true
+```
+
+In schema-only mode `query` and `export` refuse with exit 2 and `export` creates no file. The TUI shows `schema-only` in the header and refuses to open the row browser. The MCP server drops `query_dataset`, states in its tool descriptions that row data is not available, carries `schemaOnly: true` in `list_datasets` output, and adds a `table_stats` tool. `datasets list`, `datasets describe`, the `schema` commands (including `schema stats`), and the TUI table info overlay keep working. Describing a saved SQL dataset fails in this mode because it needs a probe query.
 
 **Query log.** `--query-log PATH`, or `query_log:` in the config file, appends one JSON line per completed database operation to a `0600` file. Each line records the real SQL sent to the database and any bound values, so treat the file as private data.
 

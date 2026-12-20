@@ -88,6 +88,12 @@ datasets, tables, views, and perspectives share one name space.
 filter passed in the call replaces the preset filter on the same column. Other
 preset filters stay in force.
 
+With `--schema-only`, or a datasource with `schema_only: true` in config, the
+server drops `query_dataset` and serves `table_stats` instead. `table_stats`
+takes a table-backed dataset name and returns the same catalog statistics as
+`datacow schema stats`. `list_datasets` carries `schemaOnly: true` in this
+mode, and describing a saved SQL dataset fails because it needs a probe query.
+
 Limits and connection rules for phase 1:
 
 - `pageSize` defaults to the executor default of 50 and the server rejects
