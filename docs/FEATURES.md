@@ -95,6 +95,7 @@ datacow schema fks <table>
 datacow schema stats <table>
 datacow query [<dataset>]
 datacow export [<dataset>] --to <path>
+datacow mcp [--datasource <name>]
 ```
 
 | Flow | Command | Expected output | Tests |
@@ -124,6 +125,8 @@ datacow export [<dataset>] --to <path>
 | Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100, and a file export is never capped | `TestAC_CLI03_TTYPipePolicy`, `TestQueryCSVOnTerminalHasNoCap` |
 | Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
 | Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
+| MCP tools | `datacow mcp` over stdio | `list_datasets`, `describe_dataset`, `query_dataset`; read-only annotations; page size capped at 200; perspective presets apply as in `datacow query` | `TestAC_MCPToolsListAndQuery`, `internal/mcp/server_test.go` |
+| MCP start failure | `datacow mcp` with no connection configured | The command fails before any protocol output; stdout stays empty | `TestAC_MCPNoConnectionFailsBeforeProtocol`, `cmd/mcp_test.go` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 

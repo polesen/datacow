@@ -1,0 +1,326 @@
+// Package mcp serves datacow datasets as read-only MCP tools over stdio. It
+// is a thin boundary over the core library: validation that belongs to the
+// executor stays there, and this package only checks the shape of a tool
+// call.
+package mcp
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/polesen/datacow/internal/core/config"
+	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/render"
+	"github.com/polesen/datacow/internal/core/schema"
+)
+
+const maxPageSize = 200
+
+type tools struct {
+	client         db.Client
+	configDatasets []config.DatasetConfig
+	datasource     string
+}
+
+// New returns an MCP server bound to client, serving exactly the
+// list_datasets, describe_dataset, and query_dataset tools. version is
+// reported as the server version.
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string) *sdkmcp.Server {
+	if version == "" {
+		version = "dev"
+	}
+	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource}
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, nil)
+	sdkmcp.AddTool(server, &sdkmcp.Tool{
+		Name:        "list_datasets",
+		Description: "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
+		Annotations: readOnlyAnnotations(),
+	}, t.listDatasets)
+	sdkmcp.AddTool(server, &sdkmcp.Tool{
+		Name:        "describe_dataset",
+		Description: "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
+		Annotations: readOnlyAnnotations(),
+	}, t.describeDataset)
+	sdkmcp.AddTool(server, &sdkmcp.Tool{
+		Name:        "query_dataset",
+		Description: "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
+		Annotations: readOnlyAnnotations(),
+	}, t.queryDataset)
+	return server
+}
+
+func readOnlyAnnotations() *sdkmcp.ToolAnnotations {
+	closed := false
+	return &sdkmcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed}
+}
+
+type listDatasetsInput struct{}
+
+type datasetEntry struct {
+	Name  string `json:"name" jsonschema:"dataset name"`
+	Kind  string `json:"kind" jsonschema:"table, view, dataset, or perspective"`
+	Table string `json:"table" jsonschema:"backing table, empty when the dataset is its own table"`
+}
+
+type listDatasetsOutput struct {
+	Datasets []datasetEntry `json:"datasets" jsonschema:"every dataset list_datasets can address"`
+}
+
+func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ listDatasetsInput) (*sdkmcp.CallToolResult, listDatasetsOutput, error) {
+	entries, err := dataset.NewResolver(t.client, t.configDatasets, t.datasource).Resolve(ctx)
+	if err != nil {
+		return nil, listDatasetsOutput{}, err
+	}
+	out := listDatasetsOutput{Datasets: make([]datasetEntry, 0, len(entries))}
+	for _, entry := range entries {
+		table := backingTable(entry)
+		if table == entry.Name {
+			table = ""
+		}
+		out.Datasets = append(out.Datasets, datasetEntry{Name: entry.Name, Kind: string(entry.Kind), Table: table})
+	}
+	return nil, out, nil
+}
+
+type describeDatasetInput struct {
+	Name string `json:"name" jsonschema:"dataset name to describe, as returned by list_datasets"`
+}
+
+type columnOutput struct {
+	Name     string `json:"name" jsonschema:"column name"`
+	Type     string `json:"type" jsonschema:"column type, empty when unknown"`
+	Nullable *bool  `json:"nullable" jsonschema:"whether the column allows null, null when unknown"`
+}
+
+type indexOutput struct {
+	Name    string   `json:"name" jsonschema:"index name"`
+	Columns []string `json:"columns" jsonschema:"indexed columns in key order"`
+	Unique  bool     `json:"unique" jsonschema:"whether the index is unique"`
+}
+
+type foreignKeyOutput struct {
+	Column           string `json:"column" jsonschema:"column holding the foreign key"`
+	ReferencesTable  string `json:"referencesTable" jsonschema:"referenced table"`
+	ReferencesColumn string `json:"referencesColumn" jsonschema:"referenced column"`
+}
+
+type referencedByOutput struct {
+	FromTable  string `json:"fromTable" jsonschema:"table holding the foreign key"`
+	FromColumn string `json:"fromColumn" jsonschema:"column holding the foreign key"`
+	ToColumn   string `json:"toColumn" jsonschema:"column in this dataset that is referenced"`
+}
+
+type describeDatasetOutput struct {
+	Name         string               `json:"name" jsonschema:"dataset name"`
+	Kind         string               `json:"kind" jsonschema:"table, view, dataset, or perspective"`
+	Table        string               `json:"table,omitempty" jsonschema:"backing or parent table, omitted when it equals the dataset name"`
+	Columns      []columnOutput       `json:"columns" jsonschema:"columns in schema order"`
+	PrimaryKey   []string             `json:"primaryKey" jsonschema:"primary key columns in key order, empty when none, null for a saved SQL dataset"`
+	Indexes      []indexOutput        `json:"indexes" jsonschema:"indexes on the backing table, null for a saved SQL dataset"`
+	ForeignKeys  []foreignKeyOutput   `json:"foreignKeys" jsonschema:"outbound foreign keys, null for a saved SQL dataset"`
+	ReferencedBy []referencedByOutput `json:"referencedBy" jsonschema:"inbound foreign keys from other tables, null for a saved SQL dataset"`
+}
+
+func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input describeDatasetInput) (*sdkmcp.CallToolResult, describeDatasetOutput, error) {
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return nil, describeDatasetOutput{}, fmt.Errorf("name must not be empty")
+	}
+	ds, err := dataset.Lookup(ctx, t.client, t.configDatasets, t.datasource, name)
+	if err != nil {
+		return nil, describeDatasetOutput{}, err
+	}
+	out := describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind)}
+	if table := backingTable(ds); table != "" && table != ds.Name {
+		out.Table = table
+	}
+	if ds.Kind == dataset.KindDataset {
+		cols, err := dataset.NewExecutor(t.client).Columns(ctx, ds)
+		if err != nil {
+			return nil, describeDatasetOutput{}, err
+		}
+		out.Columns = columnsOutput(cols, false)
+		return nil, out, nil
+	}
+
+	detail, err := schema.LoadTable(ctx, t.client, backingTable(ds))
+	if err != nil {
+		return nil, describeDatasetOutput{}, err
+	}
+	tables, err := schema.Load(ctx, t.client)
+	if err != nil {
+		return nil, describeDatasetOutput{}, err
+	}
+	out.Columns = columnsOutput(detail.Columns, true)
+	out.PrimaryKey = detail.PrimaryKey
+	if out.PrimaryKey == nil {
+		out.PrimaryKey = []string{}
+	}
+	out.Indexes = make([]indexOutput, 0, len(detail.Indexes))
+	for _, idx := range detail.Indexes {
+		columns := idx.Columns
+		if columns == nil {
+			columns = []string{}
+		}
+		out.Indexes = append(out.Indexes, indexOutput{Name: idx.Name, Columns: columns, Unique: idx.Unique})
+	}
+	out.ForeignKeys = make([]foreignKeyOutput, 0, len(detail.ForeignKeys))
+	for _, fk := range detail.ForeignKeys {
+		out.ForeignKeys = append(out.ForeignKeys, foreignKeyOutput{Column: fk.Column, ReferencesTable: fk.ReferencedTable, ReferencesColumn: fk.ReferencedColumn})
+	}
+	out.ReferencedBy = make([]referencedByOutput, 0)
+	for _, table := range tables {
+		if table.Name != backingTable(ds) {
+			continue
+		}
+		out.ReferencedBy = make([]referencedByOutput, 0, len(table.ReferencedBy))
+		for _, inbound := range table.ReferencedBy {
+			out.ReferencedBy = append(out.ReferencedBy, referencedByOutput{FromTable: inbound.FromTable, FromColumn: inbound.FromColumn, ToColumn: inbound.ToColumn})
+		}
+	}
+	return nil, out, nil
+}
+
+type filterInput struct {
+	Column   string `json:"column" jsonschema:"column to filter on"`
+	Operator string `json:"operator" jsonschema:"one of =, like, >, <, >=, <="`
+	Value    any    `json:"value" jsonschema:"value to compare against, bound as a parameter"`
+}
+
+type sortInput struct {
+	Column string `json:"column" jsonschema:"column to sort by"`
+	Desc   bool   `json:"desc,omitempty" jsonschema:"true for descending order"`
+}
+
+type queryDatasetInput struct {
+	Name     string         `json:"name" jsonschema:"dataset name to query, as returned by list_datasets"`
+	Page     int            `json:"page,omitempty" jsonschema:"1-based page number, 0 means the first page"`
+	PageSize int            `json:"pageSize,omitempty" jsonschema:"rows per page, at most 200, 0 uses the default of 50"`
+	Filters  []filterInput  `json:"filters,omitempty" jsonschema:"conditions combined with AND"`
+	Sort     []sortInput    `json:"sort,omitempty" jsonschema:"ordering clauses in priority order"`
+	Columns  []string       `json:"columns,omitempty" jsonschema:"columns to select, empty means all columns"`
+	Params   map[string]any `json:"params,omitempty" jsonschema:"values for the dataset :variables by name"`
+}
+
+type queryDatasetOutput struct {
+	Dataset    string           `json:"dataset" jsonschema:"dataset that was queried"`
+	Columns    []columnOutput   `json:"columns" jsonschema:"result columns in order"`
+	Rows       []map[string]any `json:"rows" jsonschema:"one page of rows, empty when nothing matched"`
+	Page       int              `json:"page" jsonschema:"page that was returned"`
+	PageSize   int              `json:"pageSize" jsonschema:"page size that was used"`
+	TotalRows  *int64           `json:"totalRows" jsonschema:"rows matching the filters, null when unknown"`
+	TotalPages *int             `json:"totalPages" jsonschema:"pages available at this page size, null when unknown"`
+	HasMore    bool             `json:"hasMore" jsonschema:"whether another page follows"`
+}
+
+func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input queryDatasetInput) (*sdkmcp.CallToolResult, queryDatasetOutput, error) {
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return nil, queryDatasetOutput{}, fmt.Errorf("name must not be empty")
+	}
+	if input.Page < 0 {
+		return nil, queryDatasetOutput{}, fmt.Errorf("page must not be negative")
+	}
+	if input.PageSize < 0 {
+		return nil, queryDatasetOutput{}, fmt.Errorf("pageSize must not be negative")
+	}
+	if input.PageSize > maxPageSize {
+		return nil, queryDatasetOutput{}, fmt.Errorf("pageSize must not exceed %d", maxPageSize)
+	}
+
+	ds, err := dataset.Lookup(ctx, t.client, t.configDatasets, t.datasource, name)
+	if err != nil {
+		return nil, queryDatasetOutput{}, err
+	}
+	ds.Params = make(map[string]any, len(input.Params))
+	for name, value := range input.Params {
+		ds.Params[name] = bindValue(value)
+	}
+	unbound, err := ds.UnboundVariables()
+	if err != nil {
+		return nil, queryDatasetOutput{}, err
+	}
+	if len(unbound) > 0 {
+		names := make([]string, len(unbound))
+		for i, v := range unbound {
+			names[i] = v.Name
+		}
+		return nil, queryDatasetOutput{}, fmt.Errorf("missing values for variables: %s", strings.Join(names, ", "))
+	}
+
+	var filters []dataset.Filter
+	for _, f := range input.Filters {
+		filters = append(filters, dataset.Filter{Column: f.Column, Operator: f.Operator, Value: bindValue(f.Value)})
+	}
+	var sorts []dataset.Sort
+	for _, s := range input.Sort {
+		sorts = append(sorts, dataset.Sort{Column: s.Column, Desc: s.Desc})
+	}
+
+	opts := dataset.QueryOptions{Page: input.Page, PageSize: input.PageSize, Filters: filters, Sort: sorts, Columns: input.Columns}
+	dataset.ApplyPreset(&opts, ds, filters, sorts, input.Columns)
+
+	result, err := dataset.NewExecutor(t.client).Query(ctx, ds, opts)
+	if err != nil {
+		return nil, queryDatasetOutput{}, err
+	}
+
+	rows := make([]map[string]any, 0, len(result.Rows))
+	for _, row := range result.Rows {
+		normalized := make(map[string]any, len(row))
+		for key, value := range row {
+			normalized[key] = render.JSONValue(value)
+		}
+		rows = append(rows, normalized)
+	}
+	return nil, queryDatasetOutput{
+		Dataset:    ds.Name,
+		Columns:    columnsOutput(result.Columns, ds.Table != ""),
+		Rows:       rows,
+		Page:       result.Page,
+		PageSize:   result.PageSize,
+		TotalRows:  result.TotalRows,
+		TotalPages: result.TotalPages,
+		HasMore:    result.HasMore,
+	}, nil
+}
+
+// bindValue converts a JSON-decoded tool argument value into the Go value
+// the executor should bind as a parameter. JSON numbers decode as float64,
+// so an integral value becomes an int64, which drivers bind as an integer
+// instead of a float. Integers past the exact float64 range have already
+// rounded during decoding and cannot be recovered here.
+func bindValue(v any) any {
+	f, ok := v.(float64)
+	if !ok {
+		return v
+	}
+	if f != float64(int64(f)) {
+		return v
+	}
+	return int64(f)
+}
+
+func backingTable(ds dataset.Dataset) string {
+	if ds.Kind == dataset.KindPerspective && ds.ParentTable != "" {
+		return ds.ParentTable
+	}
+	return ds.Table
+}
+
+func columnsOutput(cols []db.Column, nullabilityKnown bool) []columnOutput {
+	out := make([]columnOutput, 0, len(cols))
+	for _, c := range cols {
+		column := columnOutput{Name: c.Name, Type: c.Type}
+		if nullabilityKnown {
+			nullable := c.Nullable
+			column.Nullable = &nullable
+		}
+		out = append(out, column)
+	}
+	return out
+}

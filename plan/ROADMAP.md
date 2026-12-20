@@ -6,8 +6,8 @@ Current stories live in [`plan/stories/`](stories/). Parked ideas live in
 
 ## Now
 
-No stories are scoped. Pick one from `plan/later/` or write a new one from
-[`plan/stories/_template.md`](stories/_template.md).
+- [`mcp-server`](stories/mcp-server.md). Phase 1 MCP server over stdio.
+  Direction in [`docs/MCP.md`](../docs/MCP.md).
 
 ## Later
 

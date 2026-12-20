@@ -69,6 +69,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newSchemaCommand())
 	root.AddCommand(newQueryCommand())
 	root.AddCommand(newExportCommand())
+	root.AddCommand(newMCPCommand())
 	return root
 }
 

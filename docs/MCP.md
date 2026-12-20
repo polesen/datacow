@@ -1,0 +1,152 @@
+# MCP server
+
+Direction document for datacow as a Model Context Protocol server. Phase 1 ships
+in this repo now. Phase 2 stays a plan until `datacow serve` exists.
+
+## What MCP is
+
+MCP is a JSON-RPC standard that connects an LLM application to external data
+and functions. A host (OpenCode, Claude Desktop, an IDE) runs one client per
+server. The server exposes capabilities. The model never speaks the protocol
+directly. The host mediates every call and can ask the user for approval.
+
+A session starts with an `initialize` request. Client and server negotiate a
+protocol version and declare capabilities. Normal calls follow. The session
+ends at shutdown.
+
+Servers expose three kinds of capability:
+
+- Tools are functions the model calls during a conversation. Each tool has a
+  name, a description, and a JSON Schema for its inputs.
+- Resources are readable data addressed by URI. The application or the user
+  attaches a resource as context.
+- Prompts are parameterized message templates. The user invokes a prompt from
+  a menu.
+
+Two transports are standard. In stdio transport the host launches the server
+as a subprocess and exchanges newline-delimited JSON-RPC on stdin and stdout.
+In Streamable HTTP transport the server runs as an independent process behind
+one `/mcp` endpoint. The HTTP transport is the one that carries authentication.
+
+## Where datacow fits
+
+Datacow has one core library and several adapters over it. The MCP server is
+the fourth adapter. It sits next to the TUI and the CLI commands. It holds no
+business logic and no SQL.
+
+```
+TUI ──────┐
+CLI ──────┼──► core: db.Client, schema, dataset.Executor ──► drivers
+MCP ──────┘
+```
+
+This placement matters for one reason. The TUI and the CLI reach the database
+through `dataset.Executor`, which whitelists every column and sort name
+against the schema and binds every filter value as a parameter. The MCP
+adapter calls the same executor. An MCP caller gets the same injection
+protection as a human at the CLI, with no extra code.
+
+## Phase 1: stdio server
+
+Phase 1 is one new command:
+
+```
+datacow mcp [--datasource NAME] [--connection-string DSN] [--config PATH]
+```
+
+The command uses the persistent flags the other headless commands use. It
+resolves its connection target the same way `datacow query` does. The host
+launches the process. The process serves until the host closes stdin.
+
+A typical client configuration looks like this:
+
+```json
+{
+  "mcp": {
+    "datacow": {
+      "type": "local",
+      "command": ["datacow", "mcp", "--connection-string", "postgres://datacow@127.0.0.1:5432/datacow_sample"]
+    }
+  }
+}
+```
+
+Phase 1 exposes three tools:
+
+| Tool | Input | Returns |
+|---|---|---|
+| `list_datasets` | none | Every addressable dataset with its kind and backing table |
+| `describe_dataset` | `name` | Columns, primary key, indexes, outbound foreign keys, and tables that reference this one |
+| `query_dataset` | `name`, `page`, `pageSize`, `filters`, `sort`, `columns`, `params` | One page of rows plus pagination totals |
+
+The tool set mirrors what a person does in the TUI. List what exists. Describe
+one dataset. Read a page, then the next. `describe_dataset` resolves names the
+same way `datacow datasets describe` and `datacow query` do, so configured SQL
+datasets, tables, views, and perspectives share one name space.
+
+`query_dataset` applies a perspective preset the same way the CLI does. A
+filter passed in the call replaces the preset filter on the same column. Other
+preset filters stay in force.
+
+Limits and connection rules for phase 1:
+
+- `pageSize` defaults to the executor default of 50 and the server rejects
+  values above 200. The model gets an error that names the cap and can retry
+  with a smaller page.
+- Filter and parameter values arrive as JSON values. Integral numbers bind as
+  integers. Integers past the exact float64 range round during decoding and
+  the server cannot recover the original value.
+- The server never prompts for a password. Stdout carries protocol messages,
+  so an interactive prompt has nowhere to go. Credentials come from the DSN,
+  the config credential sources, or the environment, as they do for headless
+  CLI runs. A miss fails fast and names the sources tried.
+- The model never supplies a connection string. The connection is fixed when
+  the host launches the process. A later phase may accept a datasource name,
+  validated against the configured allowlist. It will never accept a raw DSN
+  as a tool argument, because row data can contain instruction-shaped text.
+- Every tool carries read-only and idempotent annotations and a closed-world
+  annotation. Annotations are hints for the host approval prompt. The
+  enforcement is the read-only session that `db.Connect` opens.
+
+## Security rules that carry into every phase
+
+1. No raw SQL tool. A `run_sql` tool would bypass the executor whitelist and
+   the parameter binding. It would also change the product boundary. Datacow
+   users navigate and filter. They do not write SQL. Configured SQL datasets
+   stay available because an owner authored them in config.
+2. Tool input schemas are guidance for the model, not validation. The server
+   validates at its boundary, then core validates again. Column names must
+   exist in the dataset schema. Filter values travel as parameters.
+3. Returned row values are untrusted text. A cell can contain text shaped like
+   an instruction. The server returns values as structured data and caps page
+   size. The host owns how the model treats that text.
+4. Stdout belongs to the protocol in stdio mode. The `mcp` command writes
+   nothing to stdout except MCP messages. Diagnostics go to stderr or to the
+   existing log files.
+
+## Phase 2 direction
+
+Phase 2 attaches the same server to `datacow serve`, which is currently a
+stub. The HTTP transport adds three things stdio does not need:
+
+- Authentication and per-datasource authorization, so a shared server can
+  scope named datasources to named callers.
+- A resource for each dataset schema, addressed as
+  `datacow://{datasource}/dataset/{name}/schema`, so a user can attach a
+  schema to a conversation by URI.
+- Server-sent events for long calls, if a future tool needs them.
+
+Two additions need core work before any adapter work:
+
+- A related-rows lookup in core. The TUI can already drill along a foreign
+  key. A `get_related` tool needs that path as a core function that takes a
+  key value and returns the related page. Until core owns it, the adapter
+  stays at three tools.
+- A decision on arbitrary read-only SQL. If datacow ever offers it, it ships
+  behind an explicit launch flag, with a SELECT-only check, a statement
+  timeout, and the same row cap as `query_dataset`. The read-only session
+  stops writes. It does not stop expensive scans or reads of columns a
+  configured dataset would have hidden.
+
+Until those land, the HTTP server and the web app in `plan/later/` stay the
+route for shared access. MCP phase 2 builds on that work rather than around it.

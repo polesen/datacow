@@ -62,7 +62,7 @@ func runExport(cmd *cobra.Command, args []string) error {
 	}
 
 	opts := dataset.QueryOptions{Filters: in.filters, Sort: in.sorts, Columns: in.columns}
-	applyPreset(&opts, ds, in.filters, in.sorts, in.columns)
+	dataset.ApplyPreset(&opts, ds, in.filters, in.sorts, in.columns)
 
 	executor := dataset.NewExecutor(conn.client)
 	return runFileExport(cmd, executor, export.NewExporter(executor), ds, opts, format, to, limit)

@@ -76,7 +76,7 @@ func looksLikeSQL(s string) bool {
 }
 
 func TestPresentationLayersDoNotTouchSQL(t *testing.T) {
-	for _, dir := range []string{"internal/tui", "internal/api"} {
+	for _, dir := range []string{"internal/tui", "internal/api", "internal/mcp"} {
 		for _, path := range goFiles(t, dir) {
 			f := parseFile(t, path)
 			ast.Inspect(f, func(n ast.Node) bool {
@@ -101,7 +101,7 @@ func TestPresentationLayersDoNotImportDatabaseDrivers(t *testing.T) {
 		"github.com/go-sql-driver/mysql",
 		"modernc.org/sqlite",
 	}
-	for _, dir := range []string{"internal/tui", "internal/api"} {
+	for _, dir := range []string{"internal/tui", "internal/api", "internal/mcp"} {
 		for _, path := range goFiles(t, dir) {
 			f := parseFile(t, path)
 			for _, imp := range f.Imports {

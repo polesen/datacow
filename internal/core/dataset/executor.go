@@ -34,6 +34,41 @@ func NewExecutor(client db.Client) *Executor {
 	return &Executor{client: client}
 }
 
+// ApplyPreset seeds opts from a perspective's preset, then overlays the given
+// filters, sorts and columns. A provided filter replaces the preset filter on
+// the same column and keeps the rest; non-empty sorts and columns replace the
+// preset selection. A dataset with no preset leaves opts unchanged.
+func ApplyPreset(opts *QueryOptions, ds Dataset, filters []Filter, sorts []Sort, columns []string) {
+	if ds.Preset == nil {
+		return
+	}
+	if len(columns) == 0 {
+		opts.Columns = ds.Preset.Columns
+	} else {
+		opts.Columns = columns
+	}
+	if len(sorts) == 0 {
+		opts.Sort = ds.Preset.Sort
+	} else {
+		opts.Sort = sorts
+	}
+	if len(filters) == 0 {
+		opts.Filters = ds.Preset.Filters
+		return
+	}
+	replaced := make(map[string]bool, len(filters))
+	for _, f := range filters {
+		replaced[f.Column] = true
+	}
+	merged := make([]Filter, 0, len(ds.Preset.Filters)+len(filters))
+	for _, f := range ds.Preset.Filters {
+		if !replaced[f.Column] {
+			merged = append(merged, f)
+		}
+	}
+	opts.Filters = append(merged, filters...)
+}
+
 // Query executes the dataset with the given options and returns a paginated result.
 // Column names in filters and sort are validated against the dataset schema to prevent injection.
 // Filter values are always passed as query parameters — never interpolated.
