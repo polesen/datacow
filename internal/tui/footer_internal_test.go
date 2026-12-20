@@ -16,12 +16,16 @@ func TestFooterFitsEveryScope(t *testing.T) {
 	k := keys.Default()
 	long := strings.Repeat("wide status text ", 10)
 	for _, scope := range keys.AllScopes() {
-		for _, w := range []int{40, 60, 80, 120, 200} {
+		for _, w := range []int{30, 40, 60, 80, 120, 200} {
 			for _, left := range []string{"", "alerts page 1/1", long} {
 				a := &App{theme: style.New(true), keys: k, width: w}
 				bar := a.renderFooter(scope, left)
 				if got := lipgloss.Width(bar); got > w {
 					t.Errorf("scope %d width %d left %d: bar is %d cells:\n%s",
+						scope, w, len(left), got, style.Plain(bar))
+				}
+				if got := lipgloss.Height(bar); got != 1 {
+					t.Errorf("scope %d width %d left %d: bar is %d lines, want 1:\n%s",
 						scope, w, len(left), got, style.Plain(bar))
 				}
 			}

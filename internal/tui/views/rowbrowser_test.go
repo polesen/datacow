@@ -214,9 +214,9 @@ func TestRowBrowserModel_HorizontalScroll(t *testing.T) {
 	})
 }
 
-// --- Status bar tests ---
+// --- Page status tests ---
 
-func TestRowBrowserModel_StatusLine_TotalUnknown(t *testing.T) {
+func TestRowBrowserModel_PageStatus_TotalUnknown(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	m := newModel(ds)
 
@@ -224,20 +224,17 @@ func TestRowBrowserModel_StatusLine_TotalUnknown(t *testing.T) {
 	result := makeResult(2, 5, 0, []db.Column{{Name: "id"}}, nil)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	sl := m.StatusLine()
-	if !strings.Contains(sl, "users") {
-		t.Errorf("StatusLine %q missing dataset name", sl)
-	}
+	sl := m.PageStatus()
 	if !strings.Contains(sl, "page 2") {
-		t.Errorf("StatusLine %q missing page number", sl)
+		t.Errorf("PageStatus %q missing page number", sl)
 	}
 	// Total must NOT appear.
 	if strings.Contains(sl, "/") {
-		t.Errorf("StatusLine %q must not show total pages when unknown", sl)
+		t.Errorf("PageStatus %q must not show total pages when unknown", sl)
 	}
 }
 
-func TestRowBrowserModel_StatusLine_TotalInferred(t *testing.T) {
+func TestRowBrowserModel_PageStatus_TotalInferred(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	m := newModel(ds)
 
@@ -246,20 +243,20 @@ func TestRowBrowserModel_StatusLine_TotalInferred(t *testing.T) {
 	result := makeResult(3, 3, 0, []db.Column{{Name: "id"}}, rows)
 	m, _ = m.Update(views.RowsLoadedMsg(result))
 
-	sl := m.StatusLine()
+	sl := m.PageStatus()
 	if !strings.Contains(sl, "page 3/3") {
-		t.Errorf("StatusLine %q missing page 3/3", sl)
+		t.Errorf("PageStatus %q missing page 3/3", sl)
 	}
 	if !strings.Contains(sl, "~") {
-		t.Errorf("StatusLine %q missing tilde for inferred total", sl)
+		t.Errorf("PageStatus %q missing tilde for inferred total", sl)
 	}
 	// Inferred: (3-1)*50 + 2 = 102
 	if !strings.Contains(sl, "102") {
-		t.Errorf("StatusLine %q missing inferred row count 102", sl)
+		t.Errorf("PageStatus %q missing inferred row count 102", sl)
 	}
 }
 
-func TestRowBrowserModel_StatusLine_TotalExact(t *testing.T) {
+func TestRowBrowserModel_PageStatus_TotalExact(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	m := newModel(ds)
 
@@ -277,15 +274,15 @@ func TestRowBrowserModel_StatusLine_TotalExact(t *testing.T) {
 	pageResult := makeResult(5, 5, 0, []db.Column{{Name: "id"}}, []map[string]any{{"id": 1}})
 	m, _ = m.Update(views.RowsLoadedMsg(pageResult))
 
-	sl := m.StatusLine()
+	sl := m.PageStatus()
 	if !strings.Contains(sl, "page 5/5") {
-		t.Errorf("StatusLine %q missing page 5/5", sl)
+		t.Errorf("PageStatus %q missing page 5/5", sl)
 	}
 	if strings.Contains(sl, "~") {
-		t.Errorf("StatusLine %q must not have tilde for exact total", sl)
+		t.Errorf("PageStatus %q must not have tilde for exact total", sl)
 	}
 	if !strings.Contains(sl, "247") {
-		t.Errorf("StatusLine %q missing exact row count 247", sl)
+		t.Errorf("PageStatus %q missing exact row count 247", sl)
 	}
 }
 
@@ -300,6 +297,27 @@ func TestRowBrowserModel_StatusLine_FindingLastPage(t *testing.T) {
 	sl := m.StatusLine()
 	if !strings.Contains(sl, "Finding last page") {
 		t.Errorf("StatusLine %q should show 'Finding last page...' after G", sl)
+	}
+}
+
+func TestRowBrowserModel_ViewShowsPageStatusInActivityLine(t *testing.T) {
+	stub := &queryStub{
+		columns: []db.Column{{Name: "id"}},
+		rows:    []map[string]any{{"id": int64(1)}, {"id": int64(2)}},
+	}
+	m := newStubRowBrowser(dataset.Dataset{Name: "users", Table: "users"}, stub)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	m = feedMessages(m, runCmd(t, m.Init()))
+
+	v := style.Plain(m.View())
+	line := strings.Split(v, "\n")[0]
+	for _, want := range []string{"query took ", "page 1/1", "~2 rows"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("activity line %q missing %q", line, want)
+		}
+	}
+	if strings.Contains(line, "users") {
+		t.Errorf("activity line %q repeats the dataset name already in the pane title", line)
 	}
 }
 
@@ -803,8 +821,9 @@ func TestRowBrowserModel_StatusLine_LocalSearchHeld(t *testing.T) {
 	if strings.Contains(sl, "search:") {
 		t.Errorf("StatusLine must not include search text when held (bar is in the view): %q", sl)
 	}
-	if !strings.Contains(sl, "users") {
-		t.Errorf("StatusLine must show dataset name when search is held, got: %q", sl)
+	ps := m.PageStatus()
+	if !strings.Contains(ps, "page 1") {
+		t.Errorf("PageStatus must keep the page number when search is held, got: %q", ps)
 	}
 }
 

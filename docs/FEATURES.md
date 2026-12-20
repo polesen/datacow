@@ -41,7 +41,7 @@ statistics are not available.
 | Flow | Keys | Expected screen | Tests |
 |---|---|---|---|
 | Move | `↑/k`, `↓/j`, `←/h`, `→/l` | Cursor moves within the grid | `views/rowbrowser_test.go` |
-| Page | `.`, `,` | Next/previous page; page label updates | `app_test.go` |
+| Page | `.`, `,` | Next/previous page; the page indicator in the row browser status line updates | `app_test.go` |
 | First/last row | `g/home`, `G/end` | First/last row selected | `app_test.go` |
 | Page size | `N` | Page-size input opens; new size applies | `app_test.go` |
 | Sort | `s` | Sort cycles on the focused column; pill shows sort | `views/rowbrowser_test.go` |
@@ -133,7 +133,7 @@ text, so the PR's Verification section can quote the screen a user would see.
 
 1. Connect to `datacow_sample`; see the table list and `filter tables`.
 2. Open help with `?` and read `Keybindings`; close with `Esc`.
-3. Move down with `j` and open a table with `Enter`; see `page 1/`.
+3. Move down with `j` and open a table with `Enter`; see `page 1/` and `query took ...` in the row browser status line above the table.
 4. Press `r` to refresh the view; the same page stays visible and `query took ...` appears above the table.
 5. Press `x`, choose `c` for CSV, and see `Exported N rows → <table>_<timestamp>.csv`; the file holds a header and rows.
 6. Open the query log with `L` and see `s: show all`; close with `Esc`.

@@ -1008,9 +1008,9 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 // No default COUNT(*) criteria:
 //   No COUNT on default loads   → TestRowBrowserModel_StartsLoading (executor nil, no panic) +
 //                                  TestRowBrowserModel_RowsLoaded (TotalPages unknown until end)
-//   Status shows "page N"       → TestRowBrowserModel_StatusLine_TotalUnknown
+//   Page status shows "page N"  → TestRowBrowserModel_PageStatus_TotalUnknown
 //   ] blocked at HasMore=false  → TestRowBrowserModel_NextPageAtLastPage
-//   ] on last page shows "~T"   → TestRowBrowserModel_StatusLine_TotalInferred +
+//   ] on last page shows "~T"   → TestRowBrowserModel_PageStatus_TotalInferred +
 //                                  TestApp_RowBrowser_InferredTotalOnLastPage
 //
 // First/last page criteria:
@@ -1018,7 +1018,7 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 //   G/End → one-shot COUNT     → TestApp_LastPage_GKeyProducesExactTotal
 //   Finding status while in flight → TestRowBrowserModel_StatusLine_FindingLastPage +
 //                                    TestRowBrowserModel_LastPage_G_SetsStatus
-//   Exact status after count   → TestRowBrowserModel_StatusLine_TotalExact +
+//   Exact status after count   → TestRowBrowserModel_PageStatus_TotalExact +
 //                                  TestApp_LastPage_GKeyProducesExactTotal
 //   Count fail shows error     → countLoadedMsg err path in rowbrowser.go (error wired, no DB to fail in unit tests)
 //   Exact persists across paging → TestRowBrowserModel_Sort_ClearsTotalOnChange (clears on change)
@@ -1041,7 +1041,7 @@ func TestApp_TableListFilter_HeldBarVisibleAfterTabAway(t *testing.T) {
 // Tests criteria (per-spec test requirements):
 //   dataset_test SkipCount      → TestPostgres/MySQL_Executor/Query_SkipCount_*
 //   dataset_test SkipCount+OnlyCount rejected → Query_SkipCount_and_OnlyCount_rejected
-//   rowbrowser_test status bar  → TestRowBrowserModel_StatusLine_Total{Unknown,Inferred,Exact,FindingLastPage}
+//   rowbrowser_test page status  → TestRowBrowserModel_PageStatus_Total{Unknown,Inferred,Exact} + TestRowBrowserModel_StatusLine_FindingLastPage
 //   pagesize_test.go            → TestPageSizeRegistry_*
 //   Smoke: P key                → TestApp_PageSize_PKeyOpensInput
 //   Smoke: G key COUNT          → TestApp_LastPage_GKeyProducesExactTotal
@@ -1179,7 +1179,7 @@ func TestApp_RowBrowser_InferredTotalOnLastPage(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// With 3 rows and default PageSize=50, HasMore=false on first load → inferred total
-	// displayed as "~3 rows" in the status bar.
+	// displayed as "~3 rows" in the row browser status line.
 	tm.waitFor(t, func(screen string) bool {
 		return strings.Contains(screen, "2 inferred_total_test") && strings.Contains(screen, "~")
 	}, 10*time.Second)

@@ -1728,6 +1728,8 @@ func (m RowBrowserModel) exportProgressText() string {
 	return fmt.Sprintf("Exporting... %s rows written", formatCount(int64(m.exportProgress)))
 }
 
+// StatusLine is the transient row-browser message shown in the app footer.
+// Persistent page state belongs in PageStatus inside the pane.
 func (m RowBrowserModel) StatusLine() string {
 	if m.mode == modeExporting {
 		return m.exportProgressText()
@@ -1738,27 +1740,28 @@ func (m RowBrowserModel) StatusLine() string {
 	if m.statusMsg != "" {
 		return m.statusMsg
 	}
-	if m.result == nil {
-		return m.ds.Name
-	}
+	return ""
+}
 
-	var base string
+// PageStatus is the persistent page indicator rendered in the row-browser
+// status line above the table. The total is shown only once it is known, so
+// opening a table never triggers a COUNT(*) query.
+func (m RowBrowserModel) PageStatus() string {
+	if m.result == nil {
+		return ""
+	}
 	if m.knownTotalPages != nil && m.knownTotalRows != nil {
 		rowsStr := formatCount(*m.knownTotalRows)
 		if !m.knownTotalExact {
 			rowsStr = "~" + rowsStr
 		}
-		base = fmt.Sprintf("%s  page %d/%d  %s rows",
-			m.ds.Name,
+		return fmt.Sprintf("page %d/%d  %s rows",
 			m.result.Page,
 			*m.knownTotalPages,
 			rowsStr,
 		)
-	} else {
-		base = fmt.Sprintf("%s  page %d", m.ds.Name, m.result.Page)
 	}
-
-	return base
+	return fmt.Sprintf("page %d", m.result.Page)
 }
 
 // --- View ---
@@ -1954,25 +1957,29 @@ func (m RowBrowserModel) viewBase() string {
 	return main
 }
 
-// hasActivityLine reports whether an activity line renders between the pills
-// and the table: a refresh spinner, a refresh error, or the last query duration.
+// hasActivityLine reports whether the status line renders between the pills
+// and the table: query progress, a refresh error, or the last query duration,
+// alongside the persistent page status.
 func (m RowBrowserModel) hasActivityLine() bool {
-	return m.result != nil && (m.loading || m.err != nil || m.lastQueryDuration != nil)
+	return m.result != nil
 }
 
-// activityLine renders the line above the table that shows query progress, a
-// refresh error, or how long the current result took.
+// activityLine renders the line above the table with query activity and the
+// page indicator. The two share one line so the pane keeps its table rows.
 func (m RowBrowserModel) activityLine() string {
+	var parts []string
 	switch {
-	case !m.hasActivityLine():
-		return ""
 	case m.loading:
-		return m.spinner.View() + " " + m.theme.Muted.Render("querying…")
+		parts = append(parts, m.spinner.View()+" "+m.theme.Muted.Render("querying…"))
 	case m.err != nil:
-		return m.theme.Error.Render("Error: " + m.err.Error())
-	default:
-		return m.theme.Muted.Render("query took " + formatDuration(*m.lastQueryDuration))
+		parts = append(parts, m.theme.Error.Render("Error: "+m.err.Error()))
+	case m.lastQueryDuration != nil:
+		parts = append(parts, m.theme.Muted.Render("query took "+formatDuration(*m.lastQueryDuration)))
 	}
+	if status := m.PageStatus(); status != "" {
+		parts = append(parts, m.theme.Muted.Render(status))
+	}
+	return strings.Join(parts, m.theme.Muted.Render("  ·  "))
 }
 
 func (m RowBrowserModel) hasActivePills() bool {
