@@ -521,6 +521,18 @@ func TestCLISchemaDatasourceFlag(t *testing.T) {
 		t.Errorf("--datasource did not scope the catalog: %v", names)
 	}
 
+	stdout, stderr, err = runCLI(t, "--datasource", "secondary", "--config", configPath, "schema", "list", "-o", "json")
+	if err != nil {
+		t.Fatalf("tables with leading --datasource: %v\n%s", err, stderr)
+	}
+	names = map[string]bool{}
+	for _, entry := range decodeJSON[[]tableJSON](t, stdout) {
+		names[entry.Name] = true
+	}
+	if !names["only_here"] || names["members"] {
+		t.Errorf("leading --datasource did not scope the catalog: %v", names)
+	}
+
 	_, stderr, err = runCLI(t, "schema", "list", "--config", configPath)
 	if err == nil {
 		t.Fatal("expected a usage error without --datasource")

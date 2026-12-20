@@ -275,6 +275,21 @@ type cliConnection struct {
 
 func (c *cliConnection) Close() { c.close() }
 
+// selectedDatasource picks the datasource from --datasource, then
+// DATACOW_DATASOURCE. An explicit empty flag is a usage error rather than a
+// fallback to the environment.
+func selectedDatasource(cmd *cobra.Command) (string, error) {
+	name, _ := cmd.Flags().GetString("datasource") // error only if flag unregistered or wrong type, impossible here
+	if cmd.Flags().Changed("datasource") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return "", usageErrorf("--datasource: empty datasource name")
+		}
+		return name, nil
+	}
+	return strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE")), nil
+}
+
 // openConnection resolves the connection target: --connection-string first,
 // then --datasource, then DATACOW_DATASOURCE, then a single configured
 // datasource. A run whose stdout is not a terminal never prompts for a
@@ -285,18 +300,9 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
-	datasourceName, _ := cmd.Flags().GetString("datasource") // same
-
-	// An explicit flag is never replaced by the environment, and an explicitly
-	// empty flag is a usage error rather than a fallback to env.
-	switch {
-	case cmd.Flags().Changed("datasource"):
-		datasourceName = strings.TrimSpace(datasourceName)
-		if datasourceName == "" {
-			return nil, usageErrorf("--datasource: empty datasource name")
-		}
-	default:
-		datasourceName = strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE"))
+	datasourceName, err := selectedDatasource(cmd)
+	if err != nil {
+		return nil, err
 	}
 
 	trace, closeTrace := openTraceLog(debugLogPath)

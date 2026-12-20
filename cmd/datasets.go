@@ -28,7 +28,6 @@ func newDatasetsCommand() *cobra.Command {
 		RunE: runDatasetsList,
 	}
 	list.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
-	list.Flags().String("datasource", "", "configured datasource to list")
 
 	describe := &cobra.Command{
 		Use:   "describe <name>",
@@ -42,7 +41,6 @@ func newDatasetsCommand() *cobra.Command {
 		RunE: runDatasetsDescribe,
 	}
 	describe.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
-	describe.Flags().String("datasource", "", "configured datasource to inspect")
 
 	cmd.AddCommand(list, describe)
 	return cmd

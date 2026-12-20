@@ -21,7 +21,6 @@ import (
 // schemaFlags registers the flags every schema command shares.
 func schemaFlags(cmd *cobra.Command) {
 	cmd.Flags().StringP("output", "o", "", "output format: table, json, or jsonl (default: table on a terminal, jsonl when piped)")
-	cmd.Flags().String("datasource", "", "configured datasource to inspect")
 }
 
 // schemaOutputPolicy resolves -o for the schema commands. They describe the
