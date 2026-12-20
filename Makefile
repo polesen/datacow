@@ -15,10 +15,14 @@ TEST_POSTGRES_TLS_DSN ?= postgres://datacow:datacow@$(POSTGRES_HOST):5433/dataco
 TEST_MYSQL_DSN    ?= datacow:datacow@tcp($(MYSQL_HOST):3306)/datacow
 export TEST_POSTGRES_DSN TEST_POSTGRES_TLS_DSN TEST_MYSQL_DSN
 
-.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui verify-cli wait-for-db seed seed-sqlite clean
+.PHONY: build test test-ac test-race run fmt fmt-check lint staticcheck doctor pstack-check verify-tui verify-cli wait-for-db seed seed-sqlite clean release
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o $(BINARY) $(CMD)
+
+# make release ARGS='patch --dry-run'
+release:
+	bash scripts/release.sh $(ARGS)
 
 # -p 1: the DB-backed packages share the `datacow` fixture database, so a serial
 # run is the only deterministic one. In parallel, one package's DROP lands
