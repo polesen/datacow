@@ -456,6 +456,93 @@ check_exit "schema stats unsupported on sqlite" 1 "statistics not available" \
 check_exit "schema file format exits 2" 2 "unknown output format" \
   "$BIN" schema list "${S[@]}" -o csv
 
+# The embedded agent skill: show, install, check, and the refusal model,
+# against the real binary (built above at version dev) in a temp project.
+SKILLDIR="$WORK/skill-project"
+SKILL_AGENTS="$SKILLDIR/.agents/skills/datacow/SKILL.md"
+SKILL_CLAUDE="$SKILLDIR/.claude/skills/datacow/SKILL.md"
+mkdir -p "$SKILLDIR"
+
+code=0
+"$BIN" skill show >"$WORK/skill_show.out" 2>"$WORK/skill_show.err" || code=$?
+if [ "$code" -eq 0 ] && grep -qF "name: datacow" "$WORK/skill_show.out"; then
+  pass "skill show"
+else
+  fail "skill show (exit $code)"
+  sed 's/^/     /' "$WORK/skill_show.err" "$WORK/skill_show.out"
+fi
+
+code=0
+(cd "$SKILLDIR" && "$BIN" skill install --harness agents,claude) \
+  >"$WORK/skill_install.out" 2>"$WORK/skill_install.err" || code=$?
+if [ "$code" -eq 0 ] && cmp -s "$WORK/skill_show.out" "$SKILL_AGENTS" \
+  && cmp -s "$WORK/skill_show.out" "$SKILL_CLAUDE"; then
+  pass "skill install writes show bytes"
+else
+  fail "skill install writes show bytes (exit $code)"
+  sed 's/^/     /' "$WORK/skill_install.err" "$WORK/skill_install.out"
+fi
+
+code=0
+(cd "$SKILLDIR" && "$BIN" skill check) >"$WORK/skill_check.out" 2>"$WORK/skill_check.err" || code=$?
+if [ "$code" -eq 0 ]; then
+  pass "skill check current exits 0"
+else
+  fail "skill check current exits 0 (exit $code)"
+  sed 's/^/     /' "$WORK/skill_check.err" "$WORK/skill_check.out"
+fi
+
+printf '\nhand edit\n' >>"$SKILL_AGENTS"
+code=0
+(cd "$SKILLDIR" && "$BIN" skill check) >"$WORK/skill_check.out" 2>"$WORK/skill_check.err" || code=$?
+if [ "$code" -eq 1 ] && grep -qF "modified" "$WORK/skill_check.out" "$WORK/skill_check.err"; then
+  pass "skill check modified exits 1"
+else
+  fail "skill check modified exits 1 (exit $code)"
+  sed 's/^/     /' "$WORK/skill_check.err" "$WORK/skill_check.out"
+fi
+
+code=0
+(cd "$SKILLDIR" && "$BIN" skill install) >"$WORK/skill_install.out" 2>"$WORK/skill_install.err" || code=$?
+if [ "$code" -eq 1 ] && grep -qF "hand edit" "$SKILL_AGENTS"; then
+  pass "skill install refuses modified copy"
+else
+  fail "skill install refuses modified copy (exit $code)"
+  sed 's/^/     /' "$WORK/skill_install.err" "$WORK/skill_install.out"
+fi
+
+code=0
+(cd "$SKILLDIR" && "$BIN" skill install --force) >"$WORK/skill_install.out" 2>"$WORK/skill_install.err" || code=$?
+if [ "$code" -eq 0 ] && cmp -s "$WORK/skill_show.out" "$SKILL_AGENTS"; then
+  pass "skill install --force restores current"
+else
+  fail "skill install --force restores current (exit $code)"
+  sed 's/^/     /' "$WORK/skill_install.err" "$WORK/skill_install.out"
+fi
+
+code=0
+(cd "$SKILLDIR" && "$BIN" skill check) >"$WORK/skill_check.out" 2>"$WORK/skill_check.err" || code=$?
+if [ "$code" -eq 0 ]; then
+  pass "skill check after --force exits 0"
+else
+  fail "skill check after --force exits 0 (exit $code)"
+  sed 's/^/     /' "$WORK/skill_check.err" "$WORK/skill_check.out"
+fi
+
+code=0
+"$BIN" commands list -o json >"$WORK/commands_list.json" 2>"$WORK/commands_list.err" || code=$?
+if [ "$code" -eq 0 ] && python3 -c '
+import json, sys
+entries = json.load(open(sys.argv[1]))
+names = {entry["command"] for entry in entries}
+assert "datacow skill install" in names, sorted(names)
+' "$WORK/commands_list.json"; then
+  pass "commands list json names skill install"
+else
+  fail "commands list json names skill install (exit $code)"
+  sed 's/^/     /' "$WORK/commands_list.err" "$WORK/commands_list.json"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "verify-cli: $failures check(s) failed; output in $WORK" >&2
   exit 1
