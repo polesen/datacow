@@ -59,7 +59,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version, auditSink)
+	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, auditSink)
 	err = server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
 	if hostStopped(cmd.Context(), err) {
 		return nil
