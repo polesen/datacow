@@ -205,8 +205,6 @@ Agent workflow is pstack plus [`AGENTS.md`](AGENTS.md). OpenCode is the main dri
 
 ## Status
 
-The latest release is v0.2.0. Main adds the MCP server, the agent skill, query variables, and the filter dialog rewrite on top of it.
-
 **Implemented.** TUI, headless CLI, MCP server over stdio, embedded agent skill, PostgreSQL, MySQL, and SQLite drivers, filter, sort, export, foreign key drill-down in both directions, saved perspectives, custom datasets with variables, YAML config with credential sources and TLS.
 
 **Planned.** HTTP API and web app (`datacow serve` is a stub), natural language filtering through an LLM, MSSQL and Oracle drivers.

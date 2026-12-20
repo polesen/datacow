@@ -71,12 +71,21 @@ without access to repository secrets — that is expected and safe.
 
 ## Releasing (maintainers)
 
-Releases are cut by pushing a semver tag — everything else is automated.
+Releases are cut by pushing a semver tag — everything else is automated. Cut
+the tag with the release script, never by hand:
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+scripts/release.sh patch --dry-run
+scripts/release.sh patch
 ```
+
+The argument is a bump kind — `patch` for fixes, `minor` for features, `major`
+for breaking changes — or an explicit version such as `0.3.0-rc1` for a
+prerelease. No file edits are needed: every version surface (the binary version
+through `scripts/version.sh` and the Makefile ldflags, the tarball name, the
+Homebrew formula, and the README badge) derives from the tag. The
+[release playbook](.agents/playbooks/release.md) has the full steps, including
+the preflight refusals the script enforces.
 
 On a `v*` tag, the [release workflow](.github/workflows/release.yml) automatically:
 
