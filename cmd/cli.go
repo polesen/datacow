@@ -309,7 +309,7 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	}
 
 	schemaOnly := schemaOnlyFlag || target.schemaOnly
-	var wrapped db.Client = raw
+	wrapped := raw
 	if schemaOnly {
 		wrapped = db.NewSchemaOnlyClient(raw)
 	}
