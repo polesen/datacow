@@ -87,6 +87,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
 	noAsk, _ := cmd.Flags().GetBool("no-ask")                // same
+	schemaOnly, _ := cmd.Flags().GetBool("schema-only")      // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, err := selectedDatasource(cmd)
 	if err != nil {
@@ -159,6 +160,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		QueryLogSink:     queryLogSink,
 		NoAsk:            noAsk,
 		Trace:            trace,
+		SchemaOnly:       schemaOnly,
 	}
 
 	// A headless run cannot render the TUI, so surface the connection error
