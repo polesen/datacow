@@ -313,6 +313,13 @@ from it. See `plan/stories/README.md` for the template and scoping rules.
 Run [`.agents/playbooks/finish.md`](.agents/playbooks/finish.md), then pstack's
 **Opening a PR** playbook.
 
+## Releasing
+
+Releases go through [`.agents/playbooks/release.md`](.agents/playbooks/release.md)
+and `scripts/release.sh` only. Never hand-tag. Never add a hardcoded version
+string — the git tag is the single source, and `scripts/version.sh`/ldflags, the
+tarball, the formula, and the README badge all derive from it.
+
 ## Conventions
 
 - **No business logic in TUI or API layers.** If you're writing a DB query in a view, move it to core.
