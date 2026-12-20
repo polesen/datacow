@@ -33,6 +33,55 @@ datasets:                             # optional named views
     table: orders
 ```
 
+## Datasets
+
+Each dataset names exactly one source: a `table:`, an inline `sql:`, or a
+`query_file:` holding the SQL in a file. Setting more than one is a config error.
+
+```yaml
+queries_dir: queries            # optional: one dataset per .sql file below
+
+datasets:
+  - name: recent_orders
+    datasource: production
+    table: orders
+  - name: shipped_last_week
+    datasource: production
+    sql: SELECT * FROM orders WHERE shipped_at > now() - interval '7 days'
+  - name: big_report
+    query_file: queries/big_report.sql
+    variables:
+      - { name: region, default: eu }
+```
+
+A `query_file:` loads once when the config loads. A missing file, or a file
+that is empty apart from whitespace, fails the load with an error naming the
+dataset. Relative `query_file:` and `queries_dir:` paths resolve against the
+directory holding the config file, not the working directory. A leading `~`
+expands to your home directory.
+
+`queries_dir:` adds one dataset per `.sql` file in the directory. The dataset
+name is the file stem, files are read in sorted order, and dotfiles, other
+extensions, and subdirectories are skipped. The walk is not recursive.
+Discovered datasets carry no `datasource:`, so they are available on every
+connection. An explicit dataset with the same name as a discovered file wins,
+and the file is skipped.
+
+Keep one query per file. datacow wraps dataset SQL as a subquery, so a file
+holding two statements fails at the database, while one trailing `;` is fine.
+Use `:name` variables as with inline SQL, not `$1` or `?`. Variables are
+allowed on `sql:` and `query_file:` datasets only. Perspectives stay
+table-only.
+
+Treat a config and its `queries_dir:` as code you trust. Opening a dataset
+runs its file's SQL on the connected database, within the read-only session,
+and saving an edit writes the file it points at.
+
+Saving the config never writes a discovered dataset to YAML and never inlines
+file SQL into YAML; the `query_file:` reference is all that lands in the file.
+Pressing `E` to edit a file-backed dataset in the TUI writes the `.sql` file
+itself, for explicit and discovered datasets alike.
+
 ## Datasource keys
 
 | Key | Required | Meaning |

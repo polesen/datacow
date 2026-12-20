@@ -77,6 +77,7 @@ A saved SQL dataset declares its variables as `:name` placeholders.
 Supply every variable that has no configured default.
 Treat a missing variable error as a stop sign that names the variable.
 Fix the call with `--param` rather than retrying unchanged.
+A saved dataset can keep its SQL in a file with `query_file:` or in a directory with `queries_dir:`; datacow reads the files itself, so address the dataset by name as usual.
 
 ```sh
 datacow query orders --filter total>=100 --sort total:desc --columns id,total --limit 20 -o json
