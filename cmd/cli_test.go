@@ -852,6 +852,54 @@ func TestDatasetsParentPrintsHelp(t *testing.T) {
 	}
 }
 
+// A global --datasource works before the noun and around --help, and selects
+// the datasource for the root TUI as well.
+func TestGlobalDatasourceFlagBeforeNoun(t *testing.T) {
+	setTerminal(t, false)
+
+	t.Run("schema help after leading flag", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "--datasource", "x", "schema", "--help")
+		if err != nil {
+			t.Fatalf("schema help: %v\n%s", err, stderr)
+		}
+		for _, want := range []string{"Usage:", "list"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("schema help missing %q:\n%s", want, stdout)
+			}
+		}
+	})
+
+	t.Run("datasets help after leading flag", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "--datasource", "x", "datasets", "--help")
+		if err != nil {
+			t.Fatalf("datasets help: %v\n%s", err, stderr)
+		}
+		for _, want := range []string{"Usage:", "list"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("datasets help missing %q:\n%s", want, stdout)
+			}
+		}
+	})
+
+	t.Run("schema help with flag after noun", func(t *testing.T) {
+		stdout, stderr, err := runCLI(t, "schema", "--datasource", "x", "--help")
+		if err != nil {
+			t.Fatalf("schema help: %v\n%s", err, stderr)
+		}
+		if !strings.Contains(stdout, "Usage:") {
+			t.Errorf("schema help missing Usage:\n%s", stdout)
+		}
+	})
+
+	t.Run("root TUI selects datasource", func(t *testing.T) {
+		_, configPath := writeCLIFixture(t)
+		_, _, err := runCLI(t, "--datasource", "missing", "--config", configPath)
+		if err == nil || exitCode(err) != exitUnknownObject {
+			t.Fatalf("unknown root datasource: got %v, want exit %d", err, exitUnknownObject)
+		}
+	})
+}
+
 func TestUnknownSubcommandIsUsage(t *testing.T) {
 	stdout, _, err := runCLI(t, "qurey", "users")
 	if err == nil {
