@@ -268,7 +268,8 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 		t.Fatalf("modified check = %q/%q, want modified 1.2.3", status, stampedVersion)
 	}
 
-	// A sibling target still processes while this one refuses.
+	// No target is written while one refuses, so copies never end up
+	// half updated.
 	other := agent.Target{Harness: "claude", Dir: filepath.Join(root, ".claude", "skills")}
 	results, err := agent.Install([]agent.Target{target, other}, skill.Content, "1.2.3", false)
 	if err == nil {
@@ -280,8 +281,11 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 	if !strings.Contains(err.Error(), "--force") {
 		t.Errorf("refusal error %q does not say to rerun with --force", err.Error())
 	}
-	if len(results) != 2 || results[0].Wrote || !results[1].Wrote {
-		t.Fatalf("results = %+v, want refusal plus a written sibling", results)
+	if len(results) != 2 || results[0].Wrote || results[1].Wrote {
+		t.Fatalf("results = %+v, want no writes when one target refuses", results)
+	}
+	if status, _, err := agent.Check(other, "1.2.3"); err != nil || status != agent.StatusMissing {
+		t.Fatalf("sibling after refusal = %q (%v), want still missing", status, err)
 	}
 	if got := readInstalled(t, target); got != modified {
 		t.Error("refused install changed the modified file")
@@ -296,6 +300,38 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 	}
 	if got := readInstalled(t, target); got != skill.Content {
 		t.Error("force install did not restore the rendered skill")
+	}
+}
+
+func TestPlanNeverWrites(t *testing.T) {
+	root := t.TempDir()
+	target := testTarget(root)
+	skill := mustLoad(t, "1.2.3")
+
+	results, err := agent.Plan([]agent.Target{target}, "1.2.3", false)
+	if err != nil {
+		t.Fatalf("Plan missing: %v", err)
+	}
+	if len(results) != 1 || results[0].Status != agent.StatusMissing || results[0].Wrote {
+		t.Fatalf("plan results = %+v, want one missing unwritten", results)
+	}
+	if _, err := os.Stat(target.Path()); !os.IsNotExist(err) {
+		t.Fatalf("Plan created the skill file (stat err = %v)", err)
+	}
+
+	modified := skill.Content + "hand edit\n"
+	writeSkillFile(t, target, modified)
+	if _, err := agent.Plan([]agent.Target{target}, "1.2.3", false); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("Plan modified without force = %v, want a refusal naming --force", err)
+	}
+	if got := readInstalled(t, target); got != modified {
+		t.Error("Plan changed the modified file")
+	}
+	if _, err := agent.Plan([]agent.Target{target}, "1.2.3", true); err != nil {
+		t.Fatalf("Plan modified with force: %v", err)
+	}
+	if got := readInstalled(t, target); got != modified {
+		t.Error("Plan with force changed the modified file")
 	}
 }
 

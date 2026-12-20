@@ -23,6 +23,7 @@ func TestSkillShow(t *testing.T) {
 		"description:",
 		version,
 		"datacow mcp",
+		"datacow mcp install",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("skill show output missing %q:\n%s", want, stdout)
@@ -119,6 +120,61 @@ func TestSkillInstallCommaSeparatedHarnesses(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("stat %s: %v", path, err)
 		}
+	}
+}
+
+func TestSkillInstallDryRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+
+	claudePath := filepath.Join(dir, ".claude", "skills", "datacow", "SKILL.md")
+	stdout, stderr, err := runCLI(t, "skill", "install", "--harness", "Claude", "--dry-run")
+	if err != nil {
+		t.Fatalf("skill install --dry-run: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "would install "+claudePath) {
+		t.Errorf("dry-run output missing the would-install line:\n%s", stdout)
+	}
+	if _, err := os.Stat(claudePath); !os.IsNotExist(err) {
+		t.Fatalf("dry-run created the skill file (stat err = %v)", err)
+	}
+
+	if _, stderr, err := runCLI(t, "skill", "install", "--harness", "claude"); err != nil {
+		t.Fatalf("skill install: %v\n%s", err, stderr)
+	}
+	if stdout, _, err := runCLI(t, "skill", "install", "--harness", "claude", "--dry-run"); err != nil || !strings.Contains(stdout, "current "+claudePath) {
+		t.Fatalf("dry-run on current copy = %v, output:\n%s", err, stdout)
+	}
+
+	f, err := os.OpenFile(claudePath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open installed skill: %v", err)
+	}
+	if _, err := f.WriteString("hand edit\n"); err != nil {
+		t.Fatalf("append to installed skill: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close installed skill: %v", err)
+	}
+	stdout, _, err = runCLI(t, "skill", "install", "--harness", "claude", "--dry-run")
+	if err == nil || exitCode(err) != exitRuntime {
+		t.Fatalf("dry-run on modified copy: got %v, want runtime exit %d", err, exitRuntime)
+	}
+	if !strings.Contains(stdout, "refused "+claudePath+" (modified)") {
+		t.Errorf("dry-run output missing the refused line:\n%s", stdout)
+	}
+	if raw, err := os.ReadFile(claudePath); err != nil || !strings.HasSuffix(string(raw), "hand edit\n") {
+		t.Fatalf("dry-run changed the modified file (err = %v)", err)
+	}
+
+	stdout, _, err = runCLI(t, "skill", "install", "--harness", "claude", "--dry-run", "--force")
+	if err != nil {
+		t.Fatalf("dry-run --force on modified copy: %v", err)
+	}
+	if !strings.Contains(stdout, "would install "+claudePath) {
+		t.Errorf("dry-run --force output missing the would-install line:\n%s", stdout)
 	}
 }
 
