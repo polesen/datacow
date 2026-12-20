@@ -423,3 +423,43 @@ func TestE2E_VariablesPrompt(t *testing.T) {
 
 	app.send("Q")
 }
+
+func TestE2E_ColumnPickerReorder(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40)
+
+	app.waitFor("cp01-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables") && strings.Contains(s, "alerts")
+	}, 60*time.Second)
+	app.send("j")
+	app.send("\r")
+	app.waitFor("cp02-row-browser", func(s string) bool {
+		return strings.Contains(s, "page 1/") && strings.Contains(s, "alerts")
+	}, 20*time.Second)
+
+	app.send("C")
+	app.waitFor("cp03-picker", func(s string) bool {
+		return strings.Contains(s, "Space toggle") &&
+			strings.Contains(s, "[✓] id") && strings.Contains(s, "[✓] organization_id") &&
+			strings.Index(s, "[✓] id") < strings.Index(s, "[✓] organization_id")
+	}, 10*time.Second)
+
+	app.send("j")
+	app.waitFor("cp04-reordered", func(s string) bool {
+		id := strings.Index(s, "[✓] id")
+		org := strings.Index(s, "[✓] organization_id")
+		return id >= 0 && org >= 0 && org < id
+	}, 10*time.Second)
+
+	app.send("\r")
+	app.waitFor("cp05-confirmed", func(s string) bool {
+		return !strings.Contains(s, "Space toggle") && strings.Contains(s, "cols 8/8")
+	}, 20*time.Second)
+
+	app.send("Q")
+}

@@ -216,13 +216,13 @@ func (m ColumnPickerModel) HandleKey(key string) ColumnPickerModel {
 
 func (m ColumnPickerModel) handleKey(key string) ColumnPickerModel {
 	switch key {
-	case "up", "k":
+	case "up":
 		if m.cursor > 0 {
 			m.cursor--
 		}
 		m.errMsg = ""
 
-	case "down", "j":
+	case "down":
 		if m.cursor < len(m.current)-1 {
 			m.cursor++
 		}
@@ -234,7 +234,7 @@ func (m ColumnPickerModel) handleKey(key string) ColumnPickerModel {
 		}
 		m.errMsg = ""
 
-	case "J":
+	case "J", "j":
 		// Move focused column down.
 		if m.cursor < len(m.current)-1 {
 			m.current[m.cursor], m.current[m.cursor+1] = m.current[m.cursor+1], m.current[m.cursor]
@@ -242,7 +242,7 @@ func (m ColumnPickerModel) handleKey(key string) ColumnPickerModel {
 		}
 		m.errMsg = ""
 
-	case "K":
+	case "K", "k":
 		// Move focused column up.
 		if m.cursor > 0 {
 			m.current[m.cursor], m.current[m.cursor-1] = m.current[m.cursor-1], m.current[m.cursor]

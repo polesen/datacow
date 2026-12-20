@@ -52,7 +52,7 @@ statistics are not available.
 | Quick filter cell | `=` | Dialog opens with the focused cell's column and value seeded, ready to refine or apply | `views/filtermodal_test.go`, `views/rowbrowser_test.go` |
 | View cell | `v` | Cell viewer shows the full value; save-to-file works | `views` tests |
 | Export | `x` | Export format prompt; CSV/Excel file is written; progress is visible | `export` tests |
-| Columns | `C` | Column picker; selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go` |
+| Columns | `C` | Column picker; `↑/↓` moves, `j`/`k` (or `J`/`K`) reorders, selected/reordered columns show as a pill | `views/columnpicker_acceptance_test.go`, `TestE2E_ColumnPickerReorder` |
 | Save perspective | `P` | Name prompt; perspective saved to config | `views/saveperspective_acceptance_test.go` |
 | FK drill forward | `>` | Related table opens; back returns | `app_test.go` |
 | FK drill reverse | `<` | Reverse relationships open; back returns | `app_test.go` |
