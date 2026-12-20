@@ -116,6 +116,30 @@ The MCP default page size is 50 rows.
 Pass `params` for the `:variables` of a saved SQL dataset.
 A missing variable in MCP mode is an error that names the variable.
 Fix the call by supplying that variable.
+Tool descriptions state which datasource the server serves.
+`list_datasets` returns the `datasource` and `description` fields with the datasets.
+
+## Installing the MCP server into a harness
+
+Register the server with `datacow mcp install` when a host has no datacow entry yet.
+Pass `--harness` at least once.
+The valid harnesses are `opencode`, `claude`, `codex`, and `pi`.
+Repeat `--harness` or comma-separate the names for several tools.
+The default scope is `user`, which writes the tool's user configuration.
+Project scope writes repo files instead.
+Codex project scope appends a snippet to `.codex/config.toml`, and that file loads only for trusted projects.
+Prefer a configured datasource with `--datasource sample`.
+The entry name defaults to `datacow-<datasource>`.
+Project scope refuses `--connection-string`, because a project entry can be committed and must not carry a secret.
+User scope accepts a connection string.
+Use `--dry-run` to print the install command or snippet without running or writing anything.
+Datacow checks that the harness command exists before it runs any install step.
+Install the skill into the same harness, so the agent gets the workflow with the tools.
+
+```sh
+datacow skill install --harness claude
+datacow mcp install --harness claude --datasource sample
+```
 
 ## Exit codes
 

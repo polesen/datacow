@@ -67,7 +67,11 @@ is unreleased. Registration stays in one file here so the later swap is containe
   cleared). A pristine older copy therefore reads as outdated and updates on the
   next install. A copy whose hash does not recompute reads as modified. A file with
   no datacow stamp reads as foreign. Modified and foreign targets are refused without
-  `--force`. Install is idempotent: a current target changes nothing.
+  `--force`. Every target is checked before any write, matching the preflight in
+  `datacow mcp install` (merged after this story was written), so one refusal leaves
+  the rest untouched. `skill install --dry-run` prints the plan and writes nothing.
+  Harness names are lowercased before validation, as in `mcp install`. Install is
+  idempotent: a current target changes nothing.
 - `datacow commands list [-o table|json|jsonl]` generated from the Cobra tree: every
   command path, its one-line summary, and its flags. Default follows the existing
   policy (table on a terminal, JSON lines when piped). This is the machine-readable
@@ -116,8 +120,13 @@ is unreleased. Registration stays in one file here so the later swap is containe
   exits 1 and reports missing. A hand-edited file reports modified, exits 1, and
   install refuses it without `--force` and overwrites it with `--force`. A file with
   no datacow stamp reports foreign and is refused the same way.
+- `datacow skill install --dry-run` prints would-install, would-update, current, or
+  refused lines per target, writes nothing, and exits 1 when a target would refuse.
+  A refused install writes no target at all.
 - An older stamped copy (different `metadata.version`, hash still recomputes) reports
   outdated and install updates it in place.
+- The skill text covers `datacow mcp install`: preferred `--datasource`, user scope
+  by default, project scope refusing `--connection-string`, and `--dry-run`.
 - An MCP client on protocol `2026-07-28` sees the skills extension in discovery,
   lists one skill, gets it by URI, reads `skill://datacow/SKILL.md` with bytes whose
   SHA-256 and size match the manifest, and reads the directory listing. An unknown
