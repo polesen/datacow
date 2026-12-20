@@ -239,7 +239,10 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 	if err != nil {
 		return nil, queryDatasetOutput{}, err
 	}
-	ds.Params = input.Params
+	ds.Params = make(map[string]any, len(input.Params))
+	for name, value := range input.Params {
+		ds.Params[name] = bindValue(value)
+	}
 	unbound, err := ds.UnboundVariables()
 	if err != nil {
 		return nil, queryDatasetOutput{}, err
@@ -254,7 +257,7 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 
 	var filters []dataset.Filter
 	for _, f := range input.Filters {
-		filters = append(filters, dataset.Filter{Column: f.Column, Operator: f.Operator, Value: f.Value})
+		filters = append(filters, dataset.Filter{Column: f.Column, Operator: f.Operator, Value: bindValue(f.Value)})
 	}
 	var sorts []dataset.Sort
 	for _, s := range input.Sort {
@@ -287,6 +290,22 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		TotalPages: result.TotalPages,
 		HasMore:    result.HasMore,
 	}, nil
+}
+
+// bindValue converts a JSON-decoded tool argument value into the Go value
+// the executor should bind as a parameter. JSON numbers decode as float64,
+// so an integral value becomes an int64, which drivers bind as an integer
+// instead of a float. Integers past the exact float64 range have already
+// rounded during decoding and cannot be recovered here.
+func bindValue(v any) any {
+	f, ok := v.(float64)
+	if !ok {
+		return v
+	}
+	if f != float64(int64(f)) {
+		return v
+	}
+	return int64(f)
 }
 
 // backingTable returns the physical table behind a dataset. A perspective

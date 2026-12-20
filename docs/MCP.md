@@ -93,6 +93,9 @@ Limits and connection rules for phase 1:
 - `pageSize` defaults to the executor default of 50 and the server rejects
   values above 200. The model gets an error that names the cap and can retry
   with a smaller page.
+- Filter and parameter values arrive as JSON values. Integral numbers bind as
+  integers. Integers past the exact float64 range round during decoding and
+  the server cannot recover the original value.
 - The server never prompts for a password. Stdout carries protocol messages,
   so an interactive prompt has nowhere to go. Credentials come from the DSN,
   the config credential sources, or the environment, as they do for headless

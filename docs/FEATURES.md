@@ -126,7 +126,7 @@ datacow mcp [--datasource <name>]
 | Filters and sort | `--filter`, `--sort`, `--columns`, `--limit` | Filters bound as parameters; identifiers whitelisted by the executor | `TestAC_CLI04_InjectionShapedFilter`, `scripts/verify-cli.sh` |
 | Lookup priority | configured dataset vs table | A configured SQL dataset resolves without a `ListTables` call | `internal/core/dataset/lookup_test.go`, `scripts/verify-cli.sh` |
 | MCP tools | `datacow mcp` over stdio | `list_datasets`, `describe_dataset`, `query_dataset`; read-only annotations; page size capped at 200; perspective presets apply as in `datacow query` | `TestAC_MCPToolsListAndQuery`, `internal/mcp/server_test.go` |
-| MCP credentials | `datacow mcp` with the password missing from every source | The command fails before the first protocol message, naming the sources tried; nothing but protocol messages reaches stdout | `internal/mcp/server_test.go`, `TestAC_MCP` |
+| MCP start failure | `datacow mcp` with no connection configured | The command fails before any protocol output; stdout stays empty | `TestAC_MCPNoConnectionFailsBeforeProtocol`, `cmd/mcp_test.go` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 

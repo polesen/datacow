@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
@@ -38,5 +41,11 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	defer conn.Close()
 
 	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version)
-	return server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
+	err = server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
+	if errors.Is(err, context.Canceled) && cmd.Context().Err() != nil {
+		// The host shut the server down by signal. That is a clean exit,
+		// not a failure to report.
+		return nil
+	}
+	return err
 }
