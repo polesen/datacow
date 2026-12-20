@@ -341,7 +341,13 @@ type connectionTarget struct {
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
 	if connStr != "" {
-		return connectionTarget{label: connectionLabel("", connStr), dsn: connStr}, nil
+		target := connectionTarget{label: connectionLabel("", connStr), dsn: connStr}
+		// A named schema-only datasource keeps its guard even when a
+		// connection string wins the connection itself.
+		if ds, ok := findDatasource(cfg, datasourceName); ok && ds.SchemaOnly {
+			target.schemaOnly = true
+		}
+		return target, nil
 	}
 	if datasourceName != "" {
 		ds, ok := findDatasource(cfg, datasourceName)

@@ -249,6 +249,9 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		out.Table = table
 	}
 	if ds.Kind == dataset.KindDataset {
+		if t.schemaOnly {
+			return nil, describeDatasetOutput{}, db.ErrSchemaOnly
+		}
 		cols, err := dataset.NewExecutor(t.client).Columns(ctx, ds)
 		if err != nil {
 			return nil, describeDatasetOutput{}, err

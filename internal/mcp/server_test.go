@@ -297,6 +297,7 @@ func TestMCPSchemaOnlyTools(t *testing.T) {
 		t.Errorf("list_datasets schemaOnly = false, want true")
 	}
 
+	callToolExpectToolError(t, session, "describe_dataset", map[string]any{"name": "recent_books"}, "schema-only")
 	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "recent_books"}, "sql dataset")
 	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "published_books"}, "view")
 	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "authors"}, "not available for this database")

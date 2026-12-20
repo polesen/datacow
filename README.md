@@ -137,7 +137,7 @@ The MCP server also serves the embedded skill through the MCP skills extension, 
 
 #### Schema-only mode for agents
 
-Pass `--schema-only` to expose only the schema of a datasource. An agent can learn tables, columns, keys, relationships, and catalog sizes, and can never read row data. Set `schema_only: true` on a datasource in the config file for the same behavior on every run that uses that datasource, with no flag needed.
+Pass `--schema-only` to expose only the schema of a datasource. An agent can learn tables, columns, keys, relationships, and catalog sizes, and can never read row data. Set `schema_only: true` on a datasource in the config file for the same behavior on every run that names that datasource, with no flag needed.
 
 ```yaml
 datasources:

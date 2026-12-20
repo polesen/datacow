@@ -68,6 +68,20 @@ func TestAC_CLI15_SchemaOnly(t *testing.T) {
 		}
 	})
 
+	t.Run("connection string does not drop the datasource guard", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "guarded.yaml")
+		writeConfig(t, path, "datasources:\n  - name: guarded\n    connection_string: "+dsn+"\n    schema_only: true\n")
+		args := []string{"--config", path, "--datasource", "guarded", "--connection-string", dsn, "query", "users", "-o", "jsonl"}
+		stdout, stderr, err := runCLI(t, args...)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Fatalf("query exit = %v (stderr %q), want exitUsage %d", err, stderr, exitUsage)
+		}
+		if strings.Contains(stdout, "Alice") {
+			t.Fatalf("query printed rows despite the named datasource guard: %q", stdout)
+		}
+	})
+
 	t.Run("config schema_only datasource refused without flag", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "guarded.yaml")
