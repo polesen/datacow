@@ -46,6 +46,31 @@ func TestVersionScript(t *testing.T) {
 			},
 			want: "0.3.0-dev",
 		},
+		{
+			name: "head on prerelease tag",
+			setup: func(t *testing.T, dir string) {
+				gitCommit(t, dir, "release")
+				gitRun(t, dir, "-c", "tag.gpgSign=false", "tag", "v0.3.0-rc1")
+			},
+			want: "0.3.0-rc1",
+		},
+		{
+			name: "commit after prerelease tag",
+			setup: func(t *testing.T, dir string) {
+				gitCommit(t, dir, "release")
+				gitRun(t, dir, "-c", "tag.gpgSign=false", "tag", "v0.3.0-rc1")
+				gitCommit(t, dir, "next")
+			},
+			want: "0.3.0-dev",
+		},
+		{
+			name: "only a non-release tag",
+			setup: func(t *testing.T, dir string) {
+				gitCommit(t, dir, "release")
+				gitRun(t, dir, "-c", "tag.gpgSign=false", "tag", "randomtag")
+			},
+			want: "dev",
+		},
 	}
 
 	for _, tt := range tests {
