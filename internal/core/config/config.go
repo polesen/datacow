@@ -21,6 +21,7 @@ type DatasourceConfig struct {
 	Name             string     `yaml:"name"`
 	Description      string     `yaml:"description,omitempty"`
 	ConnectionString string     `yaml:"connection_string"`
+	SchemaOnly       bool       `yaml:"schema_only,omitempty"`
 	PasswordEnv      string     `yaml:"password_env,omitempty"`
 	PasswordFile     string     `yaml:"password_file,omitempty"`
 	PasswordKeyring  string     `yaml:"password_keyring,omitempty"`
