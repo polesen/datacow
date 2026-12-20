@@ -25,6 +25,7 @@ type tools struct {
 	client         db.Client
 	configDatasets []config.DatasetConfig
 	datasource     string
+	description    string
 	audit          AuditSink
 }
 
@@ -38,13 +39,19 @@ func (t *tools) record(e Event) {
 
 // New returns an MCP server bound to client, serving exactly the
 // list_datasets, describe_dataset, and query_dataset tools. version is
-// reported as the server version. audit may be nil, which disables audit
-// recording.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string, audit AuditSink) *sdkmcp.Server {
+// reported as the server version. datasource and description state which
+// datasource the tools serve and what it holds, and either may be empty.
+// audit may be nil, which disables audit recording.
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, audit AuditSink) *sdkmcp.Server {
 	if version == "" {
 		version = "dev"
 	}
-	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, audit: audit}
+	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, description: description, audit: audit}
+	identity := identitySentence(datasource, description)
+	prefix := ""
+	if identity != "" {
+		prefix = identity + " "
+	}
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, &sdkmcp.ServerOptions{
 		InitializedHandler: func(_ context.Context, req *sdkmcp.InitializedRequest) {
 			e := Event{Event: "session_start"}
@@ -62,20 +69,37 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, ve
 	})
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_datasets",
-		Description: "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
+		Description: prefix + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
 		Annotations: readOnlyAnnotations(),
 	}, t.listDatasets)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "describe_dataset",
-		Description: "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
+		Description: prefix + "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "query_dataset",
-		Description: "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
+		Description: prefix + "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
 		Annotations: readOnlyAnnotations(),
 	}, t.queryDataset)
 	return server
+}
+
+// identitySentence states which datasource the tools serve. It is empty when
+// neither the datasource name nor a description is known.
+func identitySentence(datasource, description string) string {
+	desc := strings.TrimSpace(description)
+	if desc != "" && !strings.HasSuffix(desc, ".") {
+		desc += "."
+	}
+	if datasource != "" {
+		sentence := fmt.Sprintf("Serves the %q datasource.", datasource)
+		if desc != "" {
+			sentence += " " + desc
+		}
+		return sentence
+	}
+	return desc
 }
 
 func readOnlyAnnotations() *sdkmcp.ToolAnnotations {
@@ -92,7 +116,9 @@ type datasetEntry struct {
 }
 
 type listDatasetsOutput struct {
-	Datasets []datasetEntry `json:"datasets" jsonschema:"every dataset list_datasets can address"`
+	Datasource  string         `json:"datasource,omitempty" jsonschema:"name of the datasource these tools serve, empty when the server was started with a bare connection string"`
+	Description string         `json:"description,omitempty" jsonschema:"what the datasource holds, as configured on the datasource"`
+	Datasets    []datasetEntry `json:"datasets" jsonschema:"every dataset list_datasets can address"`
 }
 
 func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ listDatasetsInput) (_ *sdkmcp.CallToolResult, out listDatasetsOutput, err error) {
@@ -113,7 +139,7 @@ func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ l
 	if err != nil {
 		return nil, listDatasetsOutput{}, err
 	}
-	out = listDatasetsOutput{Datasets: make([]datasetEntry, 0, len(entries))}
+	out = listDatasetsOutput{Datasource: t.datasource, Description: t.description, Datasets: make([]datasetEntry, 0, len(entries))}
 	for _, entry := range entries {
 		table := backingTable(entry)
 		if table == entry.Name {

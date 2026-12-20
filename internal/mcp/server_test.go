@@ -19,6 +19,11 @@ import (
 
 func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
+	return newMCPClientWithIdentity(t, "", "", audit...)
+}
+
+func newMCPClientWithIdentity(t *testing.T, datasource, description string, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 
 	path := filepath.Join(t.TempDir(), "mcp.db")
@@ -50,7 +55,7 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 	if len(audit) > 0 {
 		sink = audit[0]
 	}
-	server := datacowmcp.New(client, nil, "", "test", sink)
+	server := datacowmcp.New(client, nil, datasource, description, "test", sink)
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
@@ -70,7 +75,9 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 }
 
 type listDatasetsResult struct {
-	Datasets []struct {
+	Datasource  string `json:"datasource"`
+	Description string `json:"description"`
+	Datasets    []struct {
 		Name  string `json:"name"`
 		Kind  string `json:"kind"`
 		Table string `json:"table"`
@@ -198,6 +205,34 @@ func TestMCPToolsListReturnsReadOnlyTools(t *testing.T) {
 		if !names[want] {
 			t.Errorf("tools/list is missing %s (got %v)", want, names)
 		}
+	}
+}
+
+func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
+	const description = "Sample shop orders and customers"
+	session := newMCPClientWithIdentity(t, "sample", description)
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	if len(result.Tools) != 3 {
+		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	}
+	for _, tool := range result.Tools {
+		if !strings.Contains(tool.Description, `Serves the "sample" datasource.`) {
+			t.Errorf("tool %s description does not state the datasource: %q", tool.Name, tool.Description)
+		}
+		if !strings.Contains(tool.Description, description+".") {
+			t.Errorf("tool %s description does not state the datasource description: %q", tool.Name, tool.Description)
+		}
+	}
+
+	out := decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	if out.Datasource != "sample" {
+		t.Errorf("list_datasets datasource = %q, want sample", out.Datasource)
+	}
+	if out.Description != description {
+		t.Errorf("list_datasets description = %q, want %q", out.Description, description)
 	}
 }
 

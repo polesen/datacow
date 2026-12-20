@@ -237,10 +237,11 @@ func parseColumns(raw string) ([]string, error) {
 // cliConnection is one open, read-only connection plus what was needed to build
 // it. Close releases the client and any log sinks.
 type cliConnection struct {
-	client     db.Client
-	cfg        *config.Config
-	datasource string
-	close      func()
+	client      db.Client
+	cfg         *config.Config
+	datasource  string
+	description string
+	close       func()
 }
 
 func (c *cliConnection) Close() { c.close() }
@@ -309,9 +310,10 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	queryLog.Configure(target.label, sink)
 	client := db.NewLoggingClient(raw, queryLog)
 	return &cliConnection{
-		client:     client,
-		cfg:        cfg,
-		datasource: target.name,
+		client:      client,
+		cfg:         cfg,
+		datasource:  target.name,
+		description: target.description,
 		close: func() {
 			_ = client.Close()
 			cleanup()
@@ -320,11 +322,12 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 }
 
 type connectionTarget struct {
-	name  string
-	label string
-	dsn   string
-	cred  db.CredentialSource
-	tls   *db.TLSConfig
+	name        string
+	description string
+	label       string
+	dsn         string
+	cred        db.CredentialSource
+	tls         *db.TLSConfig
 }
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
@@ -367,11 +370,12 @@ func unknownDatasourceError(cfg *config.Config, name string) error {
 
 func targetFromConfig(ds config.DatasourceConfig) connectionTarget {
 	return connectionTarget{
-		name:  ds.Name,
-		label: ds.Name,
-		dsn:   ds.ConnectionString,
-		cred:  credentialSource(ds),
-		tls:   tlsOptions(ds.TLS),
+		name:        ds.Name,
+		description: ds.Description,
+		label:       ds.Name,
+		dsn:         ds.ConnectionString,
+		cred:        credentialSource(ds),
+		tls:         tlsOptions(ds.TLS),
 	}
 }
 

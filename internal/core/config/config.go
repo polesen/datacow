@@ -19,6 +19,7 @@ type Config struct {
 
 type DatasourceConfig struct {
 	Name             string     `yaml:"name"`
+	Description      string     `yaml:"description,omitempty"`
 	ConnectionString string     `yaml:"connection_string"`
 	PasswordEnv      string     `yaml:"password_env,omitempty"`
 	PasswordFile     string     `yaml:"password_file,omitempty"`
