@@ -42,7 +42,7 @@ git diff --name-only origin/main...HEAD
 | 15 | `.github/workflows` | actionlint, least privilege, pinned actions, no secrets in logs, Postgres/MySQL services (SQLite needs none), race step | CI and release workflow |
 | 16 | `go.mod` / `go.sum` | `go mod tidy`, a line in the PR justifying any new dependency, license/vulnerability check, no hand edits to `go.sum` | supply chain |
 | 17 | `opencode.jsonc`, `.claude/settings.json` | Deny rules still cover secrets, `go.sum`, force-push, `main`, and `gh pr merge`; no overmatching; `make doctor` passes | setup migration |
-| 18 | User-facing docs, README, `--help`, error messages | README key table matches `keys.go`, `docs/FEATURES.md` is current, no stale `make preflight` or `/done` commands | setup migration |
+| 18 | User-facing docs, README, `--help`, error messages | README carries no keybinding table (the in-app `?` reference from `keys.go` is the source), `docs/FEATURES.md` is current, no stale `make preflight` or `/done` commands | setup migration |
 | 19 | `internal/architecture` rules | New package/layer, DB import in TUI/API, raw SQL, `fmt.Sprintf` SQL; `go test ./internal/architecture` passes | 000016, 000018 |
 
 ## Related gates
