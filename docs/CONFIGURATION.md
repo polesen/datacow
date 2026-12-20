@@ -38,6 +38,7 @@ datasets:                             # optional named views
 | Key | Required | Meaning |
 |---|---|---|
 | `name` | yes | Shown in the picker, the header, and `datasets[].datasource`. |
+| `description` | no | What the database holds. The MCP server states it in every tool description and in the `list_datasets` output. |
 | `connection_string` | yes | Driver and endpoint. See the accepted forms below. |
 | `password_env` | no | Name of one environment variable holding the password. |
 | `password_file` | no | Path to a file holding only the password. Mode must be `0600` or tighter. |

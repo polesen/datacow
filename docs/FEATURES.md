@@ -96,6 +96,7 @@ datacow schema stats <table>
 datacow query [<dataset>]
 datacow export [<dataset>] --to <path>
 datacow mcp [--datasource <name>]
+datacow mcp install --harness <tool> [--scope user|project] [--dry-run]
 ```
 
 | Flow | Command | Expected output | Tests |
@@ -128,6 +129,8 @@ datacow mcp [--datasource <name>]
 | MCP tools | `datacow mcp` over stdio | `list_datasets`, `describe_dataset`, `query_dataset`; read-only annotations; page size capped at 200; perspective presets apply as in `datacow query` | `TestAC_MCPToolsListAndQuery`, `internal/mcp/server_test.go` |
 | MCP start failure | `datacow mcp` with no connection configured | The command fails before any protocol output; stdout stays empty | `TestAC_MCPNoConnectionFailsBeforeProtocol`, `cmd/mcp_test.go` |
 | MCP audit log | `datacow mcp --audit-log PATH` | Appends one JSON object per line (0600) for session starts and tool calls; metadata only, so filter values and rows never appear; error text from a failed call is recorded | `TestAuditLogRecordsSessionStart`, `TestAuditLogRecordsToolCalls`, `TestAuditLogErrorsRecordedWithoutValues`, `internal/mcp/server_test.go` |
+| MCP datasource identity | `datacow mcp` tool descriptions, `list_datasets` output | Tools state the served datasource and its config `description:`; `list_datasets` carries `datasource` and `description` fields | `TestMCPToolsStateDatasourceAndDescription`, `internal/mcp/server_test.go` |
+| MCP install | `datacow mcp install --harness <tool> [--scope user\|project] [--dry-run]` | Runs each tool's own `mcp add` command for one `datacow-<datasource>` entry; `--dry-run` prints the command or snippet and writes nothing; Codex project appends to `.codex/config.toml`; project scope refuses `--connection-string` | `TestBuildInstallStep`, `TestMCPInstallDryRunClaudeProject`, `TestMCPInstallDryRunCodexProjectCreatesNoFile`, `TestMCPInstallCodexProjectWritesFile`, `TestMCPInstallProjectScopeRejectsConnectionString`, `TestMCPInstallRequiresHarness`, `cmd/mcp_install_test.go` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 

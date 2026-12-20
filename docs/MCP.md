@@ -119,6 +119,56 @@ values, and row data are never recorded. When the flag is absent, no audit
 file is written, and if PATH cannot be opened the server warns on stderr,
 disables the audit log, and keeps serving.
 
+### Installing into an agent tool
+
+```
+datacow mcp install --harness claude [--harness opencode] [--scope user|project]
+                    [--name ENTRY] [--datasource NAME] [--dry-run] [--audit-log PATH]
+```
+
+`mcp install` registers this server with an agent tool by running that
+tool's own `mcp add` command, once per `--harness` value (`opencode`,
+`claude`, `codex`, or `pi`). The persistent `--config`, `--datasource`,
+and `--connection-string` flags select which datasource the installed
+entry serves. With `--dry-run` it prints the would-be command or file
+snippet instead, and writes nothing.
+
+| Tool | User scope (default) | Project scope |
+|---|---|---|
+| `claude` | `claude mcp add --scope user` | `claude mcp add --scope project`, writes `.mcp.json` |
+| `opencode` | `opencode mcp add --global` | `opencode mcp add`, writes project `opencode.json` |
+| `codex` | `codex mcp add`, writes `~/.codex/config.toml` | No project command exists, so datacow appends a snippet to `.codex/config.toml` |
+| `pi` | `pi mcp add`, writes `~/.pi/agent/mcp.json` | `pi mcp add -l`, writes `.pi/mcp.json` |
+
+The Codex project file loads only for trusted projects, so trust the
+repo in Codex before relying on it. A project entry in Claude Code also
+needs a one-time approval prompt before its first use. Pi's default
+codemode exposure means its tools are callable from codemode scripts
+rather than declared directly.
+
+Install one entry per datasource. The entry name defaults to
+`datacow-<datasource>` with the datasource name sanitized, and `--name`
+overrides it. Point each entry at a configured datasource with
+`--datasource`; that is preferred over a connection string. Project
+scope refuses `--connection-string`, because a project entry lives in a
+repo file and a secret must never be written there. At user scope a
+connection string is accepted. The entry records the absolute config
+path its datasource resolved from (omitted only for a project scope
+`datacow.yaml`, which the server finds from the repo root), so the
+server finds its config from any working directory.
+
+The tools state which datasource they serve. Every tool description
+starts with a sentence such as `Serves the "sample" datasource.`, and
+`list_datasets` returns `datasource` and `description` fields alongside
+the datasets. Set the description on the datasource in config:
+
+```yaml
+datasources:
+  - name: sample
+    description: Sample shop orders and customers
+    connection_string: postgres://datacow@127.0.0.1:5432/sample
+```
+
 ## Security rules that carry into every phase
 
 1. No raw SQL tool. A `run_sql` tool would bypass the executor whitelist and
