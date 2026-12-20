@@ -21,7 +21,7 @@ datacow writes the file with mode `0600`.
 ## Top level
 
 ```yaml
-query_log: ~/.datacow/queries.jsonl   # optional, see the README
+query_log: ~/.datacow/queries.jsonl   # optional
 
 datasources:                          # named connections
   - name: production
