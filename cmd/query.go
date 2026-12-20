@@ -91,6 +91,10 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	}
 	defer conn.Close()
 
+	if conn.schemaOnly {
+		return usageErrorf("query: schema-only mode: row data is not available; use datacow datasets describe or datacow schema instead")
+	}
+
 	ds, err = resolveVariables(cmd, ds, in.params)
 	if err != nil {
 		return err

@@ -156,6 +156,18 @@ func TestMCPInstallDryRunClaudeProject(t *testing.T) {
 	}
 }
 
+func TestMCPInstallDryRunSchemaOnly(t *testing.T) {
+	configPath := writeMCPInstallConfig(t)
+	stdout, stderr, err := runCLI(t, "--config", configPath, "mcp", "install",
+		"--harness", "claude", "--scope", "project", "--datasource", "sample", "--dry-run", "--schema-only")
+	if err != nil {
+		t.Fatalf("mcp install dry-run schema-only: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "--schema-only") {
+		t.Errorf("dry-run output does not contain --schema-only:\n%s", stdout)
+	}
+}
+
 func TestMCPInstallDryRunCodexProjectCreatesNoFile(t *testing.T) {
 	configPath := writeMCPInstallConfig(t)
 	work := t.TempDir()

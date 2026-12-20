@@ -34,7 +34,9 @@ func newMCPInstallCommand() *cobra.Command {
 			"running it.\n\n" +
 			"A configured datasource name with --datasource is preferred over\n" +
 			"--connection-string. Project scope refuses --connection-string\n" +
-			"so a secret is never written into a repo file.\n\n" +
+			"so a secret is never written into a repo file. With --schema-only\n" +
+			"the installed server serves only the schema. A datasource with\n" +
+			"schema_only: true in config needs no flag.\n\n" +
 			"Example:\n\n" +
 			"datacow mcp install --harness claude --harness opencode --datasource sample",
 		Args: noArgs,
@@ -45,6 +47,7 @@ func newMCPInstallCommand() *cobra.Command {
 	cmd.Flags().String("name", "", "override the MCP entry name (default: datacow-<datasource>)")
 	cmd.Flags().Bool("dry-run", false, "print the install command or file snippet without running or writing anything")
 	cmd.Flags().String("audit-log", "", "path recorded in the installed server arguments as --audit-log")
+	cmd.Flags().Bool("schema-only", false, "install the server in schema-only mode; row data is not available")
 	return cmd
 }
 
@@ -62,6 +65,7 @@ func runMCPInstall(cmd *cobra.Command, _ []string) error {
 	nameFlag, _ := cmd.Flags().GetString("name")             // same
 	dryRun, _ := cmd.Flags().GetBool("dry-run")              // same
 	auditLog, _ := cmd.Flags().GetString("audit-log")        // same
+	schemaOnly, _ := cmd.Flags().GetBool("schema-only")      // same
 	connStr, _ := cmd.Flags().GetString("connection-string") // same
 	configPath, _ := cmd.Flags().GetString("config")         // same
 
@@ -114,6 +118,9 @@ func runMCPInstall(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("resolve audit-log path: %w", err)
 		}
 		serverArgs = append(serverArgs, "--audit-log", absAudit)
+	}
+	if schemaOnly {
+		serverArgs = append(serverArgs, "--schema-only")
 	}
 
 	binary := "datacow"

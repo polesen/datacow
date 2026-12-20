@@ -56,6 +56,7 @@ func newRootCommand() *cobra.Command {
 	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
+	root.PersistentFlags().Bool("schema-only", false, "Expose only the schema and catalog statistics; row data is unavailable")
 	root.PersistentFlags().String("debug-log", "", "Append credential-resolution lines to this file (0600, names only, never secrets)")
 
 	serve := &cobra.Command{

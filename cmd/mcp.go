@@ -21,7 +21,9 @@ func newMCPCommand() *cobra.Command {
 			"transport, so this command prints nothing itself. The server also serves\n" +
 			"an embedded skill through the MCP skills extension; run\n" +
 			"`datacow skill show` to read it. `datacow mcp install` registers this\n" +
-			"server with an agent tool.\n\n" +
+			"server with an agent tool. With --schema-only, or a datasource with\n" +
+			"schema_only: true in config, the server drops query_dataset and adds\n" +
+			"table_stats instead, so row data is not available.\n\n" +
 			"Example client configuration:\n\n" +
 			"{\n" +
 			"  \"mcpServers\": {\n" +
@@ -63,7 +65,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, auditSink)
+	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink)
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
