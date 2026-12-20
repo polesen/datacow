@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -24,17 +25,41 @@ type tools struct {
 	client         db.Client
 	configDatasets []config.DatasetConfig
 	datasource     string
+	audit          AuditSink
+}
+
+// record sends one event to the audit sink when auditing is enabled. A nil
+// sink means no auditing, and recording is always best-effort.
+func (t *tools) record(e Event) {
+	if t.audit != nil {
+		t.audit.Record(e)
+	}
 }
 
 // New returns an MCP server bound to client, serving exactly the
 // list_datasets, describe_dataset, and query_dataset tools. version is
-// reported as the server version.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string) *sdkmcp.Server {
+// reported as the server version. audit may be nil, which disables audit
+// recording.
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string, audit AuditSink) *sdkmcp.Server {
 	if version == "" {
 		version = "dev"
 	}
-	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource}
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, nil)
+	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, audit: audit}
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, &sdkmcp.ServerOptions{
+		InitializedHandler: func(_ context.Context, req *sdkmcp.InitializedRequest) {
+			e := Event{Event: "session_start"}
+			if req != nil && req.Session != nil {
+				if params := req.Session.InitializeParams(); params != nil {
+					e.Protocol = params.ProtocolVersion
+					if params.ClientInfo != nil {
+						e.Client = params.ClientInfo.Name
+						e.ClientVersion = params.ClientInfo.Version
+					}
+				}
+			}
+			t.record(e)
+		},
+	})
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_datasets",
 		Description: "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
@@ -70,12 +95,25 @@ type listDatasetsOutput struct {
 	Datasets []datasetEntry `json:"datasets" jsonschema:"every dataset list_datasets can address"`
 }
 
-func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ listDatasetsInput) (*sdkmcp.CallToolResult, listDatasetsOutput, error) {
+func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ listDatasetsInput) (_ *sdkmcp.CallToolResult, out listDatasetsOutput, err error) {
+	start := time.Now()
+	defer func() {
+		e := Event{Event: "tool_call", Tool: "list_datasets", DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			e.Outcome = "error"
+			e.Error = err.Error()
+		} else {
+			e.Outcome = "ok"
+			count := len(out.Datasets)
+			e.Count = &count
+		}
+		t.record(e)
+	}()
 	entries, err := dataset.NewResolver(t.client, t.configDatasets, t.datasource).Resolve(ctx)
 	if err != nil {
 		return nil, listDatasetsOutput{}, err
 	}
-	out := listDatasetsOutput{Datasets: make([]datasetEntry, 0, len(entries))}
+	out = listDatasetsOutput{Datasets: make([]datasetEntry, 0, len(entries))}
 	for _, entry := range entries {
 		table := backingTable(entry)
 		if table == entry.Name {
@@ -125,8 +163,19 @@ type describeDatasetOutput struct {
 	ReferencedBy []referencedByOutput `json:"referencedBy" jsonschema:"inbound foreign keys from other tables, null for a saved SQL dataset"`
 }
 
-func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input describeDatasetInput) (*sdkmcp.CallToolResult, describeDatasetOutput, error) {
+func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input describeDatasetInput) (_ *sdkmcp.CallToolResult, out describeDatasetOutput, err error) {
 	name := strings.TrimSpace(input.Name)
+	start := time.Now()
+	defer func() {
+		e := Event{Event: "tool_call", Tool: "describe_dataset", Dataset: name, DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			e.Outcome = "error"
+			e.Error = err.Error()
+		} else {
+			e.Outcome = "ok"
+		}
+		t.record(e)
+	}()
 	if name == "" {
 		return nil, describeDatasetOutput{}, fmt.Errorf("name must not be empty")
 	}
@@ -134,7 +183,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if err != nil {
 		return nil, describeDatasetOutput{}, err
 	}
-	out := describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind)}
+	out = describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind)}
 	if table := backingTable(ds); table != "" && table != ds.Name {
 		out.Table = table
 	}
@@ -217,8 +266,21 @@ type queryDatasetOutput struct {
 	HasMore    bool             `json:"hasMore" jsonschema:"whether another page follows"`
 }
 
-func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input queryDatasetInput) (*sdkmcp.CallToolResult, queryDatasetOutput, error) {
+func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, input queryDatasetInput) (_ *sdkmcp.CallToolResult, out queryDatasetOutput, err error) {
 	name := strings.TrimSpace(input.Name)
+	start := time.Now()
+	defer func() {
+		e := Event{Event: "tool_call", Tool: "query_dataset", Dataset: name, DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			e.Outcome = "error"
+			e.Error = err.Error()
+		} else {
+			e.Outcome = "ok"
+			rows := int64(len(out.Rows))
+			e.Rows = &rows
+		}
+		t.record(e)
+	}()
 	if name == "" {
 		return nil, queryDatasetOutput{}, fmt.Errorf("name must not be empty")
 	}

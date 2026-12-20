@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -30,6 +32,7 @@ func newMCPCommand() *cobra.Command {
 		RunE: runMCP,
 	}
 	cmd.Flags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
+	cmd.Flags().String("audit-log", "", "append a metadata-only JSONL audit log of MCP sessions and tool calls to this file (0600)")
 	return cmd
 }
 
@@ -40,7 +43,23 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	}
 	defer conn.Close()
 
-	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version)
+	var auditSink datacowmcp.AuditSink
+	if auditPath, _ := cmd.Flags().GetString("audit-log"); auditPath != "" {
+		expanded, err := expandHome(auditPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "datacow: audit log disabled: %v\n", err)
+		} else if sink, err := datacowmcp.NewFileSink(expanded); err != nil {
+			fmt.Fprintf(os.Stderr, "datacow: audit log disabled: %v\n", err)
+		} else {
+			auditSink = sink
+			defer func() {
+				// Closing is best-effort at shutdown.
+				_ = sink.Close()
+			}()
+		}
+	}
+
+	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version, auditSink)
 	err = server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
 	if hostStopped(cmd.Context(), err) {
 		return nil

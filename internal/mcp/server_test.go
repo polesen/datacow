@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	_ "modernc.org/sqlite"
@@ -15,7 +17,7 @@ import (
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
-func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
+func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 
@@ -44,7 +46,11 @@ func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = client.Close() })
 
-	server := datacowmcp.New(client, nil, "", "test")
+	var sink datacowmcp.AuditSink
+	if len(audit) > 0 {
+		sink = audit[0]
+	}
+	server := datacowmcp.New(client, nil, "", "test", sink)
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
@@ -52,7 +58,10 @@ func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
 
-	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "test"}, nil).Connect(ctx, clientTransport, nil)
+	// Pin the legacy protocol so Connect performs the initialize and
+	// notifications/initialized handshake. The newest protocol negotiates
+	// statelessly via server/discover and never sends either message.
+	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "test"}, nil).Connect(ctx, clientTransport, &sdkmcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	if err != nil {
 		t.Fatalf("connect client: %v", err)
 	}
@@ -336,5 +345,184 @@ func TestAC_MCPToolsListAndQuery(t *testing.T) {
 	}))
 	if queried.TotalRows == nil || *queried.TotalRows != 2 || len(queried.Rows) != 2 {
 		t.Fatalf("query_dataset draft books: totalRows=%v rows=%v, want 2 matching rows", queried.TotalRows, queried.Rows)
+	}
+}
+
+func newAuditClient(t *testing.T) (*sdkmcp.ClientSession, *datacowmcp.FileSink, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	sink, err := datacowmcp.NewFileSink(path)
+	if err != nil {
+		t.Fatalf("open audit sink: %v", err)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	return newMCPClient(t, sink), sink, path
+}
+
+func readAuditEvents(t *testing.T, sink *datacowmcp.FileSink, path string) ([]datacowmcp.Event, string) {
+	t.Helper()
+	if err := sink.Close(); err != nil {
+		t.Fatalf("close audit sink: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read audit log: %v", err)
+	}
+	var events []datacowmcp.Event
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e datacowmcp.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("decode audit line %q: %v", line, err)
+		}
+		events = append(events, e)
+	}
+	return events, string(raw)
+}
+
+// waitForAuditText polls the audit file until want appears. The server
+// handles the initialized notification concurrently with tool calls, so a
+// round-trip call alone does not prove the notification was processed yet.
+func waitForAuditText(t *testing.T, path, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(raw), want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("audit log %s did not contain %q within 2s", path, want)
+}
+
+func findAuditEvent(events []datacowmcp.Event, event, tool string) *datacowmcp.Event {
+	for i := range events {
+		if events[i].Event == event && (tool == "" || events[i].Tool == tool) {
+			return &events[i]
+		}
+	}
+	return nil
+}
+
+func TestAuditLogRecordsSessionStart(t *testing.T) {
+	session, sink, path := newAuditClient(t)
+	decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	waitForAuditText(t, path, `"session_start"`)
+
+	events, _ := readAuditEvents(t, sink, path)
+	start := findAuditEvent(events, "session_start", "")
+	if start == nil {
+		t.Fatalf("audit log has no session_start event: %v", events)
+	}
+	if start.Client != "mcp-test" {
+		t.Errorf("session_start client = %q, want mcp-test", start.Client)
+	}
+	if start.ClientVersion != "test" {
+		t.Errorf("session_start client_version = %q, want test", start.ClientVersion)
+	}
+	if start.Protocol == "" {
+		t.Errorf("session_start protocol is empty, want the negotiated version")
+	}
+	if start.Time == "" {
+		t.Errorf("session_start time is empty, want a record timestamp")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat audit log: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("audit log mode = %o, want 600", perm)
+	}
+}
+
+func TestAuditLogRecordsToolCalls(t *testing.T) {
+	session, sink, path := newAuditClient(t)
+	decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	decodeStructured[describeResult](t, callTool(t, session, "describe_dataset", map[string]any{"name": "authors"}))
+	decodeStructured[queryResult](t, callTool(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "status", "operator": "=", "value": "draft"},
+		},
+	}))
+
+	events, _ := readAuditEvents(t, sink, path)
+	listed := findAuditEvent(events, "tool_call", "list_datasets")
+	if listed == nil {
+		t.Fatalf("audit log has no list_datasets tool_call: %v", events)
+	}
+	if listed.Outcome != "ok" {
+		t.Errorf("list_datasets outcome = %q, want ok", listed.Outcome)
+	}
+	if listed.Count == nil || *listed.Count != 2 {
+		t.Errorf("list_datasets count = %v, want 2 (authors and books)", listed.Count)
+	}
+	described := findAuditEvent(events, "tool_call", "describe_dataset")
+	if described == nil {
+		t.Fatalf("audit log has no describe_dataset tool_call: %v", events)
+	}
+	if described.Dataset != "authors" || described.Outcome != "ok" {
+		t.Errorf("describe_dataset event = dataset %q outcome %q, want authors ok", described.Dataset, described.Outcome)
+	}
+	queried := findAuditEvent(events, "tool_call", "query_dataset")
+	if queried == nil {
+		t.Fatalf("audit log has no query_dataset tool_call: %v", events)
+	}
+	if queried.Dataset != "books" || queried.Outcome != "ok" {
+		t.Errorf("query_dataset event = dataset %q outcome %q, want books ok", queried.Dataset, queried.Outcome)
+	}
+	if queried.Rows == nil || *queried.Rows != 2 {
+		t.Errorf("query_dataset rows = %v, want 2 draft books", queried.Rows)
+	}
+	for _, tool := range []string{"list_datasets", "describe_dataset", "query_dataset"} {
+		e := findAuditEvent(events, "tool_call", tool)
+		if e.Time == "" {
+			t.Errorf("%s tool_call time is empty, want a record timestamp", tool)
+		}
+		if e.Error != "" {
+			t.Errorf("%s tool_call error = %q, want empty on success", tool, e.Error)
+		}
+	}
+}
+
+func TestAuditLogErrorsRecordedWithoutValues(t *testing.T) {
+	session, sink, path := newAuditClient(t)
+	decodeStructured[queryResult](t, callTool(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "status", "operator": "=", "value": "s3cr3t-value-xyz"},
+		},
+	}))
+	callToolExpectToolError(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "no_such_column", "operator": "=", "value": "x"},
+		},
+	}, "no_such_column")
+
+	events, raw := readAuditEvents(t, sink, path)
+	if strings.Contains(raw, "s3cr3t-value-xyz") {
+		t.Errorf("audit log contains the filter value s3cr3t-value-xyz:\n%s", raw)
+	}
+	var failed *datacowmcp.Event
+	for i := range events {
+		if events[i].Event == "tool_call" && events[i].Tool == "query_dataset" && events[i].Outcome == "error" {
+			failed = &events[i]
+		}
+	}
+	if failed == nil {
+		t.Fatalf("audit log has no failed query_dataset tool_call: %v", events)
+	}
+	if failed.Dataset != "books" {
+		t.Errorf("failed query dataset = %q, want books", failed.Dataset)
+	}
+	if !strings.Contains(failed.Error, "no_such_column") {
+		t.Errorf("failed query error = %q, want it to name no_such_column", failed.Error)
+	}
+	if failed.Rows != nil {
+		t.Errorf("failed query rows = %v, want nil", *failed.Rows)
 	}
 }
