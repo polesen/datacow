@@ -52,3 +52,7 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000045-password-prompt](history/000045-password-prompt.md) — Ask for the password when no source has one
 - [000046-tls-config](history/000046-tls-config.md) — TLS settings in the datasource config
 - [000047-config-diagnostics](history/000047-config-diagnostics.md) — See why a connection uses the credential it does
+- [000048-filter-dialog](history/000048-filter-dialog.md) — The `f` filter dialog is a direct row editor with real values and a live match count
+- [000049-query-variables](history/000049-query-variables.md) — Saved SQL datasets take named `:name` variables with defaults, bound as parameters in the CLI and the TUI
+- [000050-mcp-server](history/000050-mcp-server.md) — `datacow mcp` serves read-only dataset tools over stdio, with an audit log and one-command install
+- [000051-agent-skill](history/000051-agent-skill.md) — The binary embeds an agent skill that installs with `datacow skill install` and serves through MCP
