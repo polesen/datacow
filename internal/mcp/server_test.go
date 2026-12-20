@@ -15,8 +15,6 @@ import (
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
-// newMCPClient returns a real MCP client session connected over in-memory
-// transports to a server bound to a seeded SQLite fixture.
 func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
@@ -153,24 +151,18 @@ func callTool(t *testing.T, session *sdkmcp.ClientSession, name string, argument
 	return result
 }
 
-// callToolExpectError asserts that a call surfaced a tool error naming want in
-// its text. The SDK reports handler errors as IsError results, but a harness
-// may also surface one as a Go error, so either form counts.
-func callToolExpectError(t *testing.T, session *sdkmcp.ClientSession, name string, arguments map[string]any, want string) {
+func callToolExpectToolError(t *testing.T, session *sdkmcp.ClientSession, name string, arguments map[string]any, want string) {
 	t.Helper()
 	result, err := session.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: name, Arguments: arguments})
-	text := ""
 	if err != nil {
-		text = err.Error()
-	} else if result != nil && result.IsError {
-		text = resultText(result)
+		t.Fatalf("call %s: unexpected transport error: %v", name, err)
 	}
-	if text == "" {
+	if result == nil || !result.IsError {
 		raw, _ := json.Marshal(result)
-		t.Fatalf("call %s: expected an error mentioning %q, got result %s", name, want, raw)
+		t.Fatalf("call %s: expected a tool error mentioning %q, got result %s", name, want, raw)
 	}
-	if !strings.Contains(text, want) {
-		t.Fatalf("call %s: error %q does not mention %q", name, text, want)
+	if text := resultText(result); !strings.Contains(text, want) {
+		t.Fatalf("call %s: tool error %q does not mention %q", name, text, want)
 	}
 }
 
@@ -252,7 +244,7 @@ func TestDescribeDatasetBooksForeignKeysAndPrimaryKey(t *testing.T) {
 
 func TestDescribeDatasetUnknownNameReturnsError(t *testing.T) {
 	session := newMCPClient(t)
-	callToolExpectError(t, session, "describe_dataset", map[string]any{"name": "no_such_dataset"}, "not found")
+	callToolExpectToolError(t, session, "describe_dataset", map[string]any{"name": "no_such_dataset"}, "not found")
 }
 
 func TestQueryDatasetFilterReturnsMatchingRows(t *testing.T) {
@@ -278,14 +270,14 @@ func TestQueryDatasetFilterReturnsMatchingRows(t *testing.T) {
 
 func TestQueryDatasetPageSizeOverCapReturnsError(t *testing.T) {
 	session := newMCPClient(t)
-	callToolExpectError(t, session, "query_dataset", map[string]any{
+	callToolExpectToolError(t, session, "query_dataset", map[string]any{
 		"name": "books", "pageSize": 201,
 	}, "200")
 }
 
 func TestQueryDatasetUnknownFilterColumnReturnsError(t *testing.T) {
 	session := newMCPClient(t)
-	callToolExpectError(t, session, "query_dataset", map[string]any{
+	callToolExpectToolError(t, session, "query_dataset", map[string]any{
 		"name": "books",
 		"filters": []map[string]any{
 			{"column": "no_such_column", "operator": "=", "value": "x"},

@@ -18,10 +18,8 @@ import (
 	"github.com/polesen/datacow/internal/core/schema"
 )
 
-// maxPageSize caps a query page so one tool call cannot pull a whole table.
 const maxPageSize = 200
 
-// tools holds the connection the handlers read through.
 type tools struct {
 	client         db.Client
 	configDatasets []config.DatasetConfig
@@ -55,7 +53,6 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, ve
 	return server
 }
 
-// readOnlyAnnotations marks a tool as read-only, idempotent, and closed-world.
 func readOnlyAnnotations() *sdkmcp.ToolAnnotations {
 	closed := false
 	return &sdkmcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed}
@@ -308,8 +305,6 @@ func bindValue(v any) any {
 	return int64(f)
 }
 
-// backingTable returns the physical table behind a dataset. A perspective
-// reports its parent table.
 func backingTable(ds dataset.Dataset) string {
 	if ds.Kind == dataset.KindPerspective && ds.ParentTable != "" {
 		return ds.ParentTable
@@ -317,8 +312,6 @@ func backingTable(ds dataset.Dataset) string {
 	return ds.Table
 }
 
-// columnsOutput converts catalog columns. Nullability is known only for
-// catalog-backed columns, so it stays nil otherwise.
 func columnsOutput(cols []db.Column, nullabilityKnown bool) []columnOutput {
 	out := make([]columnOutput, 0, len(cols))
 	for _, c := range cols {

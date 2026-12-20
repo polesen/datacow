@@ -42,10 +42,14 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 
 	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version)
 	err = server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
-	if errors.Is(err, context.Canceled) && cmd.Context().Err() != nil {
-		// The host shut the server down by signal. That is a clean exit,
-		// not a failure to report.
+	if hostStopped(cmd.Context(), err) {
 		return nil
 	}
 	return err
+}
+
+// hostStopped reports whether the host ended the run by cancelling the
+// command context, as opposed to a server or transport failure.
+func hostStopped(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
