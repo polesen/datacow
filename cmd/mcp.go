@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -41,7 +42,23 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	defer conn.Close()
 
 	server := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, version)
-	err = server.Run(cmd.Context(), &sdkmcp.StdioTransport{})
+	ss, err := server.Connect(cmd.Context(), &sdkmcp.StdioTransport{}, nil)
+	if err != nil {
+		return err
+	}
+	// The logging handler needs the session, which only exists after Connect.
+	server.BindLogger(slog.New(sdkmcp.NewLoggingHandler(ss, &sdkmcp.LoggingHandlerOptions{LoggerName: "datacow"})))
+	closed := make(chan error, 1)
+	go func() {
+		closed <- ss.Wait()
+	}()
+	select {
+	case <-cmd.Context().Done():
+		ss.Close()
+		<-closed
+		err = cmd.Context().Err()
+	case err = <-closed:
+	}
 	if hostStopped(cmd.Context(), err) {
 		return nil
 	}

@@ -108,6 +108,11 @@ Limits and connection rules for phase 1:
   annotation. Annotations are hints for the host approval prompt. The
   enforcement is the read-only session that `db.Connect` opens.
 
+The server emits MCP logging notifications for tool calls when the client
+sets a level with `logging/setLevel`. Messages carry call metadata only, such
+as the tool, dataset, counts, duration, and error text. They never carry row
+values, filter values, or parameter values.
+
 ## Security rules that carry into every phase
 
 1. No raw SQL tool. A `run_sql` tool would bypass the executor whitelist and

@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	_ "modernc.org/sqlite"
@@ -15,7 +18,77 @@ import (
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
+type capturedLog struct {
+	Level  string
+	Logger string
+	Data   any
+}
+
+type logCapture struct {
+	mu   sync.Mutex
+	logs []capturedLog
+}
+
+func (c *logCapture) handler(_ context.Context, req *sdkmcp.LoggingMessageRequest) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.logs = append(c.logs, capturedLog{Level: string(req.Params.Level), Logger: req.Params.Logger, Data: req.Params.Data})
+}
+
+func (c *logCapture) snapshot() []capturedLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]capturedLog, len(c.logs))
+	copy(out, c.logs)
+	return out
+}
+
+func (c *logCapture) waitFor(t *testing.T, pred func(capturedLog) bool) capturedLog {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		for _, entry := range c.snapshot() {
+			if pred(entry) {
+				return entry
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for log message; captured %v", c.snapshot())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func logData(entry capturedLog) map[string]any {
+	raw, err := json.Marshal(entry.Data)
+	if err != nil {
+		return nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func logMessage(entry capturedLog) string {
+	msg, _ := logData(entry)["msg"].(string)
+	return msg
+}
+
 func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
+	t.Helper()
+	return newMCPClientWithOptions(t, nil)
+}
+
+func newMCPClientWithLogCapture(t *testing.T) (*sdkmcp.ClientSession, *logCapture) {
+	t.Helper()
+	capture := &logCapture{}
+	session := newMCPClientWithOptions(t, &sdkmcp.ClientOptions{LoggingMessageHandler: capture.handler})
+	return session, capture
+}
+
+func newMCPClientWithOptions(t *testing.T, clientOpts *sdkmcp.ClientOptions) *sdkmcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 
@@ -51,8 +124,9 @@ func newMCPClient(t *testing.T) *sdkmcp.ClientSession {
 		t.Fatalf("connect server: %v", err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
+	server.BindLogger(slog.New(sdkmcp.NewLoggingHandler(serverSession, nil)))
 
-	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "test"}, nil).Connect(ctx, clientTransport, nil)
+	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-test", Version: "test"}, clientOpts).Connect(ctx, clientTransport, nil)
 	if err != nil {
 		t.Fatalf("connect client: %v", err)
 	}
@@ -336,5 +410,83 @@ func TestAC_MCPToolsListAndQuery(t *testing.T) {
 	}))
 	if queried.TotalRows == nil || *queried.TotalRows != 2 || len(queried.Rows) != 2 {
 		t.Fatalf("query_dataset draft books: totalRows=%v rows=%v, want 2 matching rows", queried.TotalRows, queried.Rows)
+	}
+}
+
+func TestLoggingDebugQueryInfoOmitsFilterValue(t *testing.T) {
+	session, capture := newMCPClientWithLogCapture(t)
+	if err := session.SetLoggingLevel(context.Background(), &sdkmcp.SetLoggingLevelParams{Level: "debug"}); err != nil {
+		t.Fatalf("set logging level: %v", err)
+	}
+	callTool(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "status", "operator": "=", "value": "s3cr3t-value-xyz"},
+		},
+	})
+	entry := capture.waitFor(t, func(entry capturedLog) bool {
+		return entry.Level == "info" && logMessage(entry) == "query_dataset"
+	})
+	if entry.Level != "info" {
+		t.Errorf("query_dataset log level = %q, want info", entry.Level)
+	}
+	data := logData(entry)
+	if data["dataset"] != "books" {
+		t.Errorf("query_dataset log dataset = %v, want books (data %v)", data["dataset"], data)
+	}
+	if data["rows"] != float64(0) {
+		t.Errorf("query_dataset log rows = %v, want 0 (data %v)", data["rows"], data)
+	}
+	for _, captured := range capture.snapshot() {
+		raw, err := json.Marshal(captured)
+		if err != nil {
+			t.Fatalf("marshal captured log: %v", err)
+		}
+		if strings.Contains(string(raw), "s3cr3t-value-xyz") {
+			t.Errorf("captured log contains the filter value: %s", raw)
+		}
+	}
+}
+
+func TestLoggingErrorLevelSuppressesInfoAndSendsFailures(t *testing.T) {
+	session, capture := newMCPClientWithLogCapture(t)
+	if err := session.SetLoggingLevel(context.Background(), &sdkmcp.SetLoggingLevelParams{Level: "error"}); err != nil {
+		t.Fatalf("set logging level: %v", err)
+	}
+	callTool(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "status", "operator": "=", "value": "draft"},
+		},
+	})
+	time.Sleep(100 * time.Millisecond)
+	for _, entry := range capture.snapshot() {
+		if entry.Level == "info" && logMessage(entry) == "query_dataset" {
+			t.Errorf("info query_dataset log arrived at error level: %+v", entry)
+		}
+	}
+	callToolExpectToolError(t, session, "query_dataset", map[string]any{
+		"name": "books",
+		"filters": []map[string]any{
+			{"column": "no_such_column", "operator": "=", "value": "x"},
+		},
+	}, "no_such_column")
+	entry := capture.waitFor(t, func(entry capturedLog) bool {
+		return entry.Level == "error" && logMessage(entry) == "query_dataset failed"
+	})
+	if entry.Level != "error" {
+		t.Errorf("query_dataset failed log level = %q, want error", entry.Level)
+	}
+}
+
+func TestLoggingNoMessagesBeforeLevelSet(t *testing.T) {
+	session, capture := newMCPClientWithLogCapture(t)
+	callTool(t, session, "query_dataset", map[string]any{
+		"name":    "books",
+		"filters": []map[string]any{{"column": "status", "operator": "=", "value": "draft"}},
+	})
+	time.Sleep(100 * time.Millisecond)
+	if logs := capture.snapshot(); len(logs) != 0 {
+		t.Errorf("logs arrived before logging/setLevel: %v", logs)
 	}
 }

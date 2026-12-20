@@ -7,7 +7,10 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,32 +23,53 @@ import (
 
 const maxPageSize = 200
 
+type Server struct {
+	*sdkmcp.Server
+	tools *tools
+}
+
 type tools struct {
 	client         db.Client
 	configDatasets []config.DatasetConfig
 	datasource     string
+	logger         atomic.Pointer[slog.Logger]
+}
+
+func (s *Server) BindLogger(l *slog.Logger) {
+	if l == nil {
+		l = slog.New(slog.DiscardHandler)
+	}
+	s.tools.logger.Store(l)
+}
+
+func (t *tools) log() *slog.Logger {
+	if l := t.logger.Load(); l != nil {
+		return l
+	}
+	return slog.New(slog.DiscardHandler)
 }
 
 // New returns an MCP server bound to client, serving exactly the
 // list_datasets, describe_dataset, and query_dataset tools. version is
 // reported as the server version.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string) *sdkmcp.Server {
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, version string) *Server {
 	if version == "" {
 		version = "dev"
 	}
 	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource}
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, nil)
-	sdkmcp.AddTool(server, &sdkmcp.Tool{
+	inner := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "datacow", Version: version}, nil)
+	server := &Server{Server: inner, tools: t}
+	sdkmcp.AddTool(inner, &sdkmcp.Tool{
 		Name:        "list_datasets",
 		Description: "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names describe_dataset and query_dataset accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
 		Annotations: readOnlyAnnotations(),
 	}, t.listDatasets)
-	sdkmcp.AddTool(server, &sdkmcp.Tool{
+	sdkmcp.AddTool(inner, &sdkmcp.Tool{
 		Name:        "describe_dataset",
 		Description: "Describe one dataset by name before querying it. Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
-	sdkmcp.AddTool(server, &sdkmcp.Tool{
+	sdkmcp.AddTool(inner, &sdkmcp.Tool{
 		Name:        "query_dataset",
 		Description: "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",
 		Annotations: readOnlyAnnotations(),
@@ -83,6 +107,7 @@ func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ l
 		}
 		out.Datasets = append(out.Datasets, datasetEntry{Name: entry.Name, Kind: string(entry.Kind), Table: table})
 	}
+	t.log().Info("list_datasets", "count", len(out.Datasets))
 	return nil, out, nil
 }
 
@@ -132,6 +157,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 	ds, err := dataset.Lookup(ctx, t.client, t.configDatasets, t.datasource, name)
 	if err != nil {
+		t.log().Error("describe_dataset failed", "dataset", name, "error", err.Error())
 		return nil, describeDatasetOutput{}, err
 	}
 	out := describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind)}
@@ -141,18 +167,22 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if ds.Kind == dataset.KindDataset {
 		cols, err := dataset.NewExecutor(t.client).Columns(ctx, ds)
 		if err != nil {
+			t.log().Error("describe_dataset failed", "dataset", name, "error", err.Error())
 			return nil, describeDatasetOutput{}, err
 		}
 		out.Columns = columnsOutput(cols, false)
+		t.log().Info("describe_dataset", "dataset", ds.Name, "kind", string(ds.Kind))
 		return nil, out, nil
 	}
 
 	detail, err := schema.LoadTable(ctx, t.client, backingTable(ds))
 	if err != nil {
+		t.log().Error("describe_dataset failed", "dataset", name, "error", err.Error())
 		return nil, describeDatasetOutput{}, err
 	}
 	tables, err := schema.Load(ctx, t.client)
 	if err != nil {
+		t.log().Error("describe_dataset failed", "dataset", name, "error", err.Error())
 		return nil, describeDatasetOutput{}, err
 	}
 	out.Columns = columnsOutput(detail.Columns, true)
@@ -182,6 +212,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 			out.ReferencedBy = append(out.ReferencedBy, referencedByOutput{FromTable: inbound.FromTable, FromColumn: inbound.FromColumn, ToColumn: inbound.ToColumn})
 		}
 	}
+	t.log().Info("describe_dataset", "dataset", ds.Name, "kind", string(ds.Kind))
 	return nil, out, nil
 }
 
@@ -236,12 +267,15 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 	if err != nil {
 		return nil, queryDatasetOutput{}, err
 	}
+	start := time.Now()
+	t.log().Debug("query_dataset", "dataset", ds.Name, "filters", len(input.Filters), "sorts", len(input.Sort), "columns", len(input.Columns), "params", len(input.Params))
 	ds.Params = make(map[string]any, len(input.Params))
 	for name, value := range input.Params {
 		ds.Params[name] = bindValue(value)
 	}
 	unbound, err := ds.UnboundVariables()
 	if err != nil {
+		t.log().Error("query_dataset failed", "dataset", ds.Name, "error", err.Error())
 		return nil, queryDatasetOutput{}, err
 	}
 	if len(unbound) > 0 {
@@ -249,7 +283,9 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		for i, v := range unbound {
 			names[i] = v.Name
 		}
-		return nil, queryDatasetOutput{}, fmt.Errorf("missing values for variables: %s", strings.Join(names, ", "))
+		err := fmt.Errorf("missing values for variables: %s", strings.Join(names, ", "))
+		t.log().Error("query_dataset failed", "dataset", ds.Name, "error", err.Error())
+		return nil, queryDatasetOutput{}, err
 	}
 
 	var filters []dataset.Filter
@@ -266,6 +302,7 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 
 	result, err := dataset.NewExecutor(t.client).Query(ctx, ds, opts)
 	if err != nil {
+		t.log().Error("query_dataset failed", "dataset", ds.Name, "error", err.Error())
 		return nil, queryDatasetOutput{}, err
 	}
 
@@ -277,6 +314,7 @@ func (t *tools) queryDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		}
 		rows = append(rows, normalized)
 	}
+	t.log().Info("query_dataset", "dataset", ds.Name, "page", result.Page, "page_size", result.PageSize, "rows", len(result.Rows), "duration_ms", time.Since(start).Milliseconds())
 	return nil, queryDatasetOutput{
 		Dataset:    ds.Name,
 		Columns:    columnsOutput(result.Columns, ds.Table != ""),
