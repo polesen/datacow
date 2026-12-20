@@ -1360,7 +1360,11 @@ func (a *App) renderFooter(scope keys.Scope, left string) string {
 			break
 		}
 		candidate := strings.Join(append(kept, renderHelpKey(a.theme, b)), "  ") + "  " + tail
-		if i > 0 && lipgloss.Width(candidate)+leftW > budget {
+		// Leave room for the 1-cell gap; left is truncated later to fit.
+		if lipgloss.Width(candidate)+1 > budget {
+			break
+		}
+		if i > 0 && lipgloss.Width(candidate)+leftW+1 > budget {
 			break
 		}
 		kept = append(kept, renderHelpKey(a.theme, b))
@@ -1368,6 +1372,10 @@ func (a *App) renderFooter(scope keys.Scope, left string) string {
 	right := strings.Join(append(kept, tail), "  ")
 
 	rightW := lipgloss.Width(right)
+	if maxRight := max(0, budget-1); rightW > maxRight {
+		right = truncateCells(right, maxRight)
+		rightW = lipgloss.Width(right)
+	}
 	leftBudget := budget - rightW - 1
 	if leftBudget < 0 {
 		leftBudget = 0
