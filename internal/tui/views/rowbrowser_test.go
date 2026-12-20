@@ -303,6 +303,28 @@ func TestRowBrowserModel_StatusLine_FindingLastPage(t *testing.T) {
 	}
 }
 
+func TestRowBrowserModel_ViewShowsPageStatusInPaneFooter(t *testing.T) {
+	ds := dataset.Dataset{Name: "users", Table: "users"}
+	m := newModel(ds)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	rows := []map[string]any{{"id": int64(1)}, {"id": int64(2)}}
+	result := makeResult(1, 1, 0, []db.Column{{Name: "id"}}, rows)
+	m, _ = m.Update(views.RowsLoadedMsg(result))
+
+	v := style.Plain(m.View())
+	lines := strings.Split(v, "\n")
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, "page 1/1") {
+		t.Errorf("last view line %q missing page status", last)
+	}
+	if !strings.Contains(last, "~2 rows") {
+		t.Errorf("last view line %q missing inferred row total", last)
+	}
+	if strings.Contains(last, "users") {
+		t.Errorf("last view line %q repeats the dataset name already in the pane title", last)
+	}
+}
+
 func TestRowBrowserModel_View(t *testing.T) {
 	ds := dataset.Dataset{Name: "users", Table: "users"}
 	m := newModel(ds)
