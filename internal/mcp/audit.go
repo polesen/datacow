@@ -24,7 +24,7 @@ type Event struct {
 	Tool          string `json:"tool,omitempty"`
 	Dataset       string `json:"dataset,omitempty"`
 	Outcome       string `json:"outcome,omitempty"`
-	DurationMS    int64  `json:"duration_ms"`
+	DurationMS    int64  `json:"duration_ms,omitempty"`
 	Rows          *int64 `json:"rows,omitempty"`
 	Count         *int   `json:"count,omitempty"`
 	Error         string `json:"error,omitempty"`

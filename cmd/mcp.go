@@ -44,7 +44,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	defer conn.Close()
 
 	var auditSink datacowmcp.AuditSink
-	if auditPath, _ := cmd.Flags().GetString("audit-log"); auditPath != "" {
+	if auditPath, _ := cmd.Flags().GetString("audit-log"); auditPath != "" { // error only if flag unregistered, impossible here, registered in newMCPCommand
 		expanded, err := expandHome(auditPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "datacow: audit log disabled: %v\n", err)
