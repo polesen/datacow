@@ -79,7 +79,8 @@ statistics are not available.
 
 ## Headless CLI
 
-`datasources`, `datasets`, `schema`, `query`, and `export` run without the TUI.
+`datasources`, `datasets`, `schema`, `query`, `export`, `skill`, and
+`commands` run without the TUI.
 Output goes to stdout, diagnostics to stderr, and exit codes are stable for
 scripts. Commands are grouped by resource:
 
@@ -96,7 +97,11 @@ datacow schema stats <table>
 datacow query [<dataset>]
 datacow export [<dataset>] --to <path>
 datacow mcp [--datasource <name>]
-datacow mcp install --harness <tool> [--scope user|project] [--dry-run]
+<datacow mcp install --harness <tool> [--scope user|project] [--dry-run]
+datacow skill show
+datacow skill install [--scope project|user] [--harness NAME] [--force]
+datacow skill check [--scope project|user] [--harness NAME]
+datacow commands list [-o table|json|jsonl]
 ```
 
 | Flow | Command | Expected output | Tests |
@@ -129,8 +134,13 @@ datacow mcp install --harness <tool> [--scope user|project] [--dry-run]
 | MCP tools | `datacow mcp` over stdio | `list_datasets`, `describe_dataset`, `query_dataset`; read-only annotations; page size capped at 200; perspective presets apply as in `datacow query` | `TestAC_MCPToolsListAndQuery`, `internal/mcp/server_test.go` |
 | MCP start failure | `datacow mcp` with no connection configured | The command fails before any protocol output; stdout stays empty | `TestAC_MCPNoConnectionFailsBeforeProtocol`, `cmd/mcp_test.go` |
 | MCP audit log | `datacow mcp --audit-log PATH` | Appends one JSON object per line (0600) for session starts and tool calls; metadata only, so filter values and rows never appear; error text from a failed call is recorded | `TestAuditLogRecordsSessionStart`, `TestAuditLogRecordsToolCalls`, `TestAuditLogErrorsRecordedWithoutValues`, `internal/mcp/server_test.go` |
-| MCP datasource identity | `datacow mcp` tool descriptions, `list_datasets` output | Tools state the served datasource and its config `description:`; `list_datasets` carries `datasource` and `description` fields | `TestMCPToolsStateDatasourceAndDescription`, `internal/mcp/server_test.go` |
+<| MCP datasource identity | `datacow mcp` tool descriptions, `list_datasets` output | Tools state the served datasource and its config `description:`; `list_datasets` carries `datasource` and `description` fields | `TestMCPToolsStateDatasourceAndDescription`, `internal/mcp/server_test.go` |
 | MCP install | `datacow mcp install --harness <tool> [--scope user\|project] [--dry-run]` | Runs each tool's own `mcp add` command for one `datacow-<datasource>` entry; `--dry-run` prints the command or snippet and writes nothing; Codex project appends to `.codex/config.toml`; project scope refuses `--connection-string` | `TestBuildInstallStep`, `TestMCPInstallDryRunClaudeProject`, `TestMCPInstallDryRunCodexProjectCreatesNoFile`, `TestMCPInstallCodexProjectWritesFile`, `TestMCPInstallProjectScopeRejectsConnectionString`, `TestMCPInstallRequiresHarness`, `cmd/mcp_install_test.go` |
+| Skill show | `datacow skill show` | The rendered SKILL.md on stdout: `name: datacow` frontmatter, the binary version, and a content hash | `TestSkillShow`, `scripts/verify-cli.sh` |
+| Skill install | `datacow skill install [--scope project\|user] [--harness NAME] [--force]` | Copies SKILL.md into each harness skills directory, byte-equal to `skill show`; current copies untouched, outdated updated, modified or foreign refused without `--force`; unknown scope or harness exits 2 | `TestSkillInstallDefaultsAndCheck`, `TestSkillInstallUserScope`, `TestSkillCheckModifiedRefusalAndForce`, `internal/core/agent/agent_test.go`, `scripts/verify-cli.sh` |
+| Skill check | `datacow skill check` | One status line per target (`current`, `missing`, `outdated`, `modified`, `foreign`); exits 0 only when every target is current | `TestSkillInstallDefaultsAndCheck`, `TestSkillCheckModifiedRefusalAndForce`, `internal/core/agent/agent_test.go`, `scripts/verify-cli.sh` |
+| Command discovery | `datacow commands list [-o table\|json\|jsonl]` | Every command path with its summary and deduped flags, generated from the Cobra tree; table on a terminal, JSON lines when piped | `TestCommandsListJSON`, `TestCommandsListPipedDefaultIsJSONLines`, `scripts/verify-cli.sh` |
+| MCP skills serving | `datacow mcp` skills extension | Declares `io.modelcontextprotocol/skills` with `directoryRead: true`; serves `skill://datacow/SKILL.md` and the `skill://datacow` directory through `skills/list`, `skills/get`, `resources/directory/read`, and `resources/read`; unknown URIs return `-32602`; successful `skills/get` records a `skill_read` audit event | `TestSkillsExtensionDeclared`, `TestSkillsListReturnsTheOneSkill`, `TestSkillsGetReturnsEntryAndAudits`, `TestSkillsGetUnknownURIIsInvalidParams`, `TestSkillResourcesRead`, `TestSkillsDirectoryRead`, `internal/mcp/skills_test.go` |
 
 ## Smoke flow used by `scripts/verify-tui.sh`
 
