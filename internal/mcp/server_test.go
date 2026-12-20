@@ -210,8 +210,8 @@ func TestMCPToolsListReturnsReadOnlyTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(result.Tools) != 3 {
-		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	if len(result.Tools) != 4 {
+		t.Fatalf("tools/list returned %d tools, want 4: %v", len(result.Tools), result.Tools)
 	}
 	names := make(map[string]bool, len(result.Tools))
 	for _, tool := range result.Tools {
@@ -223,11 +223,12 @@ func TestMCPToolsListReturnsReadOnlyTools(t *testing.T) {
 			t.Errorf("tool %s: openWorldHint is true, want false", tool.Name)
 		}
 	}
-	for _, want := range []string{"list_datasets", "describe_dataset", "query_dataset"} {
+	for _, want := range []string{"list_datasets", "describe_dataset", "query_dataset", "table_stats"} {
 		if !names[want] {
 			t.Errorf("tools/list is missing %s (got %v)", want, names)
 		}
 	}
+	callToolExpectToolError(t, session, "table_stats", map[string]any{"name": "authors"}, "not available for this database")
 }
 
 func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
@@ -237,8 +238,8 @@ func TestMCPToolsStateDatasourceAndDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(result.Tools) != 3 {
-		t.Fatalf("tools/list returned %d tools, want 3: %v", len(result.Tools), result.Tools)
+	if len(result.Tools) != 4 {
+		t.Fatalf("tools/list returned %d tools, want 4: %v", len(result.Tools), result.Tools)
 	}
 	for _, tool := range result.Tools {
 		if !strings.Contains(tool.Description, `Serves the "sample" datasource.`) {

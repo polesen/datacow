@@ -126,6 +126,7 @@ Row data is not available in that mode.
 Use `datacow datasets list` and `datacow datasets describe <name>` to learn names and columns.
 Use `datacow schema list`, `datacow schema describe <table>`, and `datacow schema stats <table>` for the physical catalog and catalog sizes.
 In MCP schema-only mode use `list_datasets`, `describe_dataset`, and `table_stats` instead of `query_dataset`.
+`table_stats` is also available outside schema-only mode when catalog sizes would help.
 `list_datasets` carries `schemaOnly: true` in that mode.
 A query or export refusal that names schema-only mode is expected behavior.
 Do not retry the same call unchanged.

@@ -39,10 +39,10 @@ func (t *tools) record(e Event) {
 	}
 }
 
-// New returns an MCP server bound to client, serving the list_datasets and
-// describe_dataset tools plus the embedded datacow skill. In schema-only
-// mode it serves table_stats instead of query_dataset and states that row
-// data is not available. Otherwise it also serves query_dataset. version is
+// New returns an MCP server bound to client, serving the list_datasets,
+// describe_dataset, and table_stats tools plus the embedded datacow skill.
+// Outside schema-only mode it also serves query_dataset. In schema-only mode
+// it states that row data is not available. version is
 // reported as the server version and stamped into the skill. datasource and
 // description state which datasource the tools serve and what it holds, and
 // either may be empty. audit may be nil, which disables audit recording. An
@@ -95,13 +95,12 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 		Description: prefix + schemaOnlyNote + describeIntro + "Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. " + sqlDescribeNote + "Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
-	if schemaOnly {
-		sdkmcp.AddTool(server, &sdkmcp.Tool{
-			Name:        "table_stats",
-			Description: prefix + schemaOnlyNote + "Report catalog statistics for one table-backed dataset by name. Returns the row estimate, byte sizes, description, last analyzed and vacuumed times, creation time, engine, and next auto-increment value. A field the driver cannot report is null. Views and saved SQL datasets have no statistics. Use list_datasets to find a name.",
-			Annotations: readOnlyAnnotations(),
-		}, t.tableStats)
-	} else {
+	sdkmcp.AddTool(server, &sdkmcp.Tool{
+		Name:        "table_stats",
+		Description: prefix + "Report catalog statistics for one table-backed dataset by name. Returns the row estimate, byte sizes, description, last analyzed and vacuumed times, creation time, engine, and next auto-increment value. A field the driver cannot report is null. Views and saved SQL datasets have no statistics. Use list_datasets to find a name.",
+		Annotations: readOnlyAnnotations(),
+	}, t.tableStats)
+	if !schemaOnly {
 		sdkmcp.AddTool(server, &sdkmcp.Tool{
 			Name:        "query_dataset",
 			Description: prefix + "Query one dataset by name and return one page of rows. Describe the dataset first so filter, sort, and column names are valid. Filters take a column, an operator (=, like, >, <, >=, <=), and a value that is bound as a parameter, never interpolated. pageSize is capped at 200; 0 uses the executor default of 50. Saved SQL datasets may need params for their :variables, and a call with a variable still missing is an error rather than a prompt.",

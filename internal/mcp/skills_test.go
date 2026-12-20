@@ -334,13 +334,13 @@ func TestSkillsDirectoryRead(t *testing.T) {
 	}
 }
 
-func TestSkillsToolsListStillThreeTools(t *testing.T) {
+func TestSkillsToolsListStillFourTools(t *testing.T) {
 	session := newSkillsClient(t, nil)
 	result, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("tools/list: %v", err)
 	}
-	if len(result.Tools) != 3 {
-		t.Fatalf("tools/list returned %d tools, want the same 3 dataset tools", len(result.Tools))
+	if len(result.Tools) != 4 {
+		t.Fatalf("tools/list returned %d tools, want the same 4 dataset tools", len(result.Tools))
 	}
 }

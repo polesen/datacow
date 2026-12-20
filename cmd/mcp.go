@@ -16,14 +16,14 @@ func newMCPCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve database access as MCP tools over stdio",
-		Long: "Serve read-only MCP tools (list_datasets, describe_dataset, query_dataset)\n" +
-			"over stdio on the configured datasource. Stdout belongs to the MCP\n" +
-			"transport, so this command prints nothing itself. The server also serves\n" +
-			"an embedded skill through the MCP skills extension; run\n" +
-			"`datacow skill show` to read it. `datacow mcp install` registers this\n" +
-			"server with an agent tool. With --schema-only, or a datasource with\n" +
-			"schema_only: true in config, the server drops query_dataset and adds\n" +
-			"table_stats instead, so row data is not available.\n\n" +
+		Long: "Serve read-only MCP tools (list_datasets, describe_dataset,\n" +
+			"query_dataset, table_stats) over stdio on the configured datasource.\n" +
+			"Stdout belongs to the MCP transport, so this command prints nothing\n" +
+			"itself. The server also serves an embedded skill through the MCP\n" +
+			"skills extension; run `datacow skill show` to read it.\n" +
+			"`datacow mcp install` registers this server with an agent tool. With\n" +
+			"--schema-only, or a datasource with schema_only: true in config, the\n" +
+			"server drops query_dataset, so row data is not available.\n\n" +
 			"Example client configuration:\n\n" +
 			"{\n" +
 			"  \"mcpServers\": {\n" +
