@@ -23,6 +23,7 @@ type Event struct {
 	Protocol      string `json:"protocol,omitempty"`
 	Tool          string `json:"tool,omitempty"`
 	Dataset       string `json:"dataset,omitempty"`
+	Skill         string `json:"skill,omitempty"`
 	Outcome       string `json:"outcome,omitempty"`
 	DurationMS    int64  `json:"duration_ms,omitempty"`
 	Rows          *int64 `json:"rows,omitempty"`
