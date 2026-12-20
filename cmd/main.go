@@ -112,7 +112,6 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		}
 
 	case datasourceName != "":
-		// Explicitly selected datasource — connect immediately.
 		ds, ok := findDatasource(cfg, datasourceName)
 		if !ok {
 			return unknownObjectError(unknownDatasourceError(cfg, datasourceName))

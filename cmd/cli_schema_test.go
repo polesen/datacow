@@ -521,7 +521,6 @@ func TestCLISchemaDatasourceFlag(t *testing.T) {
 		t.Errorf("--datasource did not scope the catalog: %v", names)
 	}
 
-	// A leading --datasource on the root command selects the same datasource.
 	stdout, stderr, err = runCLI(t, "--datasource", "secondary", "--config", configPath, "schema", "list", "-o", "json")
 	if err != nil {
 		t.Fatalf("tables with leading --datasource: %v\n%s", err, stderr)

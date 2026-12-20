@@ -852,8 +852,6 @@ func TestDatasetsParentPrintsHelp(t *testing.T) {
 	}
 }
 
-// A global --datasource works before the noun and around --help, and selects
-// the datasource for the root TUI as well.
 func TestGlobalDatasourceFlagBeforeNoun(t *testing.T) {
 	setTerminal(t, false)
 
