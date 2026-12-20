@@ -362,22 +362,8 @@ func (a *App) credentialFor(name string) db.CredentialSource {
 	return db.CredentialSource{}
 }
 
-// schemaOnlyFor resolves schema-only mode for a connection: the startup
-// flag, or the named datasource's schema_only setting. An empty name means
-// the flag alone decides.
 func (a *App) schemaOnlyFor(name string) bool {
-	if a.cfg.SchemaOnly {
-		return true
-	}
-	if name == "" {
-		return false
-	}
-	for _, ds := range a.cfg.Datasources {
-		if ds.Name == name {
-			return ds.SchemaOnly
-		}
-	}
-	return false
+	return a.cfg.SchemaOnly || config.SchemaOnlyDatasource(a.cfg.Datasources, name)
 }
 
 // tlsFor returns the transport policy for a named datasource, or nil.

@@ -101,7 +101,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	if ds, ok := findDatasource(cfg, datasourceName); ok && ds.SchemaOnly {
+	if config.SchemaOnlyDatasource(cfg.Datasources, datasourceName) {
 		schemaOnly = true
 	}
 

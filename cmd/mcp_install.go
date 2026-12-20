@@ -119,10 +119,8 @@ func runMCPInstall(cmd *cobra.Command, _ []string) error {
 		}
 		serverArgs = append(serverArgs, "--audit-log", absAudit)
 	}
-	if name, nameErr := selectedDatasource(cmd); nameErr == nil && name != "" {
-		if ds, ok := findDatasource(cfg, name); ok && ds.SchemaOnly {
-			schemaOnly = true
-		}
+	if name, nameErr := selectedDatasource(cmd); nameErr == nil && config.SchemaOnlyDatasource(cfg.Datasources, name) {
+		schemaOnly = true
 	}
 	if schemaOnly {
 		serverArgs = append(serverArgs, "--schema-only")

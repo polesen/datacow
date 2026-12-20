@@ -29,6 +29,17 @@ type DatasourceConfig struct {
 	TLS              *TLSConfig `yaml:"tls,omitempty"`
 }
 
+// SchemaOnlyDatasource reports whether the named datasource is schema-only.
+// An unknown name reports false.
+func SchemaOnlyDatasource(datasources []DatasourceConfig, name string) bool {
+	for _, ds := range datasources {
+		if ds.Name == name {
+			return ds.SchemaOnly
+		}
+	}
+	return false
+}
+
 // TLSConfig is the vendor-neutral transport policy for a datasource. Mode is
 // required when the block is present.
 type TLSConfig struct {

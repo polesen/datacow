@@ -121,7 +121,7 @@ datacow skill check
 
 The default project install writes `.agents/skills/datacow/SKILL.md` and `.claude/skills/datacow/SKILL.md`. Repeat `--harness` to target other harnesses. `skill check` reports whether an installed copy still matches the binary. Rerun `skill install` after upgrading datacow to update the copy. `skill show` prints the skill text to stdout.
 
-<Register the MCP server with an agent tool, then point the agent at a configured datasource.
+Register the MCP server with an agent tool, then point the agent at a configured datasource.
 
 ```bash
 datacow mcp install --harness claude --datasource sample

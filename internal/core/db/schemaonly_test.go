@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// schemaOnlyFake is a small inner client whose catalog answers are distinct,
-// so a delegation test can tell a pass-through from a zero value.
 type schemaOnlyFake struct {
 	tables  []TableEntry
 	cols    []Column
@@ -111,9 +109,38 @@ func TestSchemaOnlyClient_DelegatesCatalogAndStats(t *testing.T) {
 	}
 }
 
+type bareClient struct{ inner *schemaOnlyFake }
+
+func (c *bareClient) Ping(ctx context.Context) error { return c.inner.Ping(ctx) }
+func (c *bareClient) ListTables(ctx context.Context) ([]TableEntry, error) {
+	return c.inner.ListTables(ctx)
+}
+
+func (c *bareClient) Describe(ctx context.Context, table string) ([]Column, error) {
+	return c.inner.Describe(ctx, table)
+}
+
+func (c *bareClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
+	return c.inner.ForeignKeys(ctx, table)
+}
+
+func (c *bareClient) Indexes(ctx context.Context, table string) ([]Index, error) {
+	return c.inner.Indexes(ctx, table)
+}
+
+func (c *bareClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	return c.inner.PrimaryKeyColumns(ctx, table)
+}
+
+func (c *bareClient) Query(ctx context.Context, sql string, args ...any) ([]map[string]any, error) {
+	return c.inner.Query(ctx, sql, args...)
+}
+func (c *bareClient) Placeholder(n int) string { return c.inner.Placeholder(n) }
+func (c *bareClient) Dialect() Dialect         { return c.inner.Dialect() }
+func (c *bareClient) Close() error             { return c.inner.Close() }
+
 func TestSchemaOnlyClient_TableStatsUnsupportedInner(t *testing.T) {
-	// stubClient from logging_test.go does not implement StatsProvider.
-	client := NewSchemaOnlyClient(&stubClient{})
+	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})
 	if _, err := client.TableStats(context.Background(), "users"); err == nil || err.Error() != "statistics not available for this database" {
 		t.Errorf("TableStats error = %v, want statistics not available for this database", err)
 	}

@@ -340,13 +340,9 @@ type connectionTarget struct {
 }
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
+	namedSchemaOnly := config.SchemaOnlyDatasource(cfg.Datasources, datasourceName)
 	if connStr != "" {
-		target := connectionTarget{label: connectionLabel("", connStr), dsn: connStr}
-		// A named schema-only datasource keeps its guard even when a
-		// connection string wins the connection itself.
-		if ds, ok := findDatasource(cfg, datasourceName); ok && ds.SchemaOnly {
-			target.schemaOnly = true
-		}
+		target := connectionTarget{label: connectionLabel("", connStr), dsn: connStr, schemaOnly: namedSchemaOnly}
 		return target, nil
 	}
 	if datasourceName != "" {
