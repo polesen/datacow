@@ -13,7 +13,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/polesen/datacow/internal/core/config"
-	"github.com/polesen/datacow/internal/core/dataset"
 )
 
 // writeSQLiteDB creates a SQLite file and runs stmts against it.
@@ -748,42 +747,6 @@ func TestParseParams(t *testing.T) {
 		if _, err := parseParams([]string{raw}); err == nil {
 			t.Errorf("parseParams(%q) should fail", raw)
 		}
-	}
-}
-
-func TestApplyPresetOverlay(t *testing.T) {
-	preset := &dataset.QueryOptionsPreset{
-		Columns: []string{"id", "name"},
-		Filters: []dataset.Filter{{Column: "status", Operator: "=", Value: "active"}},
-		Sort:    []dataset.Sort{{Column: "id", Desc: true}},
-	}
-	ds := dataset.Dataset{Name: "p", Kind: dataset.KindPerspective, Preset: preset}
-
-	opts := dataset.QueryOptions{}
-	applyPreset(&opts, ds, nil, nil, nil)
-	if strings.Join(opts.Columns, ",") != "id,name" {
-		t.Errorf("columns = %v", opts.Columns)
-	}
-	if len(opts.Filters) != 1 || len(opts.Sort) != 1 {
-		t.Fatalf("filters/sort = %v/%v", opts.Filters, opts.Sort)
-	}
-
-	flagFilter := dataset.Filter{Column: "status", Operator: "=", Value: "closed"}
-	flagSort := dataset.Sort{Column: "name"}
-	opts = dataset.QueryOptions{
-		Columns: []string{"email"},
-		Filters: []dataset.Filter{flagFilter},
-		Sort:    []dataset.Sort{flagSort},
-	}
-	applyPreset(&opts, ds, []dataset.Filter{flagFilter}, []dataset.Sort{flagSort}, []string{"email"})
-	if len(opts.Columns) != 1 || opts.Columns[0] != "email" {
-		t.Errorf("flag columns did not replace the preset: %v", opts.Columns)
-	}
-	if len(opts.Filters) != 1 || opts.Filters[0].Value != "closed" {
-		t.Errorf("flag filter did not replace the preset on that column: %v", opts.Filters)
-	}
-	if len(opts.Sort) != 1 || opts.Sort[0].Column != "name" || opts.Sort[0].Desc {
-		t.Errorf("flag sort did not replace the preset: %v", opts.Sort)
 	}
 }
 

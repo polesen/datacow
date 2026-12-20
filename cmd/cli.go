@@ -234,36 +234,6 @@ func parseColumns(raw string) ([]string, error) {
 	return columns, nil
 }
 
-// applyPreset seeds QueryOptions from a perspective's preset, then overlays the
-// flags. A flag filter replaces the preset filter on the same column and keeps
-// the rest; explicit columns and sorts replace the preset selection.
-func applyPreset(opts *dataset.QueryOptions, ds dataset.Dataset, flagFilters []dataset.Filter, flagSorts []dataset.Sort, flagColumns []string) {
-	if ds.Preset == nil {
-		return
-	}
-	if len(flagColumns) == 0 {
-		opts.Columns = ds.Preset.Columns
-	}
-	if len(flagSorts) == 0 {
-		opts.Sort = ds.Preset.Sort
-	}
-	if len(flagFilters) == 0 {
-		opts.Filters = ds.Preset.Filters
-		return
-	}
-	replaced := make(map[string]bool, len(flagFilters))
-	for _, f := range flagFilters {
-		replaced[f.Column] = true
-	}
-	filters := make([]dataset.Filter, 0, len(ds.Preset.Filters)+len(flagFilters))
-	for _, f := range ds.Preset.Filters {
-		if !replaced[f.Column] {
-			filters = append(filters, f)
-		}
-	}
-	opts.Filters = append(filters, flagFilters...)
-}
-
 // cliConnection is one open, read-only connection plus what was needed to build
 // it. Close releases the client and any log sinks.
 type cliConnection struct {

@@ -54,10 +54,10 @@ func New(format Format, w io.Writer) (Writer, error) {
 	}
 }
 
-// jsonValue converts a database value into one encoding/json represents with
+// JSONValue converts a database value into one encoding/json represents with
 // the type the data actually has. Bytes that are not UTF-8 would otherwise be
 // base64-encoded by encoding/json anyway; doing it here keeps the rule visible.
-func jsonValue(v any) any {
+func JSONValue(v any) any {
 	switch x := v.(type) {
 	case time.Time:
 		return x.Format(time.RFC3339)
@@ -123,7 +123,7 @@ func writeObject(w io.Writer, keys []string, row map[string]any) error {
 		if err != nil {
 			return err
 		}
-		encodedValue, err := json.Marshal(jsonValue(row[key]))
+		encodedValue, err := json.Marshal(JSONValue(row[key]))
 		if err != nil {
 			return fmt.Errorf("encode column %q: %w", key, err)
 		}
