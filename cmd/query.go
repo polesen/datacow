@@ -29,8 +29,7 @@ func addQueryFlags(cmd *cobra.Command) {
 	cmd.Flags().String("columns", "", "comma-separated column names to select")
 	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped or exporting)")
 	cmd.Flags().String("dataset", "", "dataset to use when no positional argument is given; combining the two is an error")
-	cmd.Flags().String("progress", "auto", "progress reporting on stderr: auto (on when stderr is a terminal), on, or off; bare --progress means on")
-	cmd.Flags().Lookup("progress").NoOptDefVal = "on"
+	cmd.Flags().String("progress", "auto", "progress reporting on stderr: auto (on when stderr is a terminal), on, or off")
 	cmd.Flags().StringArray("param", nil, "query variable: name=value (repeatable)")
 }
 

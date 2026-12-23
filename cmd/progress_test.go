@@ -65,15 +65,30 @@ func TestProgressEnabled(t *testing.T) {
 
 func TestProgressFlagParsing(t *testing.T) {
 	cmd := newQueryCommand()
-	if err := cmd.Flags().Parse([]string{"--progress"}); err != nil {
-		t.Fatalf("parse bare --progress: %v", err)
+	if err := cmd.Flags().Parse([]string{"--progress", "off"}); err != nil {
+		t.Fatalf("parse --progress off: %v", err)
+	}
+	if cmd.Flags().NArg() != 0 {
+		t.Fatalf("--progress off left %d positional args, want 0", cmd.Flags().NArg())
 	}
 	in, err := readQueryFlags(cmd)
 	if err != nil {
 		t.Fatalf("readQueryFlags: %v", err)
 	}
+	if in.progress != progressOff {
+		t.Errorf("--progress off = %v, want off", in.progress)
+	}
+
+	cmd = newQueryCommand()
+	if err := cmd.Flags().Parse([]string{"--progress=on"}); err != nil {
+		t.Fatalf("parse --progress=on: %v", err)
+	}
+	in, err = readQueryFlags(cmd)
+	if err != nil {
+		t.Fatalf("readQueryFlags: %v", err)
+	}
 	if in.progress != progressOn {
-		t.Errorf("bare --progress = %v, want on", in.progress)
+		t.Errorf("--progress=on = %v, want on", in.progress)
 	}
 
 	cmd = newQueryCommand()
