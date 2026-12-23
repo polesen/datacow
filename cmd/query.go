@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/polesen/datacow/internal/core/dataset"
-	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/core/export"
 	"github.com/polesen/datacow/internal/core/render"
 )
@@ -20,8 +19,8 @@ import (
 // stderrIsTerminal is a seam for tests; the process uses the real stderr.
 var stderrIsTerminal = func() bool { return term.IsTerminal(os.Stderr.Fd()) }
 
-// exportProgressHook runs on every export progress callback. Tests use it to
-// interrupt an export between pages; the process leaves it nil.
+// exportProgressHook runs whenever an export's row count advances. Tests use
+// it to interrupt an export mid-stream; the process leaves it nil.
 var exportProgressHook func(int)
 
 // addQueryFlags registers the flags query and export share.
@@ -32,6 +31,8 @@ func addQueryFlags(cmd *cobra.Command) {
 	cmd.Flags().String("columns", "", "comma-separated column names to select")
 	cmd.Flags().Int("limit", 0, "maximum rows; 0 means unlimited (default: 100 on a terminal, unlimited when piped or exporting)")
 	cmd.Flags().String("dataset", "", "dataset to use when no positional argument is given; combining the two is an error")
+	cmd.Flags().String("progress", "auto", "progress reporting on stderr: auto (on when stderr is a terminal), on, or off; bare --progress means on")
+	cmd.Flags().Lookup("progress").NoOptDefVal = "on"
 	cmd.Flags().StringArray("param", nil, "query variable: name=value (repeatable)")
 }
 
@@ -106,31 +107,45 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	executor := dataset.NewExecutor(conn.client)
 	exporter := export.NewExporter(executor)
 	if exportSet {
-		return runFileExport(cmd, executor, exporter, ds, opts, format, exportPath, limit)
+		return runFileExport(cmd, executor, exporter, ds, opts, format, exportPath, limit, in.progress)
 	}
+
+	isTTY := stderrIsTerminal()
+	reporter := newProgressReporter(cmd.ErrOrStderr(), progressEnabled(in.progress, isTTY), isTTY)
+	reporter.Start()
+	defer reporter.Stop()
+
+	var progressRows int64
+	progress := dataset.ProgressFunc(func(p dataset.Progress) {
+		progressRows = p.Rows
+		reporter.Update(p)
+	})
+
 	if format.isExport() {
-		return exporter.ExportTo(cmd.Context(), ds, opts, export.Format(format), cmd.OutOrStdout(), limit, nil)
+		return exporter.ExportTo(cmd.Context(), ds, opts, export.Format(format), cmd.OutOrStdout(), limit, progress)
 	}
 
 	writer, err := render.New(render.Format(format), cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}
-	if err := executor.Stream(cmd.Context(), ds, opts, limit, writer, nil); err != nil {
+	if err := executor.Stream(cmd.Context(), ds, opts, limit, writer, progress); err != nil {
 		return err
 	}
+	progress(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: progressRows})
 	return writer.Finish()
 }
 
 // queryFlags is the flag set query and export share, already parsed.
 type queryFlags struct {
-	output  string
-	limit   int
-	filters []dataset.Filter
-	sorts   []dataset.Sort
-	columns []string
-	dataset string
-	params  map[string]any
+	output   string
+	limit    int
+	filters  []dataset.Filter
+	sorts    []dataset.Sort
+	columns  []string
+	dataset  string
+	params   map[string]any
+	progress progressMode
 }
 
 // readQueryFlags reads and parses the flags addQueryFlags registered.
@@ -142,6 +157,7 @@ func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
 	columnFlag, _ := cmd.Flags().GetString("columns")      // same
 	datasetFlag, _ := cmd.Flags().GetString("dataset")     // same
 	paramFlags, _ := cmd.Flags().GetStringArray("param")   // same
+	progressFlag, _ := cmd.Flags().GetString("progress")   // same
 
 	filters, err := parseFilters(filterFlags)
 	if err != nil {
@@ -159,7 +175,11 @@ func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
 	if err != nil {
 		return queryFlags{}, err
 	}
-	return queryFlags{output: output, limit: limit, filters: filters, sorts: sorts, columns: columns, dataset: datasetFlag, params: params}, nil
+	progress, err := parseProgressMode(progressFlag)
+	if err != nil {
+		return queryFlags{}, err
+	}
+	return queryFlags{output: output, limit: limit, filters: filters, sorts: sorts, columns: columns, dataset: datasetFlag, params: params, progress: progress}, nil
 }
 
 // openDataset opens the connection and resolves the dataset name. The caller
@@ -245,12 +265,19 @@ func outputFormatForPath(path string) (outputFormat, bool) {
 
 // runFileExport writes the rows to path and reports the count on a terminal.
 // Nothing goes to stdout, so a script can redirect it freely.
-func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, opts dataset.QueryOptions, format outputFormat, path string, limit *int) error {
+func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, opts dataset.QueryOptions, format outputFormat, path string, limit *int, mode progressMode) error {
 	ctx := cmd.Context()
 	rows := 0
+	lastHookRows := int64(-1)
+	isTTY := stderrIsTerminal()
+	reporter := newProgressReporter(cmd.ErrOrStderr(), progressEnabled(mode, isTTY), isTTY)
 	progress := dataset.ProgressFunc(func(p dataset.Progress) {
+		reporter.Update(p)
 		rows = int(p.Rows)
-		if exportProgressHook != nil {
+		// Stream repeats a row count across phases; the hook only cares
+		// when the count advances.
+		if exportProgressHook != nil && p.Rows != lastHookRows {
+			lastHookRows = p.Rows
 			exportProgressHook(rows)
 		}
 	})
@@ -262,37 +289,23 @@ func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *exp
 		if err != nil {
 			return err
 		}
-		counter := &countingSink{sink: sink}
-		if err := executor.Stream(ctx, ds, opts, limit, counter, nil); err != nil {
+		if err := executor.Stream(ctx, ds, opts, limit, sink, progress); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		progress(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: int64(counter.rows)})
+		progress(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: int64(rows)})
 		return sink.Finish()
 	}
-	if err := export.WriteFileAtomic(path, write); err != nil {
+	reporter.Start()
+	err := export.WriteFileAtomic(path, write)
+	// Stop before the final line so it survives the cleared progress line.
+	reporter.Stop()
+	if err != nil {
 		return err
 	}
 	reportExport(cmd.ErrOrStderr(), path, rows)
-	return nil
-}
-
-// countingSink counts rows for the progress line. The export formats report
-// their own count; the render formats do not.
-type countingSink struct {
-	sink dataset.RowSink
-	rows int
-}
-
-func (c *countingSink) Columns(cols []db.Column) error { return c.sink.Columns(cols) }
-
-func (c *countingSink) Row(row map[string]any) error {
-	if err := c.sink.Row(row); err != nil {
-		return err
-	}
-	c.rows++
 	return nil
 }
 
