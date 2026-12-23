@@ -14,6 +14,7 @@ var (
 	_ Client              = (*SchemaOnlyClient)(nil)
 	_ QueryColumnProvider = (*SchemaOnlyClient)(nil)
 	_ StatsProvider       = (*SchemaOnlyClient)(nil)
+	_ RowStreamer         = (*SchemaOnlyClient)(nil)
 )
 
 // SchemaOnlyClient wraps a Client and refuses every row-returning call with
@@ -57,6 +58,10 @@ func (c *SchemaOnlyClient) Query(_ context.Context, _ string, _ ...any) ([]map[s
 }
 
 func (c *SchemaOnlyClient) QueryColumnNames(_ context.Context, _ string, _ ...any) ([]string, error) {
+	return nil, ErrSchemaOnly
+}
+
+func (c *SchemaOnlyClient) QueryStream(_ context.Context, _ string, _ ...any) (RowStream, error) {
 	return nil, ErrSchemaOnly
 }
 
