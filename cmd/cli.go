@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
@@ -262,6 +263,19 @@ func selectedDatasource(cmd *cobra.Command) (string, error) {
 	return strings.TrimSpace(os.Getenv("DATACOW_DATASOURCE")), nil
 }
 
+// schemaQueryIntervalFlag returns the explicit --schema-query-interval value,
+// or nil when the flag was not set. An explicit zero disables pacing.
+func schemaQueryIntervalFlag(cmd *cobra.Command) (*time.Duration, error) {
+	if !cmd.Flags().Changed("schema-query-interval") {
+		return nil, nil
+	}
+	interval, _ := cmd.Flags().GetDuration("schema-query-interval") // error only if flag unregistered or wrong type, impossible here
+	if interval < 0 {
+		return nil, usageErrorf("--schema-query-interval must be zero or greater")
+	}
+	return &interval, nil
+}
+
 // openConnection resolves the connection target: --connection-string first,
 // then --datasource, then DATACOW_DATASOURCE, then a single configured
 // datasource. A run whose stdout is not a terminal never prompts for a
@@ -274,6 +288,10 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	schemaOnlyFlag, _ := cmd.Flags().GetBool("schema-only")  // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, err := selectedDatasource(cmd)
+	if err != nil {
+		return nil, err
+	}
+	schemaQueryInterval, err := schemaQueryIntervalFlag(cmd)
 	if err != nil {
 		return nil, err
 	}
@@ -309,9 +327,16 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	}
 
 	schemaOnly := schemaOnlyFlag || target.schemaOnly
-	wrapped := raw
+	interval := db.DefaultSchemaQueryInterval
+	if target.schemaQueryInterval != nil {
+		interval = *target.schemaQueryInterval
+	}
+	if schemaQueryInterval != nil {
+		interval = *schemaQueryInterval
+	}
+	var wrapped db.Client = db.NewRateLimitedClient(raw, interval)
 	if schemaOnly {
-		wrapped = db.NewSchemaOnlyClient(raw)
+		wrapped = db.NewSchemaOnlyClient(wrapped)
 	}
 	queryLog := db.NewQueryLog()
 	queryLog.Configure(target.label, sink)
@@ -330,19 +355,29 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 }
 
 type connectionTarget struct {
-	name        string
-	description string
-	label       string
-	dsn         string
-	cred        db.CredentialSource
-	tls         *db.TLSConfig
-	schemaOnly  bool
+	name                string
+	description         string
+	label               string
+	dsn                 string
+	cred                db.CredentialSource
+	tls                 *db.TLSConfig
+	schemaOnly          bool
+	schemaQueryInterval *time.Duration
 }
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
 	namedSchemaOnly := config.SchemaOnlyDatasource(cfg.Datasources, datasourceName)
+	var namedSchemaQueryInterval *time.Duration
+	if interval, ok := config.SchemaQueryIntervalDatasource(cfg.Datasources, datasourceName); ok {
+		namedSchemaQueryInterval = &interval
+	}
 	if connStr != "" {
-		target := connectionTarget{label: connectionLabel("", connStr), dsn: connStr, schemaOnly: namedSchemaOnly}
+		target := connectionTarget{
+			label:               connectionLabel("", connStr),
+			dsn:                 connStr,
+			schemaOnly:          namedSchemaOnly,
+			schemaQueryInterval: namedSchemaQueryInterval,
+		}
 		return target, nil
 	}
 	if datasourceName != "" {
@@ -381,13 +416,14 @@ func unknownDatasourceError(cfg *config.Config, name string) error {
 
 func targetFromConfig(ds config.DatasourceConfig) connectionTarget {
 	return connectionTarget{
-		name:        ds.Name,
-		description: ds.Description,
-		label:       ds.Name,
-		dsn:         ds.ConnectionString,
-		cred:        credentialSource(ds),
-		tls:         tlsOptions(ds.TLS),
-		schemaOnly:  ds.SchemaOnly,
+		name:                ds.Name,
+		description:         ds.Description,
+		label:               ds.Name,
+		dsn:                 ds.ConnectionString,
+		cred:                credentialSource(ds),
+		tls:                 tlsOptions(ds.TLS),
+		schemaOnly:          ds.SchemaOnly,
+		schemaQueryInterval: ds.SchemaQueryInterval,
 	}
 }
 

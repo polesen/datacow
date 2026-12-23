@@ -57,6 +57,7 @@ func newRootCommand() *cobra.Command {
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
 	root.PersistentFlags().Bool("schema-only", false, "Expose only the schema and catalog statistics; row data is unavailable")
+	root.PersistentFlags().Duration("schema-query-interval", 0, "Space schema-read queries at datasource open (e.g. 100ms; 0s disables; unset uses config then default)")
 	root.PersistentFlags().String("debug-log", "", "Append credential-resolution lines to this file (0600, names only, never secrets)")
 
 	serve := &cobra.Command{
@@ -90,6 +91,10 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	schemaOnly, _ := cmd.Flags().GetBool("schema-only")      // same
 	debugLogPath, _ := cmd.Flags().GetString("debug-log")    // same
 	datasourceName, err := selectedDatasource(cmd)
+	if err != nil {
+		return err
+	}
+	schemaQueryInterval, err := schemaQueryIntervalFlag(cmd)
 	if err != nil {
 		return err
 	}
@@ -154,16 +159,17 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	}
 
 	tuiCfg := tui.Config{
-		ConnectionString: connStr,
-		Version:          version,
-		ConfigDatasets:   cfg.Datasets,
-		ActiveDatasource: activeDatasource,
-		Datasources:      cfg.Datasources,
-		ConfigPath:       loadedConfigPath,
-		QueryLogSink:     queryLogSink,
-		NoAsk:            noAsk,
-		Trace:            trace,
-		SchemaOnly:       schemaOnly,
+		ConnectionString:    connStr,
+		Version:             version,
+		ConfigDatasets:      cfg.Datasets,
+		ActiveDatasource:    activeDatasource,
+		Datasources:         cfg.Datasources,
+		ConfigPath:          loadedConfigPath,
+		QueryLogSink:        queryLogSink,
+		NoAsk:               noAsk,
+		Trace:               trace,
+		SchemaOnly:          schemaOnly,
+		SchemaQueryInterval: schemaQueryInterval,
 	}
 
 	// A headless run cannot render the TUI, so surface the connection error
