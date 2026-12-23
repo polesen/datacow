@@ -309,9 +309,9 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 	}
 
 	schemaOnly := schemaOnlyFlag || target.schemaOnly
-	wrapped := raw
+	var wrapped db.Client = db.NewRateLimitedClient(raw, db.DefaultSchemaQueryInterval)
 	if schemaOnly {
-		wrapped = db.NewSchemaOnlyClient(raw)
+		wrapped = db.NewSchemaOnlyClient(wrapped)
 	}
 	queryLog := db.NewQueryLog()
 	queryLog.Configure(target.label, sink)

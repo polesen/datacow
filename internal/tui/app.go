@@ -209,9 +209,9 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	}
 	queryLog.Configure(tag, a.cfg.QueryLogSink)
 	a.schemaOnly = a.schemaOnlyFor(name)
-	wrapped := client
+	var wrapped db.Client = db.NewRateLimitedClient(client, db.DefaultSchemaQueryInterval)
 	if a.schemaOnly {
-		wrapped = db.NewSchemaOnlyClient(client)
+		wrapped = db.NewSchemaOnlyClient(wrapped)
 	}
 	lc := db.NewLoggingClient(wrapped, queryLog)
 	resolver := dataset.NewResolver(lc, a.cfg.ConfigDatasets, name)
