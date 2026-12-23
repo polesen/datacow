@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -19,15 +20,16 @@ type Config struct {
 }
 
 type DatasourceConfig struct {
-	Name             string     `yaml:"name"`
-	Description      string     `yaml:"description,omitempty"`
-	ConnectionString string     `yaml:"connection_string"`
-	SchemaOnly       bool       `yaml:"schema_only,omitempty"`
-	PasswordEnv      string     `yaml:"password_env,omitempty"`
-	PasswordFile     string     `yaml:"password_file,omitempty"`
-	PasswordKeyring  string     `yaml:"password_keyring,omitempty"`
-	CredentialHelper []string   `yaml:"credential_helper,omitempty"`
-	TLS              *TLSConfig `yaml:"tls,omitempty"`
+	Name                string         `yaml:"name"`
+	Description         string         `yaml:"description,omitempty"`
+	ConnectionString    string         `yaml:"connection_string"`
+	SchemaOnly          bool           `yaml:"schema_only,omitempty"`
+	SchemaQueryInterval *time.Duration `yaml:"schema_query_interval,omitempty"`
+	PasswordEnv         string         `yaml:"password_env,omitempty"`
+	PasswordFile        string         `yaml:"password_file,omitempty"`
+	PasswordKeyring     string         `yaml:"password_keyring,omitempty"`
+	CredentialHelper    []string       `yaml:"credential_helper,omitempty"`
+	TLS                 *TLSConfig     `yaml:"tls,omitempty"`
 }
 
 // SchemaOnlyDatasource reports whether the named datasource is schema-only.
@@ -39,6 +41,20 @@ func SchemaOnlyDatasource(datasources []DatasourceConfig, name string) bool {
 		}
 	}
 	return false
+}
+
+// SchemaQueryIntervalDatasource returns the schema query interval set on the
+// named datasource and whether it was set. An explicit zero reports true.
+func SchemaQueryIntervalDatasource(datasources []DatasourceConfig, name string) (time.Duration, bool) {
+	for _, ds := range datasources {
+		if ds.Name == name {
+			if ds.SchemaQueryInterval == nil {
+				return 0, false
+			}
+			return *ds.SchemaQueryInterval, true
+		}
+	}
+	return 0, false
 }
 
 // TLSConfig is the vendor-neutral transport policy for a datasource. Mode is
@@ -114,6 +130,9 @@ func Load(path string) (*Config, error) {
 	}
 
 	for _, ds := range cfg.Datasources {
+		if ds.SchemaQueryInterval != nil && *ds.SchemaQueryInterval < 0 {
+			return nil, fmt.Errorf("datasource %q: schema_query_interval must be zero or greater", ds.Name)
+		}
 		if err := validateCredentialSource(ds); err != nil {
 			return nil, err
 		}

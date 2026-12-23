@@ -146,9 +146,12 @@ datasources:
   - name: sample
     connection_string: postgres://datacow@127.0.0.1:5432/sample
     schema_only: true
+    schema_query_interval: 100ms
 ```
 
 In schema-only mode `query` and `export` refuse with exit 2 and `export` creates no file. The TUI shows `schema-only` in the header and refuses to open the row browser. The MCP server drops `query_dataset`, states in its tool descriptions that row data is not available, and carries `schemaOnly: true` in `list_datasets` output. `table_stats` stays available in both modes. `datasets list`, `datasets describe`, the `schema` commands (including `schema stats`), and the TUI table info overlay keep working. Describing a saved SQL dataset fails in this mode because it needs a probe query.
+
+Catalog reads when a datasource opens are spaced by `schema_query_interval` on the datasource or `--schema-query-interval`, as a Go duration such as `100ms`. `0s` disables pacing. The flag wins over the YAML value, and the default is 10ms.
 
 **Query log.** `--query-log PATH`, or `query_log:` in the config file, appends one JSON line per completed database operation to a `0600` file. Each line records the real SQL sent to the database and any bound values, so treat the file as private data.
 

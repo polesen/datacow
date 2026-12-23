@@ -85,6 +85,10 @@ type Config struct {
 	// SchemaOnly limits every connection to schema and catalog statistics.
 	// Row data is unavailable.
 	SchemaOnly bool
+
+	// SchemaQueryInterval is the explicit --schema-query-interval value, or
+	// nil when the flag was not set.
+	SchemaQueryInterval *time.Duration
 }
 
 // schemaCacheReadyMsg signals that the initial schema cache load completed.
@@ -209,7 +213,7 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	}
 	queryLog.Configure(tag, a.cfg.QueryLogSink)
 	a.schemaOnly = a.schemaOnlyFor(name)
-	var wrapped db.Client = db.NewRateLimitedClient(client, db.DefaultSchemaQueryInterval)
+	var wrapped db.Client = db.NewRateLimitedClient(client, a.schemaQueryIntervalFor(name))
 	if a.schemaOnly {
 		wrapped = db.NewSchemaOnlyClient(wrapped)
 	}
@@ -364,6 +368,16 @@ func (a *App) credentialFor(name string) db.CredentialSource {
 
 func (a *App) schemaOnlyFor(name string) bool {
 	return a.cfg.SchemaOnly || config.SchemaOnlyDatasource(a.cfg.Datasources, name)
+}
+
+func (a *App) schemaQueryIntervalFor(name string) time.Duration {
+	if a.cfg.SchemaQueryInterval != nil {
+		return *a.cfg.SchemaQueryInterval
+	}
+	if interval, ok := config.SchemaQueryIntervalDatasource(a.cfg.Datasources, name); ok {
+		return interval
+	}
+	return db.DefaultSchemaQueryInterval
 }
 
 // tlsFor returns the transport policy for a named datasource, or nil.
