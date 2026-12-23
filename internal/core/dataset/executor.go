@@ -330,10 +330,29 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 // the query's column names, which keeps their order; clients that cannot report
 // names fall back to the map keys of one probe row, sorted for stability. SQL
 // datasets carry no type or nullability, so those fields stay zero.
+// validateTableName accepts a bare table name or one qualified as
+// schema.table, with each segment a safe identifier. SQLite has no schema
+// level to qualify with, so a qualified name is rejected there.
+func (e *Executor) validateTableName(name string) error {
+	parts := strings.Split(name, ".")
+	if len(parts) > 2 {
+		return fmt.Errorf("invalid table name %q", name)
+	}
+	for _, part := range parts {
+		if !identRe.MatchString(part) {
+			return fmt.Errorf("invalid table name %q", name)
+		}
+	}
+	if len(parts) == 2 && e.client.Dialect() == db.DialectSQLite {
+		return fmt.Errorf("qualified table name %q is not supported for sqlite", name)
+	}
+	return nil
+}
+
 func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
-		if !identRe.MatchString(ds.Table) {
-			return nil, fmt.Errorf("invalid table name %q", ds.Table)
+		if err := e.validateTableName(ds.Table); err != nil {
+			return nil, err
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
@@ -379,6 +398,9 @@ func columnsFromNames(names []string) []db.Column {
 // from returns the FROM target and the dataset-variable args for a dataset.
 func (e *Executor) from(ds Dataset) (string, []any, error) {
 	if ds.Table != "" {
+		if err := e.validateTableName(ds.Table); err != nil {
+			return "", nil, err
+		}
 		return ds.Table, nil, nil
 	}
 	sql, args, err := substituteVariables(ds.SQL, ds.Variables, ds.Params, e.client.Placeholder)
