@@ -564,10 +564,7 @@ func (m TableListModel) clearFilter() TableListModel {
 	if m.groupCursor == "" && m.scope == "" && m.HasGroups() &&
 		m.cursor >= 0 && m.cursor < len(m.datasets) {
 		if q := m.qualifierOf(m.datasets[m.cursor]); q != "" {
-			if m.expandedGroups == nil {
-				m.expandedGroups = map[string]bool{}
-			}
-			m.expandedGroups[q] = true
+			m = m.expandGroup(q)
 		}
 	}
 	m = m.ensureCursorVisible()
@@ -639,6 +636,14 @@ func (m TableListModel) groupCount(name string) int {
 	return 0
 }
 
+func (m TableListModel) expandGroup(name string) TableListModel {
+	if m.expandedGroups == nil {
+		m.expandedGroups = map[string]bool{}
+	}
+	m.expandedGroups[name] = true
+	return m
+}
+
 func (m TableListModel) HasGroups() bool { return len(m.groups) >= 2 }
 
 func (m TableListModel) Groups() []TableGroup {
@@ -682,10 +687,7 @@ func (m TableListModel) SetScope(scope string) TableListModel {
 	m.groupCursor = ""
 	if scope == "" && m.HasGroups() && m.cursor >= 0 && m.cursor < len(m.datasets) {
 		if q := m.qualifierOf(m.datasets[m.cursor]); q != "" {
-			if m.expandedGroups == nil {
-				m.expandedGroups = map[string]bool{}
-			}
-			m.expandedGroups[q] = true
+			m = m.expandGroup(q)
 		}
 	}
 	rows := m.navigableRows()
@@ -954,10 +956,7 @@ func (m TableListModel) FocusedExpanded() bool {
 
 func (m TableListModel) expandFocused() (TableListModel, tea.Cmd) {
 	if m.groupCursor != "" {
-		if m.expandedGroups == nil {
-			m.expandedGroups = map[string]bool{}
-		}
-		m.expandedGroups[m.groupCursor] = true
+		m = m.expandGroup(m.groupCursor)
 		m = m.ensureCursorVisible()
 		return m, nil
 	}
@@ -1014,8 +1013,19 @@ func (m TableListModel) SelectedDataset() *dataset.Dataset {
 
 func (m TableListModel) IsLoading() bool   { return m.loading }
 func (m TableListModel) DatasetCount() int { return len(m.datasets) }
-func (m TableListModel) Cursor() int       { return m.cursor }
-func (m TableListModel) Err() error        { return m.err }
+
+// TableCount counts table and view datasets, the same basis as group counts.
+func (m TableListModel) TableCount() int {
+	n := 0
+	for _, ds := range m.datasets {
+		if ds.Kind == dataset.KindTable || ds.Kind == dataset.KindView {
+			n++
+		}
+	}
+	return n
+}
+func (m TableListModel) Cursor() int { return m.cursor }
+func (m TableListModel) Err() error  { return m.err }
 
 // Reload updates the resolver and re-fetches the dataset list.
 // The App calls this after a perspective is saved so the new entry appears in the tree.
@@ -1034,10 +1044,7 @@ func (m TableListModel) SelectByName(name string) (TableListModel, bool) {
 			m.cursor = i
 			q := m.qualifierOf(ds)
 			if q != "" && m.HasGroups() {
-				if m.expandedGroups == nil {
-					m.expandedGroups = map[string]bool{}
-				}
-				m.expandedGroups[q] = true
+				m = m.expandGroup(q)
 			}
 			if m.scope != "" && q != m.scope {
 				m.scope = ""

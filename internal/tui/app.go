@@ -37,7 +37,7 @@ const (
 	screenSQLEditor                      // SQL editor overlay for KindDataset
 	screenPassword                       // password prompt for a datasource with no credential
 	screenVariables                      // query-variable prompt for a SQL dataset with unbound variables
-	screenDatabasePicker                 // database/schema scope picker overlay
+	screenDatabasePicker
 )
 
 type focus int
@@ -742,10 +742,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Database scope picker — only when the table list is grouped.
 		if a.screen == screenSplit && a.focus == focusTables && !inModalInput &&
 			key.Matches(msg, a.keys.DatabaseScope) && a.tableList.HasGroups() {
-			a.databasePicker = views.NewDatabasePickerModel(a.theme, a.tableList.Groups(), a.tableList.Scope(), a.tableList.DatasetCount())
+			a.databasePicker = views.NewDatabasePickerModel(a.theme, a.tableList.Groups(), a.tableList.Scope(), a.tableList.TableCount())
 			a.screenBeforeOverlay = screenSplit
 			a.screen = screenDatabasePicker
 			a.databasePicker, _ = a.databasePicker.Update(
