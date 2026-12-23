@@ -725,10 +725,10 @@ func TestApp_ShiftTab_ReverseFocus(t *testing.T) {
 	}, 5*time.Second)
 
 	// Shift+Tab should cycle focus backward: row browser → table list (pane 1).
-	// The tables footer shows "table info", which the row-browser footer does not.
+	// The tables footer shows "database scope", which the row-browser footer does not.
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	tm.waitFor(t, func(screen string) bool {
-		return strings.Contains(screen, "table info")
+		return strings.Contains(screen, "database scope")
 	}, 5*time.Second)
 
 	_ = tm.Quit()
