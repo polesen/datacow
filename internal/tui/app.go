@@ -37,6 +37,7 @@ const (
 	screenSQLEditor                      // SQL editor overlay for KindDataset
 	screenPassword                       // password prompt for a datasource with no credential
 	screenVariables                      // query-variable prompt for a SQL dataset with unbound variables
+	screenDatabasePicker
 )
 
 type focus int
@@ -150,6 +151,7 @@ type App struct {
 	initErr             error
 	schemaCache         *schema.Cache
 	gotoModel           views.GotoModel
+	databasePicker      views.DatabasePickerModel
 	tableInfoModel      views.TableInfoModel
 	sqlEditor           views.SQLEditorModel
 	statusMsg           string
@@ -680,6 +682,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 
+		if a.screen == screenDatabasePicker && key.Matches(msg, a.keys.Back) {
+			a.screen = a.screenBeforeOverlay
+			return a, nil
+		}
+
 		// Query log overlay toggle — only available when in split view.
 		if a.screen == screenSplit || a.screen == screenQueryLog {
 			if !inModalInput && key.Matches(msg, a.keys.QueryLog) {
@@ -733,6 +740,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.screen = a.screenBeforeOverlay
 				return a, nil
 			}
+		}
+
+		if a.screen == screenSplit && a.focus == focusTables && !inModalInput &&
+			key.Matches(msg, a.keys.DatabaseScope) && len(a.tableList.Groups()) > 0 {
+			a.databasePicker = views.NewDatabasePickerModel(a.theme, a.tableList.Groups(), a.tableList.Scope(), a.tableList.TableCount())
+			a.screenBeforeOverlay = screenSplit
+			a.screen = screenDatabasePicker
+			a.databasePicker, _ = a.databasePicker.Update(
+				tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
+			var focusCmd tea.Cmd
+			a.databasePicker, focusCmd = a.databasePicker.Focus()
+			return a, focusCmd
 		}
 
 		if a.screen == screenSplit {
@@ -824,6 +843,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			}
 
+			if !inModalInput && a.focus == focusTables && a.tableList.FocusedGroup() &&
+				(key.Matches(msg, a.keys.Enter) || key.Matches(msg, a.keys.Right)) {
+				a.tableList, cmd = a.tableList.Update(msg)
+				return a, cmd
+			}
+
 			if !inModalInput && a.focus == focusTables && (key.Matches(msg, a.keys.Enter) || key.Matches(msg, a.keys.Right)) {
 				if ds := a.tableList.SelectedDataset(); ds != nil {
 					return a, a.openDatasetOrPrompt(*ds)
@@ -855,7 +880,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			// Esc from table list while filter is active → handled by tableList.Update below.
 			// Only intercept if no filter is active.
-			if a.focus == focusTables && key.Matches(msg, a.keys.Back) && !a.tableList.FilterActive() {
+			if a.focus == focusTables && key.Matches(msg, a.keys.Back) && !a.tableList.FilterActive() && a.tableList.Scope() == "" {
 				// Esc from table list while maximized → restore split.
 				if a.maximized {
 					a.maximized = false
@@ -925,6 +950,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.tableList, _ = a.tableList.SelectByName(msg.Dataset.Name)
 			return a, a.openDatasetOrPrompt(*msg.Dataset)
 		}
+		return a, nil
+
+	case views.DatabaseScopeSelectedMsg:
+		a.screen = a.screenBeforeOverlay
+		a.tableList = a.tableList.SetScope(msg.Scope)
 		return a, nil
 
 	case schemaCacheReadyMsg:
@@ -1019,6 +1049,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.cellViewer, _ = a.cellViewer.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
 		}
 		a.gotoModel, _ = a.gotoModel.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
+		a.databasePicker, _ = a.databasePicker.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
 		a.helpView.SetSize(a.width, a.contentHeight())
 		a.tableInfoModel.SetSize(a.width, a.contentHeight())
 		if a.screen == screenSQLEditor {
@@ -1054,6 +1085,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.cellViewer, cmd = a.cellViewer.Update(msg)
 	case screenGoto:
 		a.gotoModel, cmd = a.gotoModel.Update(msg)
+	case screenDatabasePicker:
+		a.databasePicker, cmd = a.databasePicker.Update(msg)
 	case screenHelp:
 		// static overlay — no message routing needed
 	case screenTableInfo:
@@ -1107,6 +1140,8 @@ func (a *App) screenCursor() *tea.Cursor {
 		return views.OffsetCursor(a.cellViewer.InputCursor(), 0, 1)
 	case screenGoto:
 		return views.OffsetCursor(a.gotoModel.InputCursor(), 0, 1)
+	case screenDatabasePicker:
+		return views.OffsetCursor(a.databasePicker.InputCursor(), 0, 1)
 	case screenSQLEditor:
 		return views.OffsetCursor(a.sqlEditor.InputCursor(), 0, 1)
 	case screenPassword:
@@ -1158,6 +1193,8 @@ func (a *App) renderContent() string {
 		return a.renderCellViewer()
 	case screenGoto:
 		return a.gotoModel.View()
+	case screenDatabasePicker:
+		return a.databasePicker.View()
 	case screenHelp:
 		return a.helpView.View()
 	case screenTableInfo:
@@ -1322,6 +1359,8 @@ func (a *App) footerScope() keys.Scope {
 		return keys.ScopeCellViewer
 	case screenGoto:
 		return keys.ScopeGoto
+	case screenDatabasePicker:
+		return keys.ScopeGoto
 	case screenSQLEditor:
 		return keys.ScopeSQLEditor
 	case screenDatasourcePicker:
@@ -1452,7 +1491,7 @@ func truncateCells(s string, w int) string {
 // than to the app.
 func (a *App) textInputActive() bool {
 	switch a.screen {
-	case screenGoto, screenSQLEditor, screenPassword, screenVariables:
+	case screenGoto, screenSQLEditor, screenPassword, screenVariables, screenDatabasePicker:
 		return true
 	}
 	if a.screen != screenSplit {
@@ -1468,7 +1507,7 @@ func (a *App) textInputActive() bool {
 // screen with a focused text input keeps the key for typing.
 func helpReachable(s screen) bool {
 	switch s {
-	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker, screenVariables:
+	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker, screenVariables, screenDatabasePicker:
 		return false
 	}
 	return true

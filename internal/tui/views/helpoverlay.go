@@ -92,7 +92,7 @@ func (v *HelpOverlayView) View() string {
 		}
 	}
 
-	return lipgloss.NewStyle().Width(v.width).Height(v.height).Render(sb.String())
+	return lipgloss.NewStyle().Width(v.width).Height(v.height).Render(strings.TrimSuffix(sb.String(), "\n"))
 }
 
 func (v *HelpOverlayView) buildBlocks() []helpBlock {
