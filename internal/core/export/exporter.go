@@ -9,9 +9,6 @@ import (
 	"github.com/polesen/datacow/internal/core/db"
 )
 
-// progressEvery is how many rows are written between progress callbacks.
-const progressEvery = 500
-
 type Format string
 
 const (
@@ -45,17 +42,17 @@ func NewExporter(executor *dataset.Executor) *Exporter {
 	return &Exporter{executor: executor}
 }
 
-// Export writes all rows matching opts to path. progressFn receives the running
-// row count while the export runs and once at the end; pass nil to skip progress
-// reporting. A failed export removes the partial file.
-func (e *Exporter) Export(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, path string, progressFn func(int)) error {
+// Export writes all rows matching opts to path. progressFn receives typed
+// progress while the export runs and a finishing report at the end; pass nil
+// to skip progress reporting. A failed export removes the partial file.
+func (e *Exporter) Export(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, path string, progressFn dataset.ProgressFunc) error {
 	return e.ExportFile(ctx, ds, opts, format, path, nil, progressFn)
 }
 
 // ExportFile is Export with a row limit. It writes through WriteFileAtomic, so
 // a failure or a cancel leaves an existing destination untouched and two
 // overlapping exports cannot mix their rows in one file.
-func (e *Exporter) ExportFile(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, path string, limit *int, progressFn func(int)) error {
+func (e *Exporter) ExportFile(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, path string, limit *int, progressFn dataset.ProgressFunc) error {
 	if _, err := ParseFormat(string(format)); err != nil {
 		return err
 	}
@@ -67,20 +64,21 @@ func (e *Exporter) ExportFile(ctx context.Context, ds dataset.Dataset, opts data
 // ExportTo writes every row matching opts to w. limit caps the row count; nil
 // means no cap. It owns no file and leaves the writer open, so a caller can
 // direct one format to stdout or a file.
-func (e *Exporter) ExportTo(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, w io.Writer, limit *int, progressFn func(int)) error {
+func (e *Exporter) ExportTo(ctx context.Context, ds dataset.Dataset, opts dataset.QueryOptions, format Format, w io.Writer, limit *int, progressFn dataset.ProgressFunc) error {
 	sink, err := newWriter(format, w)
 	if err != nil {
 		return err
 	}
-	progress := &countingSink{ctx: ctx, sink: sink, progressFn: progressFn}
-	if err := e.executor.Stream(ctx, ds, opts, limit, progress); err != nil {
+	progress := &countingSink{ctx: ctx, sink: sink}
+	if err := e.executor.Stream(ctx, ds, opts, limit, progress, progressFn); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Finishing covers sink.Finish, where xlsx serializes the workbook.
 	if progressFn != nil {
-		progressFn(progress.rows)
+		progressFn(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: progress.rows})
 	}
 	return sink.Finish()
 }
@@ -102,10 +100,9 @@ func newWriter(format Format, w io.Writer) (writer, error) {
 // countingSink counts rows for progress and stops the export when the context is
 // cancelled, so an interrupted export does not write the rest of the rows.
 type countingSink struct {
-	ctx        context.Context
-	sink       writer
-	progressFn func(int)
-	rows       int
+	ctx  context.Context
+	sink writer
+	rows int64
 }
 
 func (c *countingSink) Columns(cols []db.Column) error {
@@ -120,8 +117,5 @@ func (c *countingSink) Row(row map[string]any) error {
 		return err
 	}
 	c.rows++
-	if c.progressFn != nil && c.rows%progressEvery == 0 {
-		c.progressFn(c.rows)
-	}
 	return nil
 }

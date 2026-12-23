@@ -1554,10 +1554,10 @@ func (m RowBrowserModel) startExport(format export.Format) (RowBrowserModel, tea
 	go func() {
 		defer cancel()
 		total := 0
-		err := ex.Export(ctx, m.ds, opts, format, path, func(n int) {
-			total = n
+		err := ex.Export(ctx, m.ds, opts, format, path, func(p dataset.Progress) {
+			total = int(p.Rows)
 			select {
-			case ch <- exportEvent{n: n}:
+			case ch <- exportEvent{n: total}:
 			default:
 			}
 		})

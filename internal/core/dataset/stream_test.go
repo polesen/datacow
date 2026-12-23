@@ -35,10 +35,13 @@ func (s *collectSink) Row(row map[string]any) error {
 	return nil
 }
 
-// countGuard counts COUNT queries so a test can prove Stream skips them.
+// countGuard counts COUNT queries and stream opens and closes so a test can
+// prove Stream runs one streaming query and releases it.
 type countGuard struct {
 	db.Client
 	counts int
+	opens  int
+	closes int
 }
 
 func (c *countGuard) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
@@ -46,6 +49,29 @@ func (c *countGuard) Query(ctx context.Context, query string, args ...any) ([]ma
 		c.counts++
 	}
 	return c.Client.Query(ctx, query, args...)
+}
+
+func (c *countGuard) QueryStream(ctx context.Context, query string, args ...any) (db.RowStream, error) {
+	streamer, ok := c.Client.(db.RowStreamer)
+	if !ok {
+		return nil, db.ErrStreamUnsupported
+	}
+	stream, err := streamer.QueryStream(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	c.opens++
+	return &countingStream{RowStream: stream, closes: &c.closes}, nil
+}
+
+type countingStream struct {
+	db.RowStream
+	closes *int
+}
+
+func (s *countingStream) Close() error {
+	*s.closes++
+	return s.RowStream.Close()
 }
 
 // streamClient seeds a table with total rows and returns a read-only client.
@@ -94,7 +120,7 @@ func TestStream_DeliversEveryRow(t *testing.T) {
 	ds := dataset.Dataset{Name: "stream_rows", Table: "stream_rows"}
 
 	sink := &collectSink{}
-	if err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, nil, sink); err != nil {
+	if err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, nil, sink, nil); err != nil {
 		t.Fatalf("Stream: %v", err)
 	}
 	if sink.columnCalls != 1 {
@@ -114,6 +140,12 @@ func TestStream_DeliversEveryRow(t *testing.T) {
 	if guard.counts != 0 {
 		t.Errorf("Stream ran %d COUNT queries, want 0", guard.counts)
 	}
+	if guard.opens != 1 {
+		t.Errorf("Stream opened %d streams, want 1", guard.opens)
+	}
+	if guard.closes != 1 {
+		t.Errorf("Stream closed %d streams, want 1", guard.closes)
+	}
 }
 
 func TestStream_Limit(t *testing.T) {
@@ -122,7 +154,7 @@ func TestStream_Limit(t *testing.T) {
 
 	for _, limit := range []int{1, 3, 500, 1203} {
 		sink := &collectSink{}
-		if err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, &limit, sink); err != nil {
+		if err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, &limit, sink, nil); err != nil {
 			t.Fatalf("Stream(limit=%d): %v", limit, err)
 		}
 		if len(sink.rows) != limit {
@@ -135,15 +167,51 @@ func TestStream_Limit(t *testing.T) {
 }
 
 func TestStream_SinkErrorStops(t *testing.T) {
-	ex := dataset.NewExecutor(streamClient(t, 10))
+	guard := &countGuard{Client: streamClient(t, 10)}
+	ex := dataset.NewExecutor(guard)
 	ds := dataset.Dataset{Name: "stream_rows", Table: "stream_rows"}
 
 	sink := &collectSink{failAt: 3}
-	err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, nil, sink)
+	err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, nil, sink, nil)
 	if err == nil || err.Error() != "sink stopped" {
 		t.Fatalf("got %v, want the sink error", err)
 	}
 	if len(sink.rows) != 3 {
 		t.Errorf("rows = %d, want 3 before the failure", len(sink.rows))
+	}
+	if guard.closes != 1 {
+		t.Errorf("stream closed %d times after sink error, want 1", guard.closes)
+	}
+}
+
+func TestStream_Progress(t *testing.T) {
+	ex := dataset.NewExecutor(streamClient(t, 1203))
+	ds := dataset.Dataset{Name: "stream_rows", Table: "stream_rows"}
+
+	var events []dataset.Progress
+	sink := &collectSink{}
+	err := ex.Stream(context.Background(), ds, dataset.QueryOptions{}, nil, sink, func(p dataset.Progress) {
+		events = append(events, p)
+	})
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if len(events) == 0 {
+		t.Fatal("no progress events")
+	}
+	if first := events[0]; first.Phase != dataset.PhaseQuerying || first.Rows != 0 {
+		t.Errorf("first event = %+v, want {querying 0}", first)
+	}
+	foundWriting := false
+	for i, e := range events {
+		if e.Phase == dataset.PhaseWriting && e.Rows == 1203 {
+			foundWriting = true
+		}
+		if i > 0 && e.Rows < events[i-1].Rows {
+			t.Errorf("rows decreased at event %d: %+v after %+v", i, e, events[i-1])
+		}
+	}
+	if !foundWriting {
+		t.Errorf("no writing event with 1203 rows in %d events", len(events))
 	}
 }

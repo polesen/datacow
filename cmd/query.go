@@ -116,7 +116,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := executor.Stream(cmd.Context(), ds, opts, limit, writer); err != nil {
+	if err := executor.Stream(cmd.Context(), ds, opts, limit, writer, nil); err != nil {
 		return err
 	}
 	return writer.Finish()
@@ -248,12 +248,12 @@ func outputFormatForPath(path string) (outputFormat, bool) {
 func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *export.Exporter, ds dataset.Dataset, opts dataset.QueryOptions, format outputFormat, path string, limit *int) error {
 	ctx := cmd.Context()
 	rows := 0
-	progress := func(n int) {
-		rows = n
+	progress := dataset.ProgressFunc(func(p dataset.Progress) {
+		rows = int(p.Rows)
 		if exportProgressHook != nil {
-			exportProgressHook(n)
+			exportProgressHook(rows)
 		}
-	}
+	})
 	write := func(w io.Writer) error {
 		if format.isExport() {
 			return exporter.ExportTo(ctx, ds, opts, export.Format(format), w, limit, progress)
@@ -263,13 +263,13 @@ func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *exp
 			return err
 		}
 		counter := &countingSink{sink: sink}
-		if err := executor.Stream(ctx, ds, opts, limit, counter); err != nil {
+		if err := executor.Stream(ctx, ds, opts, limit, counter, nil); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		progress(counter.rows)
+		progress(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: int64(counter.rows)})
 		return sink.Finish()
 	}
 	if err := export.WriteFileAtomic(path, write); err != nil {

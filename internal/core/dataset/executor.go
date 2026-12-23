@@ -72,14 +72,21 @@ func ApplyPreset(opts *QueryOptions, ds Dataset, filters []Filter, sorts []Sort,
 // Query executes the dataset with the given options and returns a paginated result.
 // Column names in filters and sort are validated against the dataset schema to prevent injection.
 // Filter values are always passed as query parameters — never interpolated.
-func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*QueryResult, error) {
-	if opts.SkipCount && opts.OnlyCount {
-		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")
-	}
+// preparedQuery is a dataset query resolved once: columns validated against
+// the schema and the FROM/WHERE/ORDER fragments built with bound args.
+type preparedQuery struct {
+	resultCols []db.Column
+	from       string
+	where      string
+	order      string
+	selectCols string
+	args       []any
+}
 
+func (e *Executor) prepare(ctx context.Context, ds Dataset, opts QueryOptions) (preparedQuery, error) {
 	cols, err := e.Columns(ctx, ds)
 	if err != nil {
-		return nil, fmt.Errorf("resolve columns: %w", err)
+		return preparedQuery{}, fmt.Errorf("resolve columns: %w", err)
 	}
 
 	colSet := make(map[string]bool, len(cols))
@@ -88,7 +95,7 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 	}
 
 	if err := e.validateOptions(opts, colSet); err != nil {
-		return nil, err
+		return preparedQuery{}, err
 	}
 
 	// Project cols to the requested subset, preserving order.
@@ -104,18 +111,9 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 		}
 	}
 
-	page := opts.Page
-	if page < 1 {
-		page = 1
-	}
-	pageSize := opts.PageSize
-	if pageSize < 1 {
-		pageSize = 50
-	}
-
 	from, varArgs, err := e.from(ds)
 	if err != nil {
-		return nil, err
+		return preparedQuery{}, err
 	}
 	where, filterArgs := e.buildWhere(opts.Filters, len(varArgs)+1)
 	args := make([]any, 0, len(varArgs)+len(filterArgs))
@@ -133,6 +131,40 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 			parts[i] = s.Column + " " + dir
 		}
 		order = " ORDER BY " + strings.Join(parts, ", ")
+	}
+
+	return preparedQuery{
+		resultCols: resultCols,
+		from:       from,
+		where:      where,
+		order:      order,
+		selectCols: e.buildSelectList(opts.Columns),
+		args:       args,
+	}, nil
+}
+
+func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*QueryResult, error) {
+	if opts.SkipCount && opts.OnlyCount {
+		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")
+	}
+
+	prep, err := e.prepare(ctx, ds, opts)
+	if err != nil {
+		return nil, err
+	}
+	resultCols := prep.resultCols
+	from := prep.from
+	where := prep.where
+	order := prep.order
+	args := prep.args
+
+	page := opts.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := opts.PageSize
+	if pageSize < 1 {
+		pageSize = 50
 	}
 
 	offset := (page - 1) * pageSize
@@ -160,8 +192,7 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 
 	n := len(args) + 1
 	limitSQL := " LIMIT " + e.client.Placeholder(n) + " OFFSET " + e.client.Placeholder(n+1)
-	selectCols := e.buildSelectList(opts.Columns)
-	dataSQL := "SELECT " + selectCols + " FROM " + from + where + order + limitSQL
+	dataSQL := "SELECT " + prep.selectCols + " FROM " + from + where + order + limitSQL
 
 	if opts.SkipCount {
 		// Fetch one extra row to detect whether another page exists.
