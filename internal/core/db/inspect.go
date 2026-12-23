@@ -66,7 +66,7 @@ func Inspect(dsn string, opts ConnectOptions) Inspection {
 			}
 			native = converted
 		}
-		cfg, cerr := mysql.ParseDSN(native)
+		cfg, cerr := mysql.ParseDSN(normalizeMySQLNativeDSN(native))
 		if cerr != nil {
 			insp.Err = firstError(insp.Err, redactParseError(cerr, native))
 			return insp
