@@ -29,7 +29,9 @@ a scrolling problem.
 - Grouping activates with at least two distinct qualifiers among table/view
   datasets. Qualifier is the prefix of the qualified name (`db.table` on
   MySQL server-only, `schema.table` on Postgres non-public schemas). Bare
-  tables and YAML SQL datasets stay ungrouped at the root.
+  tables and YAML SQL datasets stay ungrouped at the root. The `d` picker
+  opens from one qualifier up, so the key never silently does nothing when a
+  qualifier exists.
 - Group roots render collapsed by default with a table count. Enter or Right
   expands, Left or Enter collapses. Group roots are cursorable rows.
 - `/` filter matches across all groups, collapsed or not, and within the

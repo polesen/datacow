@@ -743,7 +743,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		if a.screen == screenSplit && a.focus == focusTables && !inModalInput &&
-			key.Matches(msg, a.keys.DatabaseScope) && a.tableList.HasGroups() {
+			key.Matches(msg, a.keys.DatabaseScope) && len(a.tableList.Groups()) > 0 {
 			a.databasePicker = views.NewDatabasePickerModel(a.theme, a.tableList.Groups(), a.tableList.Scope(), a.tableList.TableCount())
 			a.screenBeforeOverlay = screenSplit
 			a.screen = screenDatabasePicker

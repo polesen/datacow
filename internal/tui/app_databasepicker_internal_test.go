@@ -32,17 +32,22 @@ func runAppCmd(t *testing.T, cmd tea.Cmd) []tea.Msg {
 
 func groupedTestApp(t *testing.T) *App {
 	t.Helper()
-	a := newCursorApp()
-	a.screen = screenSplit
-	a.focus = focusTables
-	a.tableList = views.NewTableListModel(a.theme, a.keys, nil, nil, nil, nil)
-	a.tableList, _ = a.tableList.Update(tea.WindowSizeMsg{Width: a.leftInnerW(), Height: a.modelH()})
-	a.tableList, _ = a.tableList.Update(views.TablesLoadedMsg{
+	return appWithDatasets(t, []dataset.Dataset{
 		{Name: "shop.orders", Table: "shop.orders", Kind: dataset.KindTable},
 		{Name: "shop.products", Table: "shop.products", Kind: dataset.KindTable},
 		{Name: "blog.posts", Table: "blog.posts", Kind: dataset.KindTable},
 		{Name: "blog.comments", Table: "blog.comments", Kind: dataset.KindTable},
 	})
+}
+
+func appWithDatasets(t *testing.T, datasets []dataset.Dataset) *App {
+	t.Helper()
+	a := newCursorApp()
+	a.screen = screenSplit
+	a.focus = focusTables
+	a.tableList = views.NewTableListModel(a.theme, a.keys, nil, nil, nil, nil)
+	a.tableList, _ = a.tableList.Update(tea.WindowSizeMsg{Width: a.leftInnerW(), Height: a.modelH()})
+	a.tableList, _ = a.tableList.Update(views.TablesLoadedMsg(datasets))
 	return a
 }
 
@@ -104,5 +109,28 @@ func TestApp_DatabasePicker_OpensAndAppliesScope(t *testing.T) {
 	}
 	if a.screen != screenSplit {
 		t.Fatalf("screen after clearing the scope = %d, want split", a.screen)
+	}
+}
+
+func TestApp_DatabasePicker_OpensWithSingleQualifier(t *testing.T) {
+	a := appWithDatasets(t, []dataset.Dataset{
+		{Name: "shop.orders", Table: "shop.orders", Kind: dataset.KindTable},
+		{Name: "shop.products", Table: "shop.products", Kind: dataset.KindTable},
+	})
+	if a.tableList.HasGroups() {
+		t.Fatal("pre-condition: one qualifier must not group the list")
+	}
+
+	sendKeys(t, a, "d")
+	if a.screen != screenDatabasePicker {
+		t.Fatalf("screen after d with one qualifier = %d, want the database picker", a.screen)
+	}
+	if v := style.Plain(a.View().Content); !strings.Contains(v, "shop") {
+		t.Fatalf("picker view should list the only qualifier:\n%s", v)
+	}
+
+	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if a.screen != screenSplit {
+		t.Fatalf("screen after Esc = %d, want split", a.screen)
 	}
 }
