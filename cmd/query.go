@@ -19,8 +19,6 @@ import (
 // stderrIsTerminal is a seam for tests; the process uses the real stderr.
 var stderrIsTerminal = func() bool { return term.IsTerminal(os.Stderr.Fd()) }
 
-// exportProgressHook runs whenever an export's row count advances. Tests use
-// it to interrupt an export mid-stream; the process leaves it nil.
 var exportProgressHook func(int)
 
 // addQueryFlags registers the flags query and export share.
@@ -274,8 +272,6 @@ func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *exp
 	progress := dataset.ProgressFunc(func(p dataset.Progress) {
 		reporter.Update(p)
 		rows = int(p.Rows)
-		// Stream repeats a row count across phases; the hook only cares
-		// when the count advances.
 		if exportProgressHook != nil && p.Rows != lastHookRows {
 			lastHookRows = p.Rows
 			exportProgressHook(rows)
@@ -300,7 +296,6 @@ func runFileExport(cmd *cobra.Command, executor *dataset.Executor, exporter *exp
 	}
 	reporter.Start()
 	err := export.WriteFileAtomic(path, write)
-	// Stop before the final line so it survives the cleared progress line.
 	reporter.Stop()
 	if err != nil {
 		return err

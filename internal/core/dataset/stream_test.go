@@ -35,8 +35,6 @@ func (s *collectSink) Row(row map[string]any) error {
 	return nil
 }
 
-// countGuard counts COUNT queries and stream opens and closes so a test can
-// prove Stream runs one streaming query and releases it.
 type countGuard struct {
 	db.Client
 	counts int

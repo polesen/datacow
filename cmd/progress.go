@@ -11,8 +11,6 @@ import (
 	"github.com/polesen/datacow/internal/core/dataset"
 )
 
-// progressMode controls --progress reporting on stderr. Auto follows
-// whether stderr is a terminal, so piped output stays clean.
 type progressMode int
 
 const (
@@ -47,9 +45,6 @@ func progressEnabled(mode progressMode, stderrIsTTY bool) bool {
 
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-// progressReporter renders export progress on stderr. On a terminal a ticker
-// redraws one line; otherwise whole lines are written sparingly. A disabled
-// reporter ignores every call, so callers can pass Update unconditionally.
 type progressReporter struct {
 	w       io.Writer
 	enabled bool
@@ -121,16 +116,12 @@ func (r *progressReporter) Update(p dataset.Progress) {
 		return
 	}
 	if r.shouldWriteLineLocked(p) {
-		_, _ = fmt.Fprintf(r.w, "%s... %s rows written\n", p.Phase.String(), formatThousands(p.Rows)) // a failed progress line does not fail the query
+		r.writeProgress(fmt.Sprintf("%s... %s rows written\n", p.Phase.String(), formatThousands(p.Rows)))
 		r.lastLine = p
 		r.hasLine = true
 	}
 }
 
-// shouldWriteLineLocked throttles piped progress. Stream alternates
-// querying/writing per row, so a bare phase change would flood a pipe; a
-// phase change only writes when the row count stands still, plus the
-// finishing transition and every 500 rows.
 func (r *progressReporter) shouldWriteLineLocked(p dataset.Progress) bool {
 	if !r.hasLine {
 		return true
@@ -156,7 +147,7 @@ func (r *progressReporter) tick() {
 	frame := spinnerFrames[r.frame%len(spinnerFrames)]
 	r.frame++
 	elapsed := time.Since(r.start).Truncate(time.Second)
-	_, _ = fmt.Fprintf(r.w, "\r%s %s... %s rows written · %s", frame, r.current.Phase.String(), formatThousands(r.current.Rows), formatElapsed(elapsed)) // a failed progress line does not fail the query
+	r.writeProgress(fmt.Sprintf("\r%s %s... %s rows written · %s", frame, r.current.Phase.String(), formatThousands(r.current.Rows), formatElapsed(elapsed)))
 }
 
 func (r *progressReporter) Stop() {
@@ -179,9 +170,13 @@ func (r *progressReporter) Stop() {
 	}
 	if started && r.tty {
 		r.mu.Lock()
-		_, _ = fmt.Fprint(r.w, "\r\x1b[K") // a failed progress line does not fail the query
+		r.writeProgress("\r\x1b[K")
 		r.mu.Unlock()
 	}
+}
+
+func (r *progressReporter) writeProgress(s string) {
+	_, _ = io.WriteString(r.w, s) // a failed progress line does not fail the query
 }
 
 func formatThousands(n int64) string {

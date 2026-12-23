@@ -96,9 +96,9 @@ type localSearchFlashExpiredMsg struct{}
 // exportEvent is sent by the export goroutine to report progress and completion.
 type exportEvent struct {
 	progress dataset.Progress
-	done     bool   // true when export is finished
-	path     string // set on successful completion
-	err      error  // set on error completion
+	done     bool
+	path     string
+	err      error
 }
 
 // savedLevel holds the complete state for one ancestor level of the drill-down stack.

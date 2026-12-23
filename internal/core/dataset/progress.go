@@ -1,6 +1,5 @@
 package dataset
 
-// Phase identifies what a streaming export is doing when it reports progress.
 type Phase int
 
 const (

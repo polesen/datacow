@@ -8,9 +8,7 @@ import (
 	"github.com/polesen/datacow/internal/core/db"
 )
 
-// streamPageSize is the fallback page size for clients that cannot stream.
-// Real drivers stream one query row by row, so production never pages.
-const streamPageSize = 500
+const fallbackStreamPageSize = 500
 
 // RowSink receives a streamed dataset. Columns is called once before any row;
 // Row is called once per row in query order.
@@ -38,8 +36,6 @@ func (e *Executor) Stream(ctx context.Context, ds Dataset, opts QueryOptions, li
 	return e.streamPaged(ctx, ds, opts, limit, sink, progress)
 }
 
-// streamOnce runs the single-query path. handled is false only when the
-// streamer reports it cannot stream, so the caller falls back to paging.
 func (e *Executor) streamOnce(ctx context.Context, streamer db.RowStreamer, ds Dataset, opts QueryOptions, limit *int, sink RowSink, progress ProgressFunc) (handled bool, err error) {
 	emitProgress(progress, Progress{Phase: PhaseQuerying, Rows: 0})
 	prep, err := e.prepare(ctx, ds, opts)
@@ -62,8 +58,6 @@ func (e *Executor) streamOnce(ctx context.Context, streamer db.RowStreamer, ds D
 		}
 		return true, err
 	}
-	// Closing releases the pooled connection the stream holds. A close
-	// error surfaces only when nothing failed first.
 	defer func() {
 		if cerr := stream.Close(); cerr != nil && err == nil {
 			err = cerr
@@ -99,12 +93,10 @@ func (e *Executor) streamOnce(ctx context.Context, streamer db.RowStreamer, ds D
 	return true, nil
 }
 
-// streamPaged is the fallback for clients that cannot stream: it pages
-// through Query with SkipCount, so the cost follows the rows delivered.
 func (e *Executor) streamPaged(ctx context.Context, ds Dataset, opts QueryOptions, limit *int, sink RowSink, progress ProgressFunc) error {
 	opts.SkipCount = true
 	opts.OnlyCount = false
-	opts.PageSize = streamPageSize
+	opts.PageSize = fallbackStreamPageSize
 	if limit != nil && *limit < opts.PageSize {
 		opts.PageSize = *limit
 	}

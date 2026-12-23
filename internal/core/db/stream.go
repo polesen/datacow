@@ -71,9 +71,6 @@ func (s *sqlRowStream) Close() error {
 	return s.rows.Close()
 }
 
-// collectStream drains a stream and returns the rows, or nil with the
-// stream error when iteration failed. An empty result stays nil, matching
-// the drivers' Query.
 func collectStream(stream RowStream) ([]map[string]any, error) {
 	var result []map[string]any
 	for stream.Next() {

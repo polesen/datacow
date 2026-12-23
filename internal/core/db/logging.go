@@ -123,9 +123,6 @@ func (c *LoggingClient) QueryStream(ctx context.Context, sql string, args ...any
 	return &loggingRowStream{inner: inner, log: c.log, id: id}, nil
 }
 
-// loggingRowStream counts rows delivered and ends the log entry once, on
-// Close. Closing is what releases the connection the stream holds, so the
-// entry cannot end before then.
 type loggingRowStream struct {
 	inner RowStream
 	log   *QueryLog

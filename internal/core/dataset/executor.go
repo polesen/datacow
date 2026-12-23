@@ -69,11 +69,6 @@ func ApplyPreset(opts *QueryOptions, ds Dataset, filters []Filter, sorts []Sort,
 	opts.Filters = append(merged, filters...)
 }
 
-// Query executes the dataset with the given options and returns a paginated result.
-// Column names in filters and sort are validated against the dataset schema to prevent injection.
-// Filter values are always passed as query parameters — never interpolated.
-// preparedQuery is a dataset query resolved once: columns validated against
-// the schema and the FROM/WHERE/ORDER fragments built with bound args.
 type preparedQuery struct {
 	resultCols []db.Column
 	from       string
@@ -143,6 +138,9 @@ func (e *Executor) prepare(ctx context.Context, ds Dataset, opts QueryOptions) (
 	}, nil
 }
 
+// Query executes the dataset with the given options and returns a paginated result.
+// Column names in filters and sort are validated against the dataset schema to prevent injection.
+// Filter values are always passed as query parameters — never interpolated.
 func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*QueryResult, error) {
 	if opts.SkipCount && opts.OnlyCount {
 		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")

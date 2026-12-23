@@ -76,7 +76,6 @@ func (e *Exporter) ExportTo(ctx context.Context, ds dataset.Dataset, opts datase
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Finishing covers sink.Finish, where xlsx serializes the workbook.
 	if progressFn != nil {
 		progressFn(dataset.Progress{Phase: dataset.PhaseFinishing, Rows: progress.rows})
 	}

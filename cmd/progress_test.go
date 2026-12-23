@@ -140,8 +140,6 @@ func TestProgressReporterNonTTYAlternatingPhasesDoNotFlood(t *testing.T) {
 	r.Start()
 	defer r.Stop()
 
-	// Stream alternates querying/writing per row; only the first report
-	// and the 500-row marks may reach a pipe.
 	for rows := int64(0); rows < 10; rows++ {
 		r.Update(dataset.Progress{Phase: dataset.PhaseQuerying, Rows: rows})
 		r.Update(dataset.Progress{Phase: dataset.PhaseWriting, Rows: rows + 1})
