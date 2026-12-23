@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/polesen/datacow/internal/core/dataset"
+	"github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
@@ -236,6 +237,20 @@ func TestTableListGroups_SetScopeShowsBannerAndHidesOthers(t *testing.T) {
 	}
 	if ds := m.SelectedDataset(); ds == nil || ds.Name != "blog.posts" {
 		t.Errorf("scope should snap the cursor to the first scoped dataset, got %+v", ds)
+	}
+}
+
+func TestTableListGroups_ScopeBannerWrapsNarrowPane(t *testing.T) {
+	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, nil)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 24, Height: 12})
+	m, _ = m.Update(views.TablesLoadedMsg(groupedDatasets()))
+	m = m.SetScope("blog")
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "db blog · 2") || !strings.Contains(v, "d change · esc all") {
+		t.Errorf("narrow banner should keep both parts on two lines, got:\n%s", v)
+	}
+	if !strings.Contains(v, "blog.posts") {
+		t.Errorf("scoped rows should still render under the wrapped banner, got:\n%s", v)
 	}
 }
 

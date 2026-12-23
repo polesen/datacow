@@ -2,7 +2,9 @@ package tui_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/frames"
 )
 
@@ -473,6 +476,95 @@ func TestE2E_ColumnPickerReorder(t *testing.T) {
 	app.waitFor("cp05-confirmed", func(s string) bool {
 		return !strings.Contains(s, "Space toggle") && strings.Contains(s, "cols 8/8")
 	}, 20*time.Second)
+
+	app.send("Q")
+}
+
+// TestE2E_DatabaseGroups drives the real binary against a Postgres database
+// with two extra schemas. It asserts the table list opens with collapsed
+// schema roots, the d picker scopes the list to one schema, and Esc brings
+// the grouped list back. The schemas are dropped when the test ends.
+func TestE2E_DatabaseGroups(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+	if !strings.HasPrefix(dsn, "postgres://") && !strings.HasPrefix(dsn, "postgresql://") {
+		t.Skip("database groups need a Postgres DSN with user schemas")
+	}
+
+	// A named-database connection lists only its public schema. Derive the
+	// server-only form (no database, landing on postgres) so every user
+	// schema is listed, and create the fixture schemas there.
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse verify DSN: %v", err)
+	}
+	setupURL := *parsed
+	setupURL.Path = "/postgres"
+	setupDSN := setupURL.String()
+	appURL := *parsed
+	appURL.Path = "/"
+	appDSN := appURL.String()
+
+	client, err := db.ConnectWritable(setupDSN)
+	if err != nil {
+		t.Fatalf("connect writable: %v", err)
+	}
+	ctx := context.Background()
+	// Registered before the app starts so LIFO cleanup kills the app
+	// before the schemas are dropped.
+	t.Cleanup(func() {
+		for _, schema := range []string{"e2e_dgshop", "e2e_dgblog"} {
+			_, _ = client.Query(ctx, "DROP SCHEMA IF EXISTS "+schema+" CASCADE")
+		}
+		_ = client.Close()
+	})
+	for _, stmt := range []string{
+		"CREATE SCHEMA e2e_dgshop",
+		"CREATE TABLE e2e_dgshop.orders (id int)",
+		"CREATE TABLE e2e_dgshop.products (id int)",
+		"CREATE SCHEMA e2e_dgblog",
+		"CREATE TABLE e2e_dgblog.orders (id int)",
+		"CREATE TABLE e2e_dgblog.posts (id int)",
+	} {
+		if _, err := client.Query(ctx, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, appDSN, 120, 40)
+
+	app.waitFor("dg01-grouped-list", func(s string) bool {
+		return strings.Contains(s, "▶ e2e_dgshop  (2)") &&
+			strings.Contains(s, "▶ e2e_dgblog  (2)") &&
+			!strings.Contains(s, "e2e_dgshop.orders")
+	}, 60*time.Second)
+
+	app.send("d")
+	app.waitFor("dg02-database-picker", func(s string) bool {
+		return strings.Contains(s, "Database") && strings.Contains(s, "e2e_dgshop")
+	}, 10*time.Second)
+
+	app.send("dgshop")
+	app.waitFor("dg02b-picker-filtered", func(s string) bool {
+		return strings.Contains(s, "e2e_dgshop") && !strings.Contains(s, "e2e_dgblog")
+	}, 10*time.Second)
+
+	app.send("\r")
+	app.waitFor("dg03-scoped", func(s string) bool {
+		return strings.Contains(s, "db e2e_dgshop · 2") &&
+			strings.Contains(s, "d change · esc all") &&
+			strings.Contains(s, "e2e_dgshop.orders") &&
+			!strings.Contains(s, "e2e_dgblog")
+	}, 10*time.Second)
+
+	app.send("\x1b")
+	app.waitFor("dg04-unscoped", func(s string) bool {
+		return strings.Contains(s, "e2e_dgblog") &&
+			!strings.Contains(s, "db e2e_dgshop")
+	}, 10*time.Second)
 
 	app.send("Q")
 }

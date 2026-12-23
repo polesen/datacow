@@ -1328,10 +1328,7 @@ func (m TableListModel) subLines(idx int, ds dataset.Dataset, indent string) []s
 }
 
 func (m TableListModel) effectiveListHeight() int {
-	h := m.height
-	if m.scope != "" {
-		h--
-	}
+	h := m.height - m.bannerLines()
 	if m.filterInputOpen || m.filterQuery != "" {
 		h--
 	}
@@ -1341,12 +1338,28 @@ func (m TableListModel) effectiveListHeight() int {
 	return h
 }
 
+func (m TableListModel) bannerLines() int {
+	if m.scope == "" {
+		return 0
+	}
+	text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+	if runewidth.StringWidth(text) <= m.width {
+		return 1
+	}
+	return 2
+}
+
 func (m TableListModel) scopeBanner() string {
 	if m.scope == "" {
 		return ""
 	}
-	text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
-	return m.theme.Muted.Width(m.width).Render(text)
+	if m.bannerLines() == 1 {
+		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+		return m.theme.Muted.Width(m.width).Render(text)
+	}
+	line1 := fmt.Sprintf("db %s · %d", m.scope, m.scopeTableCount())
+	line2 := "d change · esc all"
+	return m.theme.Muted.Width(m.width).Render(line1) + "\n" + m.theme.Muted.Width(m.width).Render(line2)
 }
 
 func (m TableListModel) ensureCursorVisible() TableListModel {
