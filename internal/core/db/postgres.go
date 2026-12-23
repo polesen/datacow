@@ -17,6 +17,7 @@ var (
 	_ Introspector        = (*postgresClient)(nil)
 	_ StatsProvider       = (*postgresClient)(nil)
 	_ QueryColumnProvider = (*postgresClient)(nil)
+	_ RowStreamer         = (*postgresClient)(nil)
 )
 
 type postgresClient struct {
@@ -382,34 +383,20 @@ func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([
 }
 
 func (c *postgresClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
+	stream, err := c.QueryStream(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stream.Close() }()
+	return collectStream(stream)
+}
+
+func (c *postgresClient) QueryStream(ctx context.Context, query string, args ...any) (RowStream, error) {
 	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-
-	var result []map[string]any
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
-		}
-		row := make(map[string]any, len(cols))
-		for i, col := range cols {
-			row[col] = vals[i]
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
+	return newSQLRowStream(rows)
 }
 
 func (c *postgresClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {
