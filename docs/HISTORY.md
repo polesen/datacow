@@ -56,3 +56,5 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000049-query-variables](history/000049-query-variables.md) — Saved SQL datasets take named `:name` variables with defaults, bound as parameters in the CLI and the TUI
 - [000050-mcp-server](history/000050-mcp-server.md) — `datacow mcp` serves read-only dataset tools over stdio, with an audit log and one-command install
 - [000051-agent-skill](history/000051-agent-skill.md) — The binary embeds an agent skill that installs with `datacow skill install` and serves through MCP
+- [000052-query-file-datasets](history/000052-query-file-datasets.md) — Datasets can point at `.sql` files with `query_file:`, or be discovered from a `queries_dir:`
+- [000053-server-only-datasource](history/000053-server-only-datasource.md) — A datasource URL with no database name connects server-only and lists qualified tables across databases (MySQL) and schemas (Postgres)

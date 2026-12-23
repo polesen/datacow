@@ -1,8 +1,7 @@
 # Keep large custom queries in .sql files, not YAML
 
-- **slug:** `query-file-datasets` · **branch:** `story/query-file-datasets` · **depends on:** none
-- **size:** M — this fits **one session**
-- **touches:** core | docs
+- **Shipped:** 2026-12-20
+- **PR:** [#131](https://github.com/polesen/datacow/pull/131)
 
 > **TL;DR** — A dataset can point at a .sql file instead of carrying SQL inline in YAML, and a directory setting can turn every .sql file in a folder into a dataset. Large saved queries stay readable, diffable, and editable in a plain text editor. The TUI editor saves back to the file for file-backed datasets.
 

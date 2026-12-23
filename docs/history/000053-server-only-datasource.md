@@ -1,9 +1,7 @@
 # Server-only datasource URLs browse and cross-query several databases
 
-- **slug:** `server-only-datasource` · **branch:** `story/server-only-datasource` · **depends on:** none
-- **size:** M — fits one session as four verifiable units (MySQL, Postgres,
-  executor, CLI acceptance plus docs)
-- **touches:** core | docs
+- **Shipped:** 2026-12-23
+- **PR:** [#134](https://github.com/polesen/datacow/pull/134)
 
 > **TL;DR** — One credential with no database named in the URL can now browse
 > a whole MySQL server and query across its databases. Postgres behaves as
