@@ -480,10 +480,6 @@ func TestE2E_ColumnPickerReorder(t *testing.T) {
 	app.send("Q")
 }
 
-// TestE2E_DatabaseGroups drives the real binary against a Postgres database
-// with two extra schemas. It asserts the table list opens with collapsed
-// schema roots, the d picker scopes the list to one schema, and Esc brings
-// the grouped list back. The schemas are dropped when the test ends.
 func TestE2E_DatabaseGroups(t *testing.T) {
 	dsn := os.Getenv("DATACOW_VERIFY_DSN")
 	if dsn == "" {
@@ -493,9 +489,8 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 		t.Skip("database groups need a Postgres DSN with user schemas")
 	}
 
-	// A named-database connection lists only its public schema. Derive the
-	// server-only form (no database, landing on postgres) so every user
-	// schema is listed, and create the fixture schemas there.
+	// Fixtures are created in the postgres database, so the app connects
+	// server-only, which lands on postgres and lists its schemas.
 	parsed, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatalf("parse verify DSN: %v", err)

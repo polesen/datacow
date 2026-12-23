@@ -26,7 +26,6 @@ type databaseScopeEntry struct {
 	count int
 }
 
-// DatabasePickerModel is the floating dialog opened with d in the table list.
 type DatabasePickerModel struct {
 	theme        *style.Theme
 	entries      []databaseScopeEntry
@@ -39,7 +38,6 @@ type DatabasePickerModel struct {
 	height       int
 }
 
-// NewDatabasePickerModel lists All plus each group with its table count.
 func NewDatabasePickerModel(t *style.Theme, groups []TableGroup, currentScope string, total int) DatabasePickerModel {
 	ti := newInput()
 	ti.Placeholder = "filter…"
@@ -72,7 +70,6 @@ func (m DatabasePickerModel) currentScopeIndex() int {
 	return 0
 }
 
-// Focus clears the input and places the cursor on the current scope entry.
 func (m DatabasePickerModel) Focus() (DatabasePickerModel, tea.Cmd) {
 	m.input.SetValue("")
 	m.filtered = m.entries
@@ -83,7 +80,6 @@ func (m DatabasePickerModel) Focus() (DatabasePickerModel, tea.Cmd) {
 	return m, cmd
 }
 
-// Update implements tea.Model for DatabasePickerModel.
 func (m DatabasePickerModel) Update(msg tea.Msg) (DatabasePickerModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -168,7 +164,6 @@ func (m DatabasePickerModel) bodyLineCount() int {
 	return min(m.scrollOffset+databaseScopeMaxVisible, len(m.filtered)) - m.scrollOffset
 }
 
-// View renders the floating picker centered in the terminal.
 func (m DatabasePickerModel) View() string {
 	if m.width == 0 || m.height == 0 {
 		return ""

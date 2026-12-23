@@ -58,7 +58,6 @@ func sendKeys(t *testing.T, a *App, keys string) tea.Cmd {
 func TestApp_DatabasePicker_OpensAndAppliesScope(t *testing.T) {
 	a := groupedTestApp(t)
 
-	// d opens the picker when the list is grouped.
 	sendKeys(t, a, "d")
 	if a.screen != screenDatabasePicker {
 		t.Fatalf("screen after d = %d, want the database picker", a.screen)
@@ -67,7 +66,6 @@ func TestApp_DatabasePicker_OpensAndAppliesScope(t *testing.T) {
 		t.Fatalf("picker view missing title or entries:\n%s", v)
 	}
 
-	// Esc closes the picker unchanged.
 	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if a.screen != screenSplit {
 		t.Fatalf("screen after Esc = %d, want split", a.screen)
@@ -76,7 +74,6 @@ func TestApp_DatabasePicker_OpensAndAppliesScope(t *testing.T) {
 		t.Fatalf("Esc must not apply a scope, got %q", a.tableList.Scope())
 	}
 
-	// Reopen, filter to blog, and confirm with Enter.
 	sendKeys(t, a, "d")
 	sendKeys(t, a, "blog")
 	_, cmd := a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -101,7 +98,6 @@ func TestApp_DatabasePicker_OpensAndAppliesScope(t *testing.T) {
 		t.Fatalf("scoped view should show the scope banner:\n%s", v)
 	}
 
-	// Esc in the table pane clears the scope.
 	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if a.tableList.Scope() != "" {
 		t.Fatalf("Esc should clear the scope, got %q", a.tableList.Scope())

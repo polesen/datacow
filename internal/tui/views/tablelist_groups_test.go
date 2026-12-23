@@ -105,7 +105,7 @@ func TestTableListGroups_EnterRightExpandLeftCollapse(t *testing.T) {
 
 func TestTableListGroups_DownRootChildNextRoot(t *testing.T) {
 	m := loadedGroupedModel(t)
-	m, _ = pressEnter(m) // expand shop, cursor stays on shop root
+	m, _ = pressEnter(m)
 
 	wantDatasets := []string{"shop.orders", "shop.products"}
 	for _, want := range wantDatasets {
@@ -120,7 +120,7 @@ func TestTableListGroups_DownRootChildNextRoot(t *testing.T) {
 	if !m.FocusedGroup() || m.SelectedDataset() != nil {
 		t.Fatal("Down past the last shop member should land on the next group root")
 	}
-	m, _ = pressEnter(m) // expand the focused root
+	m, _ = pressEnter(m)
 	if v := style.Plain(m.View()); !strings.Contains(v, "▼ blog  (2)") {
 		t.Fatalf("the next root after shop should be blog, got:\n%s", v)
 	}
@@ -132,7 +132,7 @@ func TestTableListGroups_DownRootChildNextRoot(t *testing.T) {
 
 func TestTableListGroups_FirstLastLandOnNavigableRows(t *testing.T) {
 	m := loadedGroupedModel(t)
-	m, _ = pressEnter(m) // shop expanded; navigable ends at the blog root
+	m, _ = pressEnter(m)
 
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
 	if !m.FocusedGroup() {
@@ -147,7 +147,7 @@ func TestTableListGroups_FirstLastLandOnNavigableRows(t *testing.T) {
 	if !m.FocusedGroup() {
 		t.Fatal("g should land on the first navigable row (shop root)")
 	}
-	m, _ = pressEnter(m) // shop is expanded; Enter collapses it, proving focus
+	m, _ = pressEnter(m)
 	if v := style.Plain(m.View()); !strings.Contains(v, "▶ shop  (2)") || strings.Contains(v, "shop.orders") {
 		t.Fatalf("g should have landed on shop, got:\n%s", v)
 	}
@@ -317,12 +317,12 @@ func TestTableListGroups_PerspectiveNestsUnderGroup(t *testing.T) {
 		{Name: "big_orders", ParentTable: "shop.orders", Kind: dataset.KindPerspective},
 		{Name: "blog.posts", Table: "blog.posts", Kind: dataset.KindTable},
 	})
-	m, _ = pressEnter(m) // expand shop group
+	m, _ = pressEnter(m)
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if ds := m.SelectedDataset(); ds == nil || ds.Name != "shop.orders" {
 		t.Fatalf("Down from shop root should land on shop.orders, got %+v", ds)
 	}
-	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // expand the table tree
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if ds := m.SelectedDataset(); ds == nil || ds.Name != "big_orders" {
 		t.Fatalf("Down should land on the perspective under the expanded table, got %+v", ds)
