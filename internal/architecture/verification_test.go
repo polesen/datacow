@@ -233,6 +233,7 @@ var screenVerifications = map[string]screenVerification{
 	"screenSQLEditor":        {unit: "TestAC_AC02_OpenFromRowBrowser"},
 	"screenPassword":         {unit: "TestAC_PasswordPrompt_NoCredential"},
 	"screenVariables":        {e2e: "TestE2E_VariablesPrompt"},
+	"screenDatabasePicker":   {unit: "TestApp_DatabasePicker_OpensAndAppliesScope"},
 }
 
 // TestEveryScreenHasVerification fails when a screen is declared without a

@@ -69,6 +69,7 @@ var allScreens = []screen{
 	screenSQLEditor,
 	screenPassword,
 	screenVariables,
+	screenDatabasePicker,
 }
 
 // screenCursorCase drives one screen into its focused state and either names
@@ -204,6 +205,17 @@ var screenCursorCases = map[screen][]screenCursorCase{
 			a.pwPrompt, _ = a.pwPrompt.Focus()
 		},
 		want: "> ",
+	}},
+	screenDatabasePicker: {{
+		name: "database picker dialog",
+		setup: func(t *testing.T, a *App) {
+			a.databasePicker = views.NewDatabasePickerModel(a.theme, []views.TableGroup{
+				{Name: "shop", Count: 2}, {Name: "blog", Count: 1},
+			}, "", 3)
+			a.databasePicker, _ = a.databasePicker.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
+			a.databasePicker, _ = a.databasePicker.Focus()
+		},
+		want: "│> ",
 	}},
 	screenVariables: {{
 		name: "variables prompt",
