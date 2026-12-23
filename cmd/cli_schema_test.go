@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -594,5 +595,104 @@ func TestCLISchemaIgnoresBrokenSibling(t *testing.T) {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("tables output missing %s:\n%s", want, stdout)
 		}
+	}
+}
+
+func mysqlServerOnlyCLI(t *testing.T, dsn string) (string, string) {
+	t.Helper()
+	if strings.HasPrefix(dsn, "mysql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatalf("parse TEST_MYSQL_DSN: %v", err)
+		}
+		dbName := strings.TrimPrefix(u.Path, "/")
+		u.Path = "/"
+		return u.String(), dbName
+	}
+	i := strings.Index(dsn, "@tcp(")
+	if i < 0 {
+		t.Fatalf("unrecognized TEST_MYSQL_DSN form")
+	}
+	rest := dsn[i+len("@tcp("):]
+	j := strings.Index(rest, ")")
+	if j < 0 {
+		t.Fatalf("unrecognized TEST_MYSQL_DSN form")
+	}
+	tail := strings.TrimPrefix(rest[j+1:], "/")
+	dbName, params, _ := strings.Cut(tail, "?")
+	if params != "" {
+		params = "?" + params
+	}
+	return dsn[:i+len("@tcp(")+j+1] + "/" + params, dbName
+}
+
+func TestAC_CLI16_ServerOnlyMySQL(t *testing.T) {
+	dsn := os.Getenv("TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MYSQL_DSN not set")
+	}
+	serverDSN, dbName := mysqlServerOnlyCLI(t, dsn)
+	if dbName == "" {
+		t.Fatal("TEST_MYSQL_DSN carries no database name")
+	}
+	qualified := dbName + ".cmd_srv_widgets"
+
+	ctx := context.Background()
+	writer, err := db.ConnectWritable(dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS cmd_srv_widgets",
+		"CREATE TABLE cmd_srv_widgets (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(255) NOT NULL)",
+		"INSERT INTO cmd_srv_widgets (label) VALUES ('srv-one'), ('srv-two')",
+	} {
+		if _, err := writer.Query(ctx, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() {
+		if _, err := writer.Query(ctx, "DROP TABLE IF EXISTS cmd_srv_widgets"); err != nil {
+			t.Logf("cleanup: %v", err)
+		}
+	})
+
+	setTerminal(t, false)
+	emptyConfig := filepath.Join(t.TempDir(), "none.yaml")
+	base := []string{"--config", emptyConfig, "--connection-string", serverDSN}
+
+	stdout, stderr, err := runCLI(t, append([]string{"schema", "list", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("schema list: %v\n%s", err, stderr)
+	}
+	kinds := map[string]string{}
+	for _, entry := range decodeJSON[[]tableJSON](t, stdout) {
+		kinds[entry.Name] = entry.Kind
+		for _, sys := range []string{"information_schema.", "performance_schema.", "mysql.", "sys."} {
+			if strings.HasPrefix(entry.Name, sys) {
+				t.Errorf("server-only schema list returned system table %q", entry.Name)
+			}
+		}
+	}
+	if kinds[qualified] != "table" {
+		t.Errorf("qualified fixture missing from schema list: %v", kinds[qualified])
+	}
+
+	stdout, stderr, err = runCLI(t, append([]string{"schema", "describe", qualified, "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("schema describe: %v\n%s", err, stderr)
+	}
+	detail := decodeJSON[describeJSON](t, stdout)
+	if detail.Name != qualified || len(detail.Columns) != 2 {
+		t.Errorf("schema describe %s = %+v, want the qualified table with two columns", qualified, detail)
+	}
+
+	stdout, stderr, err = runCLI(t, append([]string{"query", qualified, "-o", "jsonl"}, base...)...)
+	if err != nil {
+		t.Fatalf("query: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "srv-one") || !strings.Contains(stdout, "srv-two") {
+		t.Errorf("query %s output:\n%s", qualified, stdout)
 	}
 }

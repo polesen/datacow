@@ -17,12 +17,22 @@ coverage lives. A user-visible change should update the row it touches.
 | Missing password | `--connection-string`, config source, or picker | Terminal prompt before the TUI, or a masked in-app modal; no TTY and `--no-ask` fail with the sources tried | `cmd/prompt_test.go`, `internal/tui/app_password_test.go` |
 | Config diagnostics | `datacow config check [--connect]` | Driver, address, user, credential source, and TLS mode per datasource, no secrets; exit 1 on a missing source or failed connect | `cmd/configcheck_test.go` |
 | SQLite file | `datacow --connection-string=sqlite:///path/app.db` | Table list populated from the file; footer shows `filter tables` | `internal/core/db/connect_test.go`, `internal/tui/e2e_test.go` |
+| Server-only URL (no database name) | `datacow --connection-string=mysql://user:pass@host/` | MySQL lists `database.table` for every non-system database and queries and joins across them by qualified name. Postgres lands on the `postgres` database and lists every user schema, public tables bare and others qualified. SQLite has no server-only form | `TestMySQLServerOnly`, `TestPostgresServerOnly`, `TestAC_CLI16_ServerOnlyMySQL` |
 
 SQLite accepts `sqlite:`, `sqlite://`, a native `file:` URI, or a path ending in
 `.db`, `.sqlite` or `.sqlite3`. A missing file is an error, not a new database.
 In-memory databases are rejected because each pooled connection would open its
 own database. The connection is `query_only`, and table info reports that
 statistics are not available.
+
+A datasource URL with no database name connects to the server only. On MySQL
+every table is named `database.table` (system schemas excluded), and table
+datasets, CLI commands, and SQL datasets can reference any database the
+credential can see, including joins across databases. On Postgres the
+connection lands on the `postgres` database; one session still cannot cross
+databases, but every user schema in that database is listed, with `public`
+tables bare and other schemas qualified as `schema.table`. Qualified table
+names take one dot at most, and SQLite rejects them.
 
 ## Table list (pane 1)
 
@@ -127,7 +137,7 @@ datacow commands list [-o table|json|jsonl]
 | Export formats | `-o` or the extension | `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.ndjson`, or `-o table`; an explicit `-o` wins | `TestExportOutputFormat`, `TestAC_CLI13_ExportCommand` |
 | Query export flag | `query --export PATH` | Same writer and formats as `export`, from the query command | `TestQueryExportFile`, `scripts/verify-cli.sh` |
 | Export atomicity | failed, interrupted, or concurrent export | Existing destination keeps its bytes, no temp file remains, overlapping exports never mix rows | `TestExportFile*`, `TestConcurrent*`, `TestAC_CLI05_InterruptedExportRemovesPartialFile` |
-| Export progress | `export` or `--export` on a terminal | One final `exported N rows to PATH` line on stderr; silent when piped | `TestReportExport` |
+| Export progress | `export`, `--export`, or `query` output on a terminal; `--progress=on|off|auto` overrides | Live querying/writing/finishing progress with a row count on stderr, then one final `exported N rows to PATH` line for file exports; silent when piped unless `--progress=on` | `TestReportExport`, `TestProgressReporter*`, `TestParseProgressMode` |
 | Export parity | `-o csv` vs the TUI export | Byte-identical CSV for the same dataset and filters | `TestAC_CLI06_CSVParityWithExporter`, `scripts/verify-cli.sh` |
 | Interrupted export | Ctrl-C during `--export` | Partial file removed, exit non-zero | `TestAC_CLI05_InterruptedExportRemovesPartialFile`, `scripts/verify-cli.sh` |
 | Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100, and a file export is never capped | `TestAC_CLI03_TTYPipePolicy`, `TestQueryCSVOnTerminalHasNoCap` |

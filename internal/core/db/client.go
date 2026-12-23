@@ -110,6 +110,25 @@ type QueryColumnProvider interface {
 	QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error)
 }
 
+// RowStream reads a query result one row at a time from a single open query.
+// Row is valid only after Next returned true. Err is checked after Next
+// returns false. The caller must Close the stream; until then it holds a
+// pooled connection. A RowStream is used from one goroutine only.
+type RowStream interface {
+	Columns() []string
+	Next() bool
+	Row() map[string]any
+	Err() error
+	Close() error
+}
+
+// RowStreamer is an optional interface drivers can implement to run a query
+// as a single streaming read. Callers must type-assert the Client to
+// RowStreamer before calling.
+type RowStreamer interface {
+	QueryStream(ctx context.Context, query string, args ...any) (RowStream, error)
+}
+
 // Introspector is an optional interface drivers can implement to return the
 // whole schema in a fixed number of catalog queries. Callers must type-assert
 // the Client to Introspector before calling.

@@ -51,6 +51,9 @@ func Inspect(dsn string, opts ConnectOptions) Inspection {
 		insp.Host = cfg.Host
 		insp.Port = strconv.Itoa(int(cfg.Port))
 		insp.Database = cfg.Database
+		if insp.Database == "" {
+			insp.Database = "postgres"
+		}
 		insp.User = cfg.User
 		if insp.PasswordSource == "none" && cfg.Password != "" {
 			insp.PasswordSource = "PGPASSWORD or ~/.pgpass"
@@ -66,7 +69,7 @@ func Inspect(dsn string, opts ConnectOptions) Inspection {
 			}
 			native = converted
 		}
-		cfg, cerr := mysql.ParseDSN(native)
+		cfg, cerr := mysql.ParseDSN(normalizeMySQLNativeDSN(native))
 		if cerr != nil {
 			insp.Err = firstError(insp.Err, redactParseError(cerr, native))
 			return insp

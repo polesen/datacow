@@ -69,17 +69,19 @@ func ApplyPreset(opts *QueryOptions, ds Dataset, filters []Filter, sorts []Sort,
 	opts.Filters = append(merged, filters...)
 }
 
-// Query executes the dataset with the given options and returns a paginated result.
-// Column names in filters and sort are validated against the dataset schema to prevent injection.
-// Filter values are always passed as query parameters — never interpolated.
-func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*QueryResult, error) {
-	if opts.SkipCount && opts.OnlyCount {
-		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")
-	}
+type preparedQuery struct {
+	resultCols []db.Column
+	from       string
+	where      string
+	order      string
+	selectCols string
+	args       []any
+}
 
+func (e *Executor) prepare(ctx context.Context, ds Dataset, opts QueryOptions) (preparedQuery, error) {
 	cols, err := e.Columns(ctx, ds)
 	if err != nil {
-		return nil, fmt.Errorf("resolve columns: %w", err)
+		return preparedQuery{}, fmt.Errorf("resolve columns: %w", err)
 	}
 
 	colSet := make(map[string]bool, len(cols))
@@ -88,7 +90,7 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 	}
 
 	if err := e.validateOptions(opts, colSet); err != nil {
-		return nil, err
+		return preparedQuery{}, err
 	}
 
 	// Project cols to the requested subset, preserving order.
@@ -104,18 +106,9 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 		}
 	}
 
-	page := opts.Page
-	if page < 1 {
-		page = 1
-	}
-	pageSize := opts.PageSize
-	if pageSize < 1 {
-		pageSize = 50
-	}
-
 	from, varArgs, err := e.from(ds)
 	if err != nil {
-		return nil, err
+		return preparedQuery{}, err
 	}
 	where, filterArgs := e.buildWhere(opts.Filters, len(varArgs)+1)
 	args := make([]any, 0, len(varArgs)+len(filterArgs))
@@ -133,6 +126,43 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 			parts[i] = s.Column + " " + dir
 		}
 		order = " ORDER BY " + strings.Join(parts, ", ")
+	}
+
+	return preparedQuery{
+		resultCols: resultCols,
+		from:       from,
+		where:      where,
+		order:      order,
+		selectCols: e.buildSelectList(opts.Columns),
+		args:       args,
+	}, nil
+}
+
+// Query executes the dataset with the given options and returns a paginated result.
+// Column names in filters and sort are validated against the dataset schema to prevent injection.
+// Filter values are always passed as query parameters — never interpolated.
+func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*QueryResult, error) {
+	if opts.SkipCount && opts.OnlyCount {
+		return nil, fmt.Errorf("SkipCount and OnlyCount are mutually exclusive")
+	}
+
+	prep, err := e.prepare(ctx, ds, opts)
+	if err != nil {
+		return nil, err
+	}
+	resultCols := prep.resultCols
+	from := prep.from
+	where := prep.where
+	order := prep.order
+	args := prep.args
+
+	page := opts.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := opts.PageSize
+	if pageSize < 1 {
+		pageSize = 50
 	}
 
 	offset := (page - 1) * pageSize
@@ -160,8 +190,7 @@ func (e *Executor) Query(ctx context.Context, ds Dataset, opts QueryOptions) (*Q
 
 	n := len(args) + 1
 	limitSQL := " LIMIT " + e.client.Placeholder(n) + " OFFSET " + e.client.Placeholder(n+1)
-	selectCols := e.buildSelectList(opts.Columns)
-	dataSQL := "SELECT " + selectCols + " FROM " + from + where + order + limitSQL
+	dataSQL := "SELECT " + prep.selectCols + " FROM " + from + where + order + limitSQL
 
 	if opts.SkipCount {
 		// Fetch one extra row to detect whether another page exists.
@@ -325,6 +354,22 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 	return values, nil
 }
 
+func (e *Executor) validateTableName(name string) error {
+	parts := strings.Split(name, ".")
+	if len(parts) > 2 {
+		return fmt.Errorf("invalid table name %q", name)
+	}
+	for _, part := range parts {
+		if !identRe.MatchString(part) {
+			return fmt.Errorf("invalid table name %q", name)
+		}
+	}
+	if len(parts) == 2 && e.client.Dialect() == db.DialectSQLite {
+		return fmt.Errorf("qualified table name %q is not supported for sqlite", name)
+	}
+	return nil
+}
+
 // Columns returns column metadata for the dataset.
 // For table datasets it uses Describe. For SQL datasets it asks the driver for
 // the query's column names, which keeps their order; clients that cannot report
@@ -332,8 +377,8 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 // datasets carry no type or nullability, so those fields stay zero.
 func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
-		if !identRe.MatchString(ds.Table) {
-			return nil, fmt.Errorf("invalid table name %q", ds.Table)
+		if err := e.validateTableName(ds.Table); err != nil {
+			return nil, err
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
@@ -379,6 +424,9 @@ func columnsFromNames(names []string) []db.Column {
 // from returns the FROM target and the dataset-variable args for a dataset.
 func (e *Executor) from(ds Dataset) (string, []any, error) {
 	if ds.Table != "" {
+		if err := e.validateTableName(ds.Table); err != nil {
+			return "", nil, err
+		}
 		return ds.Table, nil, nil
 	}
 	sql, args, err := substituteVariables(ds.SQL, ds.Variables, ds.Params, e.client.Placeholder)

@@ -10,6 +10,7 @@ var (
 	_ Client              = (*LoggingClient)(nil)
 	_ Introspector        = (*LoggingClient)(nil)
 	_ QueryColumnProvider = (*LoggingClient)(nil)
+	_ RowStreamer         = (*LoggingClient)(nil)
 )
 
 // LoggingClient wraps a db.Client and logs all calls to a QueryLog.
@@ -102,6 +103,59 @@ func (c *LoggingClient) Query(ctx context.Context, sql string, args ...any) ([]m
 	rows, err := c.inner.Query(ctx, sql, args...)
 	c.log.end(id, int64(len(rows)), err)
 	return rows, err
+}
+
+// QueryStream forwards to the wrapped client and logs the call. The log
+// entry ends when the stream closes, with the rows delivered and the stream
+// error. It returns ErrStreamUnsupported when the wrapped client cannot
+// stream, so callers fall back instead of seeing a driver error.
+func (c *LoggingClient) QueryStream(ctx context.Context, sql string, args ...any) (RowStream, error) {
+	streamer, ok := c.inner.(RowStreamer)
+	if !ok {
+		return nil, ErrStreamUnsupported
+	}
+	ctx, id := c.log.begin(ctx, "query", sql, kindFromSQL(sql))
+	inner, err := streamer.QueryStream(ctx, sql, args...)
+	if err != nil {
+		c.log.end(id, 0, err)
+		return nil, err
+	}
+	return &loggingRowStream{inner: inner, log: c.log, id: id}, nil
+}
+
+type loggingRowStream struct {
+	inner RowStream
+	log   *QueryLog
+	id    int
+	rows  int64
+	ended bool
+}
+
+func (s *loggingRowStream) Columns() []string { return s.inner.Columns() }
+
+func (s *loggingRowStream) Next() bool {
+	if !s.inner.Next() {
+		return false
+	}
+	s.rows++
+	return true
+}
+
+func (s *loggingRowStream) Row() map[string]any { return s.inner.Row() }
+
+func (s *loggingRowStream) Err() error { return s.inner.Err() }
+
+func (s *loggingRowStream) Close() error {
+	err := s.inner.Err()
+	closeErr := s.inner.Close()
+	if !s.ended {
+		s.ended = true
+		if err == nil {
+			err = closeErr
+		}
+		s.log.end(s.id, s.rows, err)
+	}
+	return closeErr
 }
 
 // QueryColumnNames forwards to the wrapped client and logs the call. It returns

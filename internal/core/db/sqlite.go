@@ -18,6 +18,7 @@ var (
 	_ Client              = (*sqliteClient)(nil)
 	_ Introspector        = (*sqliteClient)(nil)
 	_ QueryColumnProvider = (*sqliteClient)(nil)
+	_ RowStreamer         = (*sqliteClient)(nil)
 )
 
 // ErrSQLiteMemory rejects in-memory databases. The driver opens one database
@@ -428,34 +429,20 @@ func (c *sqliteClient) PrimaryKeyColumns(ctx context.Context, table string) ([]s
 }
 
 func (c *sqliteClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
+	stream, err := c.QueryStream(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stream.Close() }()
+	return collectStream(stream)
+}
+
+func (c *sqliteClient) QueryStream(ctx context.Context, query string, args ...any) (RowStream, error) {
 	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-
-	var result []map[string]any
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
-		}
-		row := make(map[string]any, len(cols))
-		for i, col := range cols {
-			row[col] = vals[i]
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
+	return newSQLRowStream(rows)
 }
 
 func (c *sqliteClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {

@@ -68,7 +68,7 @@ func noTempFile(t *testing.T, path string) {
 	}
 }
 
-func exportFileOnce(t *testing.T, client db.Client, path string, limit *int, progressFn func(int)) error {
+func exportFileOnce(t *testing.T, client db.Client, path string, limit *int, progressFn dataset.ProgressFunc) error {
 	t.Helper()
 	exporter := export.NewExporter(dataset.NewExecutor(client))
 	return exporter.ExportFile(context.Background(), dataset.Dataset{Name: "t", Table: "t"}, dataset.QueryOptions{}, export.FormatCSV, path, limit, progressFn)
@@ -138,7 +138,7 @@ func TestExportFileKeepsDestinationOnCancel(t *testing.T) {
 		rows:    rowsNamed(1203, "v"),
 	}
 	exporter := export.NewExporter(dataset.NewExecutor(client))
-	err := exporter.ExportFile(ctx, dataset.Dataset{Name: "t", Table: "t"}, dataset.QueryOptions{}, export.FormatCSV, path, nil, func(int) {
+	err := exporter.ExportFile(ctx, dataset.Dataset{Name: "t", Table: "t"}, dataset.QueryOptions{}, export.FormatCSV, path, nil, func(dataset.Progress) {
 		cancel()
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -269,7 +269,7 @@ func writeRenderFile(client db.Client, path string, format render.Format) error 
 		if err != nil {
 			return err
 		}
-		if err := executor.Stream(context.Background(), dataset.Dataset{Name: "t", Table: "t"}, dataset.QueryOptions{}, nil, writer); err != nil {
+		if err := executor.Stream(context.Background(), dataset.Dataset{Name: "t", Table: "t"}, dataset.QueryOptions{}, nil, writer, nil); err != nil {
 			return err
 		}
 		return writer.Finish()
