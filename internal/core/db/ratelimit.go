@@ -11,6 +11,7 @@ var (
 	_ Client              = (*RateLimitedClient)(nil)
 	_ Introspector        = (*RateLimitedClient)(nil)
 	_ QueryColumnProvider = (*RateLimitedClient)(nil)
+	_ RowStreamer         = (*RateLimitedClient)(nil)
 	_ StatsProvider       = (*RateLimitedClient)(nil)
 )
 
@@ -152,6 +153,17 @@ func (c *RateLimitedClient) QueryColumnNames(ctx context.Context, sql string, ar
 		return nil, ErrColumnNamesUnsupported
 	}
 	return provider.QueryColumnNames(ctx, sql, args...)
+}
+
+// QueryStream forwards to the wrapped client when it can stream. It returns
+// ErrStreamUnsupported when it cannot, so callers fall back. It is a row
+// query, so it is not paced.
+func (c *RateLimitedClient) QueryStream(ctx context.Context, query string, args ...any) (RowStream, error) {
+	streamer, ok := c.inner.(RowStreamer)
+	if !ok {
+		return nil, ErrStreamUnsupported
+	}
+	return streamer.QueryStream(ctx, query, args...)
 }
 
 func (c *RateLimitedClient) Placeholder(n int) string {

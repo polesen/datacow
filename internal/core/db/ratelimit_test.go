@@ -80,6 +80,25 @@ func (f *rateLimitStatsFake) TableStats(_ context.Context, _ string) (TableStats
 	return f.stats, nil
 }
 
+type rateLimitStreamStub struct{}
+
+func (rateLimitStreamStub) Columns() []string   { return []string{"id"} }
+func (rateLimitStreamStub) Next() bool          { return false }
+func (rateLimitStreamStub) Row() map[string]any { return nil }
+func (rateLimitStreamStub) Err() error          { return nil }
+func (rateLimitStreamStub) Close() error        { return nil }
+
+type rateLimitStreamingFake struct {
+	*rateLimitFake
+	stream RowStream
+	calls  int
+}
+
+func (f *rateLimitStreamingFake) QueryStream(_ context.Context, _ string, _ ...any) (RowStream, error) {
+	f.calls++
+	return f.stream, nil
+}
+
 func TestRateLimitedClient_FirstCallNoWaitSecondWaits(t *testing.T) {
 	fake := &rateLimitFake{tables: []TableEntry{{Name: "orders", Kind: KindTable}}}
 	client := NewRateLimitedClient(fake, 60*time.Millisecond)
@@ -303,5 +322,37 @@ func TestRateLimitedClient_PassThrough(t *testing.T) {
 	}
 	if _, err := client.QueryColumnNames(context.Background(), "SELECT * FROM orders"); !errors.Is(err, ErrColumnNamesUnsupported) {
 		t.Errorf("QueryColumnNames error = %v, want ErrColumnNamesUnsupported", err)
+	}
+}
+
+func TestRateLimitedClient_QueryStreamForwards(t *testing.T) {
+	stream := rateLimitStreamStub{}
+	fake := &rateLimitStreamingFake{rateLimitFake: &rateLimitFake{}, stream: stream}
+	client := NewRateLimitedClient(fake, time.Second)
+	ctx := context.Background()
+
+	start := time.Now()
+	for i := 0; i < 2; i++ {
+		got, err := client.QueryStream(ctx, "SELECT * FROM orders")
+		if err != nil {
+			t.Fatalf("QueryStream: %v", err)
+		}
+		if got != stream {
+			t.Errorf("QueryStream returned %v, want the inner stream", got)
+		}
+	}
+	if elapsed := time.Since(start); elapsed >= 200*time.Millisecond {
+		t.Errorf("QueryStream took %v with a 1s interval, want not paced", elapsed)
+	}
+	if fake.calls != 2 {
+		t.Errorf("inner QueryStream calls = %d, want 2", fake.calls)
+	}
+}
+
+func TestRateLimitedClient_QueryStreamUnsupported(t *testing.T) {
+	client := NewRateLimitedClient(&rateLimitFake{}, time.Millisecond)
+
+	if _, err := client.QueryStream(context.Background(), "SELECT * FROM orders"); !errors.Is(err, ErrStreamUnsupported) {
+		t.Errorf("QueryStream error = %v, want ErrStreamUnsupported", err)
 	}
 }
