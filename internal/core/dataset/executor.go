@@ -354,6 +354,22 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 	return values, nil
 }
 
+func (e *Executor) validateTableName(name string) error {
+	parts := strings.Split(name, ".")
+	if len(parts) > 2 {
+		return fmt.Errorf("invalid table name %q", name)
+	}
+	for _, part := range parts {
+		if !identRe.MatchString(part) {
+			return fmt.Errorf("invalid table name %q", name)
+		}
+	}
+	if len(parts) == 2 && e.client.Dialect() == db.DialectSQLite {
+		return fmt.Errorf("qualified table name %q is not supported for sqlite", name)
+	}
+	return nil
+}
+
 // Columns returns column metadata for the dataset.
 // For table datasets it uses Describe. For SQL datasets it asks the driver for
 // the query's column names, which keeps their order; clients that cannot report
@@ -361,8 +377,8 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 // datasets carry no type or nullability, so those fields stay zero.
 func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
-		if !identRe.MatchString(ds.Table) {
-			return nil, fmt.Errorf("invalid table name %q", ds.Table)
+		if err := e.validateTableName(ds.Table); err != nil {
+			return nil, err
 		}
 		return e.client.Describe(ctx, ds.Table)
 	}
@@ -408,6 +424,9 @@ func columnsFromNames(names []string) []db.Column {
 // from returns the FROM target and the dataset-variable args for a dataset.
 func (e *Executor) from(ds Dataset) (string, []any, error) {
 	if ds.Table != "" {
+		if err := e.validateTableName(ds.Table); err != nil {
+			return "", nil, err
+		}
 		return ds.Table, nil, nil
 	}
 	sql, args, err := substituteVariables(ds.SQL, ds.Variables, ds.Params, e.client.Placeholder)

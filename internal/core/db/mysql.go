@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -19,11 +20,39 @@ var (
 )
 
 type mysqlClient struct {
-	db *sql.DB
+	db         *sql.DB
+	serverOnly bool
+	dbName     string
+}
+
+// normalizeMySQLNativeDSN inserts the slash ParseDSN requires before the
+// database name when a native @tcp DSN carries none, so
+// "user@tcp(host:3306)" and "user@tcp(host:3306)?params" connect server-only.
+func normalizeMySQLNativeDSN(dsn string) string {
+	i := strings.Index(dsn, "@tcp(")
+	if i < 0 {
+		return dsn
+	}
+	rest := dsn[i+len("@tcp("):]
+	j := strings.Index(rest, ")")
+	if j < 0 {
+		return dsn
+	}
+	tail := rest[j+1:]
+	if strings.HasPrefix(tail, "/") {
+		return dsn
+	}
+	if tail == "" {
+		return dsn + "/"
+	}
+	if strings.HasPrefix(tail, "?") {
+		return dsn[:i+len("@tcp(")+j+1] + "/" + tail
+	}
+	return dsn
 }
 
 func newMySQLClient(dsn string, params connectParams) (Client, error) {
-	cfg, err := mysql.ParseDSN(dsn)
+	cfg, err := mysql.ParseDSN(normalizeMySQLNativeDSN(dsn))
 	if err != nil {
 		return nil, fmt.Errorf("parse mysql DSN: %w", err)
 	}
@@ -57,7 +86,29 @@ func newMySQLClient(dsn string, params connectParams) (Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open mysql: %w", err)
 	}
-	return &mysqlClient{db: sql.OpenDB(connector)}, nil
+	return &mysqlClient{db: sql.OpenDB(connector), serverOnly: cfg.DBName == "", dbName: cfg.DBName}, nil
+}
+
+func (c *mysqlClient) tableKey(schema string, table string) string {
+	if c.serverOnly {
+		return JoinQualifiedTable(schema, table)
+	}
+	return table
+}
+
+func (c *mysqlClient) referencedName(refSchema string, refTable string) string {
+	if c.serverOnly || refSchema != c.dbName {
+		return JoinQualifiedTable(refSchema, refTable)
+	}
+	return refTable
+}
+
+func splitTable(table string) (schema string, tbl string) {
+	schema, tbl, qualified := SplitQualifiedTable(table)
+	if !qualified {
+		return "", table
+	}
+	return schema, tbl
 }
 
 func (c *mysqlClient) Ping(ctx context.Context) error {
@@ -65,13 +116,23 @@ func (c *mysqlClient) Ping(ctx context.Context) error {
 }
 
 func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
-	rows, err := queryContext(ctx, c.db, `
+	query := `
 		SELECT TABLE_NAME, TABLE_TYPE
 		FROM information_schema.TABLES
 		WHERE TABLE_SCHEMA = DATABASE()
 		  AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
 		ORDER BY TABLE_NAME
-	`)
+	`
+	if c.serverOnly {
+		query = `
+			SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
+			FROM information_schema.TABLES
+			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+			  AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
+			ORDER BY TABLE_SCHEMA, TABLE_NAME
+		`
+	}
+	rows, err := queryContext(ctx, c.db, query)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)
 	}
@@ -79,8 +140,13 @@ func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 
 	var entries []TableEntry
 	for rows.Next() {
-		var name, tableType string
-		if err := rows.Scan(&name, &tableType); err != nil {
+		var schema, name, tableType string
+		if c.serverOnly {
+			if err := rows.Scan(&schema, &name, &tableType); err != nil {
+				return nil, err
+			}
+			name = JoinQualifiedTable(schema, name)
+		} else if err := rows.Scan(&name, &tableType); err != nil {
 			return nil, err
 		}
 		kind := KindTable
@@ -115,12 +181,21 @@ func (c *mysqlClient) IntrospectSchema(ctx context.Context) ([]TableSchema, erro
 }
 
 func (c *mysqlClient) introspectColumns(ctx context.Context) (map[string][]Column, error) {
-	rows, err := queryContext(ctx, c.db, `
+	query := `
 		SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
 		FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = DATABASE()
 		ORDER BY TABLE_NAME, ORDINAL_POSITION
-	`)
+	`
+	if c.serverOnly {
+		query = `
+			SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
+			FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+			ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
+		`
+	}
+	rows, err := queryContext(ctx, c.db, query)
 	if err != nil {
 		return nil, fmt.Errorf("introspect columns: %w", err)
 	}
@@ -128,22 +203,27 @@ func (c *mysqlClient) introspectColumns(ctx context.Context) (map[string][]Colum
 
 	cols := map[string][]Column{}
 	for rows.Next() {
-		var table string
+		var schema, table string
 		var col Column
 		var isNullable string
-		if err := rows.Scan(&table, &col.Name, &col.Type, &isNullable); err != nil {
+		if c.serverOnly {
+			if err := rows.Scan(&schema, &table, &col.Name, &col.Type, &isNullable); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&table, &col.Name, &col.Type, &isNullable); err != nil {
 			return nil, err
 		}
 		col.Nullable = isNullable == "YES"
-		cols[table] = append(cols[table], col)
+		key := c.tableKey(schema, table)
+		cols[key] = append(cols[key], col)
 	}
 	return cols, rows.Err()
 }
 
 func (c *mysqlClient) introspectForeignKeys(ctx context.Context) (map[string][]ForeignKey, error) {
-	rows, err := queryContext(ctx, c.db, `
+	query := `
 		SELECT kcu.TABLE_NAME, kcu.COLUMN_NAME,
-		       kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME
+		       kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME
 		FROM information_schema.KEY_COLUMN_USAGE kcu
 		JOIN information_schema.TABLE_CONSTRAINTS tc
 			ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
@@ -152,7 +232,22 @@ func (c *mysqlClient) introspectForeignKeys(ctx context.Context) (map[string][]F
 		WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY'
 		  AND kcu.TABLE_SCHEMA   = DATABASE()
 		ORDER BY kcu.TABLE_NAME, kcu.COLUMN_NAME
-	`)
+	`
+	if c.serverOnly {
+		query = `
+			SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.COLUMN_NAME,
+			       kcu.REFERENCED_TABLE_SCHEMA, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME
+			FROM information_schema.KEY_COLUMN_USAGE kcu
+			JOIN information_schema.TABLE_CONSTRAINTS tc
+				ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+				AND tc.TABLE_SCHEMA   = kcu.TABLE_SCHEMA
+				AND tc.TABLE_NAME     = kcu.TABLE_NAME
+			WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY'
+			  AND kcu.TABLE_SCHEMA   NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+			ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.COLUMN_NAME
+		`
+	}
+	rows, err := queryContext(ctx, c.db, query)
 	if err != nil {
 		return nil, fmt.Errorf("introspect foreign keys: %w", err)
 	}
@@ -160,23 +255,38 @@ func (c *mysqlClient) introspectForeignKeys(ctx context.Context) (map[string][]F
 
 	fks := map[string][]ForeignKey{}
 	for rows.Next() {
-		var table string
+		var schema, table, refSchema string
 		var fk ForeignKey
-		if err := rows.Scan(&table, &fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		if c.serverOnly {
+			if err := rows.Scan(&schema, &table, &fk.Column, &refSchema, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&table, &fk.Column, &refSchema, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
 			return nil, err
 		}
-		fks[table] = append(fks[table], fk)
+		fk.ReferencedTable = c.referencedName(refSchema, fk.ReferencedTable)
+		key := c.tableKey(schema, table)
+		fks[key] = append(fks[key], fk)
 	}
 	return fks, rows.Err()
 }
 
 func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
-	rows, err := queryContext(ctx, c.db, `
+	query := `
 		SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
 		FROM information_schema.STATISTICS
 		WHERE TABLE_SCHEMA = DATABASE()
 		ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
-	`)
+	`
+	if c.serverOnly {
+		query = `
+			SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+			ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+		`
+	}
+	rows, err := queryContext(ctx, c.db, query)
 	if err != nil {
 		return nil, fmt.Errorf("introspect indexes: %w", err)
 	}
@@ -184,14 +294,18 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 
 	b := &indexBuilder{}
 	for rows.Next() {
-		var table, name string
+		var schema, table, name string
 		var nonUnique int
 		// A functional index reports a NULL column name.
 		var column sql.NullString
-		if err := rows.Scan(&table, &name, &nonUnique, &column); err != nil {
+		if c.serverOnly {
+			if err := rows.Scan(&schema, &table, &name, &nonUnique, &column); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&table, &name, &nonUnique, &column); err != nil {
 			return nil, err
 		}
-		b.add(table, name, nonUnique == 0, column.String)
+		b.add(c.tableKey(schema, table), name, nonUnique == 0, column.String)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -200,13 +314,14 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 }
 
 func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error) {
+	schema, tbl := splitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
 		FROM information_schema.STATISTICS
-		WHERE TABLE_SCHEMA = DATABASE()
+		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME   = ?
 		ORDER BY INDEX_NAME, SEQ_IN_INDEX
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("indexes %s: %w", table, err)
 	}
@@ -248,13 +363,14 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 }
 
 func (c *mysqlClient) Describe(ctx context.Context, table string) ([]Column, error) {
+	schema, tbl := splitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE
 		FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE()
+		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME = ?
 		ORDER BY ORDINAL_POSITION
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("describe %s: %w", table, err)
 	}
@@ -274,9 +390,11 @@ func (c *mysqlClient) Describe(ctx context.Context, table string) ([]Column, err
 }
 
 func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
+	schema, tbl := splitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT
 			kcu.COLUMN_NAME,
+			kcu.REFERENCED_TABLE_SCHEMA,
 			kcu.REFERENCED_TABLE_NAME,
 			kcu.REFERENCED_COLUMN_NAME
 		FROM information_schema.KEY_COLUMN_USAGE kcu
@@ -285,10 +403,10 @@ func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignK
 			AND tc.TABLE_SCHEMA   = kcu.TABLE_SCHEMA
 			AND tc.TABLE_NAME     = kcu.TABLE_NAME
 		WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY'
-		  AND kcu.TABLE_SCHEMA   = DATABASE()
+		  AND kcu.TABLE_SCHEMA   = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND kcu.TABLE_NAME     = ?
 		ORDER BY kcu.COLUMN_NAME
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("foreign keys %s: %w", table, err)
 	}
@@ -297,23 +415,26 @@ func (c *mysqlClient) ForeignKeys(ctx context.Context, table string) ([]ForeignK
 	var fks []ForeignKey
 	for rows.Next() {
 		var fk ForeignKey
-		if err := rows.Scan(&fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		var refSchema string
+		if err := rows.Scan(&fk.Column, &refSchema, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
 			return nil, err
 		}
+		fk.ReferencedTable = c.referencedName(refSchema, fk.ReferencedTable)
 		fks = append(fks, fk)
 	}
 	return fks, rows.Err()
 }
 
 func (c *mysqlClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	schema, tbl := splitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT COLUMN_NAME
 		FROM information_schema.KEY_COLUMN_USAGE
-		WHERE TABLE_SCHEMA   = DATABASE()
+		WHERE TABLE_SCHEMA   = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME     = ?
 		  AND CONSTRAINT_NAME = 'PRIMARY'
 		ORDER BY ORDINAL_POSITION
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("primary key %s: %w", table, err)
 	}
@@ -367,6 +488,7 @@ func (c *mysqlClient) Close() error {
 }
 
 func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats, error) {
+	schema, tbl := splitTable(table)
 	row := queryRowContext(ctx, c.db, `
 		SELECT
 			TABLE_ROWS,
@@ -379,9 +501,9 @@ func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats,
 			ENGINE,
 			AUTO_INCREMENT
 		FROM information_schema.TABLES
-		WHERE TABLE_SCHEMA = DATABASE()
+		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME   = ?
-	`, table)
+	`, schema, tbl)
 
 	var tableRows, dataLen, indexLen, dataFree sql.NullInt64
 	var comment sql.NullString
