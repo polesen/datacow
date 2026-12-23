@@ -6,8 +6,8 @@ one PR.
 ## Lifecycle
 
 ```
-plan/stories/<slug>.md  →  PR merged  →  docs/history/<slug>.md
-                                      →  one line in docs/HISTORY.md
+plan/stories/<slug>.md  →  shipped by a PR whose last commit moves it to
+                           docs/history/<NNNN-slug>.md + one HISTORY.md line
 ```
 
 - **Write** a story from [`_template.md`](_template.md). Keep it inside one session.
@@ -21,8 +21,9 @@ plan/stories/<slug>.md  →  PR merged  →  docs/history/<slug>.md
   the driver in a fresh git worktree. `--model` and `--effort` pass through.
 - **Finish** with [`.agents/playbooks/finish.md`](../../.agents/playbooks/finish.md),
   then pstack's Opening a PR playbook. Let pstack choose the PR body and flow.
-- **Ship** — move the story to `docs/history/<slug>.md` and append one line to
-  `docs/HISTORY.md`.
+- **Ship** — in the shipping PR's last commit, move the story to
+  `docs/history/<NNNN-slug>.md` (Shipped/PR header) and append one line to
+  `docs/HISTORY.md`. Nothing runs after merge to do this for you.
 
 ## Writing a story
 
