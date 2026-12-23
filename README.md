@@ -60,6 +60,8 @@ datacow --connection-string="mysql://user:pass@localhost/mydb"
 datacow --connection-string="sqlite:///path/to/app.db"
 ```
 
+Drop the database name (`mysql://user:pass@localhost/` or a native MySQL DSN with no `/dbname`) to connect to the server only: MySQL then lists every database's tables as `database.table` and can query and join across them. A Postgres URL with no database lands on the `postgres` database and lists all user schemas, with non-`public` tables qualified as `schema.table`.
+
 All tables and views are auto-discovered as datasets. No configuration is required.
 
 Press `?` in the TUI for the full keybinding reference. The reference lives in the app because it changes with the binding map. It is not copied here.
