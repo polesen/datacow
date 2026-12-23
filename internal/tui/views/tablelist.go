@@ -105,6 +105,10 @@ type TableListModel struct {
 	filterInput     textinput.Model
 	filterFlashing  bool
 	savedCursorName string // cursor name saved when filter first opened, restored on Esc
+	scope           string // "" = all groups; non-empty shows only that qualifier
+	groups          []TableGroup
+	expandedGroups  map[string]bool
+	groupCursor     string // non-empty when the cursor is on a group-root row
 }
 
 // NewTableListModel creates a TableListModel in the initial loading state.
@@ -115,15 +119,16 @@ func NewTableListModel(t *style.Theme, k keys.Map, resolver *dataset.Resolver, e
 	ti.Prompt = "/"
 	ti.CharLimit = 100
 	return TableListModel{
-		theme:       t,
-		spinner:     newSpinner(t),
-		loading:     true,
-		keys:        k,
-		resolver:    resolver,
-		executor:    executor,
-		client:      client,
-		schemaCache: cache,
-		filterInput: ti,
+		theme:          t,
+		spinner:        newSpinner(t),
+		loading:        true,
+		keys:           k,
+		resolver:       resolver,
+		executor:       executor,
+		client:         client,
+		schemaCache:    cache,
+		filterInput:    ti,
+		expandedGroups: map[string]bool{},
 	}
 }
 
@@ -201,6 +206,26 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		m.datasets = []dataset.Dataset(msg)
 		m.tree = make([]treeNode, len(m.datasets))
 		m.loading = false
+		m.groups = computeGroups(m.datasets)
+		preserved := make(map[string]bool, len(m.groups))
+		for _, g := range m.groups {
+			if m.expandedGroups[g.Name] {
+				preserved[g.Name] = true
+			}
+		}
+		m.expandedGroups = preserved
+		if m.scope != "" && m.groupIndex(m.scope) < 0 {
+			m.scope = ""
+		}
+		if m.groupCursor != "" && m.groupIndex(m.groupCursor) < 0 {
+			m.groupCursor = ""
+		}
+		if m.filterQuery == "" && (m.HasGroups() || m.scope != "") {
+			if rows := m.navigableRows(); len(rows) > 0 && m.currentRowIndex(rows) < 0 {
+				m = m.applyRow(rows[0])
+				m = m.ensureCursorVisible()
+			}
+		}
 		return m, nil
 
 	case ExpansionLoadedMsg:
@@ -261,38 +286,16 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 				}
 				return m, nil
 			case msg.Code == tea.KeyUp:
-				visible := m.visibleDatasetIndices()
-				for j := len(visible) - 1; j >= 0; j-- {
-					if visible[j] < m.cursor {
-						m.cursor = visible[j]
-						m = m.ensureCursorVisible()
-						break
-					}
-				}
+				m = m.moveUp()
 				return m, nil
 			case msg.Code == tea.KeyDown:
-				visible := m.visibleDatasetIndices()
-				for _, i := range visible {
-					if i > m.cursor {
-						m.cursor = i
-						m = m.ensureCursorVisible()
-						break
-					}
-				}
+				m = m.moveDown()
 				return m, nil
 			case msg.Code == tea.KeyHome:
-				visible := m.visibleDatasetIndices()
-				if len(visible) > 0 {
-					m.cursor = visible[0]
-					m = m.ensureCursorVisible()
-				}
+				m = m.moveFirst()
 				return m, nil
 			case msg.Code == tea.KeyEnd:
-				visible := m.visibleDatasetIndices()
-				if len(visible) > 0 {
-					m.cursor = visible[len(visible)-1]
-					m = m.ensureCursorVisible()
-				}
+				m = m.moveLast()
 				return m, nil
 			default:
 				var inputCmd tea.Cmd
@@ -314,7 +317,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		}
 		switch {
 		case key.Matches(msg, m.keys.TableListFilter):
-			if m.filterQuery == "" && m.cursor >= 0 && m.cursor < len(m.datasets) {
+			if m.filterQuery == "" && m.groupCursor == "" && m.cursor >= 0 && m.cursor < len(m.datasets) {
 				m.savedCursorName = m.datasets[m.cursor].Name
 			}
 			m.filterInput.SetValue(m.filterQuery)
@@ -328,39 +331,30 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 				m = m.clearFilter()
 				return m, nil
 			}
-			// No filter active — fall through; app.go handles remaining Esc cases.
+			if m.scope != "" {
+				m = m.SetScope("")
+				return m, nil
+			}
+			// No filter or scope active — fall through; app.go handles remaining Esc cases.
 
 		case key.Matches(msg, m.keys.Up):
-			visible := m.visibleDatasetIndices()
-			for j := len(visible) - 1; j >= 0; j-- {
-				if visible[j] < m.cursor {
-					m.cursor = visible[j]
-					m = m.ensureCursorVisible()
-					break
-				}
-			}
+			m = m.moveUp()
 
 		case key.Matches(msg, m.keys.Down):
-			visible := m.visibleDatasetIndices()
-			for _, i := range visible {
-				if i > m.cursor {
-					m.cursor = i
-					m = m.ensureCursorVisible()
-					break
-				}
-			}
+			m = m.moveDown()
 
 		case key.Matches(msg, m.keys.FirstPage):
-			visible := m.visibleDatasetIndices()
-			if len(visible) > 0 {
-				m.cursor = visible[0]
-				m = m.ensureCursorVisible()
-			}
+			m = m.moveFirst()
 
 		case key.Matches(msg, m.keys.LastPage):
-			visible := m.visibleDatasetIndices()
-			if len(visible) > 0 {
-				m.cursor = visible[len(visible)-1]
+			m = m.moveLast()
+
+		case key.Matches(msg, m.keys.Enter):
+			if m.groupCursor != "" {
+				if m.expandedGroups == nil {
+					m.expandedGroups = map[string]bool{}
+				}
+				m.expandedGroups[m.groupCursor] = !m.expandedGroups[m.groupCursor]
 				m = m.ensureCursorVisible()
 			}
 
@@ -370,7 +364,12 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 			}
 
 		case key.Matches(msg, m.keys.Left):
-			if m.FocusedExpanded() {
+			if m.groupCursor != "" {
+				if m.expandedGroups[m.groupCursor] {
+					m.expandedGroups[m.groupCursor] = false
+					m = m.ensureCursorVisible()
+				}
+			} else if m.FocusedExpanded() {
 				m.tree[m.cursor].expanded = false
 				m = m.ensureCursorVisible()
 			}
@@ -405,7 +404,7 @@ func (m TableListModel) FilterStatus() string {
 		return ""
 	}
 	matches := m.computeFilter()
-	return fmt.Sprintf("filter: %q  %d/%d", m.filterQuery, len(matches), len(m.datasets))
+	return fmt.Sprintf("filter: %q  %d/%d", m.filterQuery, len(matches), m.filterTotal())
 }
 
 // ClearFilter resets any held filter and closes the input. Safe to call from app.go.
@@ -458,6 +457,9 @@ func (m TableListModel) computeFilter() map[int]filterMatch {
 
 	result := make(map[int]filterMatch, len(m.datasets))
 	for i, ds := range m.datasets {
+		if m.scope != "" && m.qualifierOf(ds) != m.scope {
+			continue
+		}
 		var fm filterMatch
 		if strings.Contains(strings.ToLower(ds.Name), q) {
 			fm.byName = true
@@ -527,17 +529,19 @@ func (m TableListModel) snapCursorToFilter(matches map[int]filterMatch) TableLis
 	if matches == nil {
 		return m
 	}
-	if _, ok := matches[m.cursor]; ok {
-		return m
-	}
-	for i := range m.datasets {
-		if _, ok := matches[i]; ok {
-			m.cursor = i
-			m = m.ensureCursorVisible()
+	if m.groupCursor == "" {
+		if _, ok := matches[m.cursor]; ok {
 			return m
 		}
 	}
-	m.cursor = len(m.datasets) // past end — empty result
+	m.groupCursor = ""
+	rows := m.navigableRows()
+	if len(rows) == 0 {
+		m.cursor = len(m.datasets) // past end — empty result
+		return m
+	}
+	m = m.applyRow(rows[0])
+	m = m.ensureCursorVisible()
 	return m
 }
 
@@ -551,41 +555,340 @@ func (m TableListModel) clearFilter() TableListModel {
 		for i, ds := range m.datasets {
 			if ds.Name == m.savedCursorName {
 				m.cursor = i
+				m.groupCursor = ""
 				break
 			}
 		}
 		m.savedCursorName = ""
 	}
+	if m.groupCursor == "" && m.scope == "" && m.HasGroups() &&
+		m.cursor >= 0 && m.cursor < len(m.datasets) {
+		if q := m.qualifierOf(m.datasets[m.cursor]); q != "" {
+			if m.expandedGroups == nil {
+				m.expandedGroups = map[string]bool{}
+			}
+			m.expandedGroups[q] = true
+		}
+	}
 	m = m.ensureCursorVisible()
 	return m
 }
 
-// visibleDatasetIndices returns the ordered list of dataset indices that are
-// cursor-navigable under the current filter (or all visible indices when no filter is active).
-// Perspectives are only included when their parent table is expanded.
-func (m TableListModel) visibleDatasetIndices() []int {
-	if m.filterQuery == "" {
-		result := make([]int, 0, len(m.datasets))
+// rowRef is one cursor-navigable row. A non-empty group is a group-root row;
+// idx is the dataset index for dataset rows.
+type rowRef struct {
+	group string
+	idx   int
+}
+
+func computeGroups(datasets []dataset.Dataset) []TableGroup {
+	var groups []TableGroup
+	index := make(map[string]int)
+	for _, ds := range datasets {
+		if ds.Kind != dataset.KindTable && ds.Kind != dataset.KindView {
+			continue
+		}
+		prefix, _, qualified := db.SplitQualifiedTable(ds.Name)
+		if !qualified {
+			continue
+		}
+		if i, ok := index[prefix]; ok {
+			groups[i].Count++
+		} else {
+			index[prefix] = len(groups)
+			groups = append(groups, TableGroup{Name: prefix, Count: 1})
+		}
+	}
+	return groups
+}
+
+func qualifierInList(datasets []dataset.Dataset, ds dataset.Dataset) string {
+	switch ds.Kind {
+	case dataset.KindTable, dataset.KindView:
+		if prefix, _, qualified := db.SplitQualifiedTable(ds.Name); qualified {
+			return prefix
+		}
+	case dataset.KindPerspective:
+		for _, d := range datasets {
+			if (d.Kind == dataset.KindTable || d.Kind == dataset.KindView) &&
+				(d.Table == ds.ParentTable || d.Name == ds.ParentTable) {
+				return qualifierInList(datasets, d)
+			}
+		}
+	}
+	return ""
+}
+
+func (m TableListModel) qualifierOf(ds dataset.Dataset) string {
+	return qualifierInList(m.datasets, ds)
+}
+
+func (m TableListModel) groupIndex(name string) int {
+	for i, g := range m.groups {
+		if g.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m TableListModel) groupCount(name string) int {
+	if i := m.groupIndex(name); i >= 0 {
+		return m.groups[i].Count
+	}
+	return 0
+}
+
+func (m TableListModel) HasGroups() bool { return len(m.groups) >= 2 }
+
+func (m TableListModel) Groups() []TableGroup {
+	return append([]TableGroup(nil), m.groups...)
+}
+
+func (m TableListModel) Scope() string { return m.scope }
+
+func (m TableListModel) FocusedGroup() bool { return m.groupCursor != "" }
+
+func (m TableListModel) scopedCount() int {
+	n := 0
+	for _, ds := range m.datasets {
+		if m.qualifierOf(ds) == m.scope {
+			n++
+		}
+	}
+	return n
+}
+
+func (m TableListModel) scopeTableCount() int {
+	n := 0
+	for _, ds := range m.datasets {
+		if (ds.Kind == dataset.KindTable || ds.Kind == dataset.KindView) && m.qualifierOf(ds) == m.scope {
+			n++
+		}
+	}
+	return n
+}
+
+func (m TableListModel) filterTotal() int {
+	if m.scope != "" {
+		return m.scopedCount()
+	}
+	return len(m.datasets)
+}
+
+// SetScope scopes the list to one qualifier, or back to all when scope is "".
+func (m TableListModel) SetScope(scope string) TableListModel {
+	m.scope = scope
+	m.groupCursor = ""
+	if scope == "" && m.HasGroups() && m.cursor >= 0 && m.cursor < len(m.datasets) {
+		if q := m.qualifierOf(m.datasets[m.cursor]); q != "" {
+			if m.expandedGroups == nil {
+				m.expandedGroups = map[string]bool{}
+			}
+			m.expandedGroups[q] = true
+		}
+	}
+	rows := m.navigableRows()
+	visible := false
+	for _, r := range rows {
+		if r.group == "" && r.idx == m.cursor {
+			visible = true
+			break
+		}
+	}
+	if !visible {
+		for _, r := range rows {
+			if r.group == "" {
+				m.cursor = r.idx
+				break
+			}
+		}
+	}
+	m = m.ensureCursorVisible()
+	return m
+}
+
+// navigableRows is the single source for cursor movement. Perspectives are
+// only included when their parent table is expanded, except in filter mode
+// where matching perspectives are navigable as today.
+func (m TableListModel) navigableRows() []rowRef {
+	if len(m.datasets) == 0 {
+		return nil
+	}
+	if m.filterQuery != "" {
+		matches := m.computeFilter()
+		if m.scope != "" || !m.HasGroups() {
+			var rows []rowRef
+			for i := range m.datasets {
+				if _, ok := matches[i]; ok {
+					rows = append(rows, rowRef{idx: i})
+				}
+			}
+			return rows
+		}
+		var rows []rowRef
+		rows = append(rows, m.filteredRowsFor(matches, "")...)
+		for _, g := range m.groups {
+			rows = append(rows, m.filteredRowsFor(matches, g.Name)...)
+		}
+		return rows
+	}
+	if m.scope != "" {
+		var rows []rowRef
+		for i, ds := range m.datasets {
+			if m.qualifierOf(ds) != m.scope {
+				continue
+			}
+			if ds.Kind == dataset.KindPerspective {
+				parentIdx := m.findParentIdx(ds)
+				if parentIdx >= 0 && parentIdx < len(m.tree) && m.tree[parentIdx].expanded {
+					rows = append(rows, rowRef{idx: i})
+				}
+				continue
+			}
+			rows = append(rows, rowRef{idx: i})
+		}
+		return rows
+	}
+	if !m.HasGroups() {
+		var rows []rowRef
 		for i, ds := range m.datasets {
 			if ds.Kind == dataset.KindPerspective {
 				parentIdx := m.findParentIdx(ds)
 				if parentIdx >= 0 && parentIdx < len(m.tree) && m.tree[parentIdx].expanded {
-					result = append(result, i)
+					rows = append(rows, rowRef{idx: i})
 				}
 				continue
 			}
-			result = append(result, i)
+			rows = append(rows, rowRef{idx: i})
 		}
-		return result
+		return rows
 	}
-	matches := m.computeFilter()
-	result := make([]int, 0, len(matches))
-	for i := range m.datasets {
-		if _, ok := matches[i]; ok {
-			result = append(result, i)
+	var rows []rowRef
+	for i, ds := range m.datasets {
+		if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != "" {
+			continue
+		}
+		rows = append(rows, rowRef{idx: i})
+		if i < len(m.tree) && m.tree[i].expanded {
+			for _, pIdx := range m.perspectiveIndicesFor(i) {
+				rows = append(rows, rowRef{idx: pIdx})
+			}
 		}
 	}
-	return result
+	for _, g := range m.groups {
+		rows = append(rows, rowRef{group: g.Name, idx: -1})
+		if !m.expandedGroups[g.Name] {
+			continue
+		}
+		for i, ds := range m.datasets {
+			if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != g.Name {
+				continue
+			}
+			rows = append(rows, rowRef{idx: i})
+			if i < len(m.tree) && m.tree[i].expanded {
+				for _, pIdx := range m.perspectiveIndicesFor(i) {
+					rows = append(rows, rowRef{idx: pIdx})
+				}
+			}
+		}
+	}
+	return rows
+}
+
+func (m TableListModel) filteredRowsFor(matches map[int]filterMatch, qualifier string) []rowRef {
+	var rows []rowRef
+	for i, ds := range m.datasets {
+		if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != qualifier {
+			continue
+		}
+		if _, ok := matches[i]; !ok {
+			continue
+		}
+		rows = append(rows, rowRef{idx: i})
+		for _, pIdx := range m.perspectiveIndicesFor(i) {
+			if _, ok := matches[pIdx]; ok {
+				rows = append(rows, rowRef{idx: pIdx})
+			}
+		}
+	}
+	return rows
+}
+
+func (m TableListModel) applyRow(r rowRef) TableListModel {
+	if r.group != "" {
+		m.groupCursor = r.group
+		return m
+	}
+	m.groupCursor = ""
+	m.cursor = r.idx
+	return m
+}
+
+func (m TableListModel) currentRowIndex(rows []rowRef) int {
+	for i, r := range rows {
+		if m.groupCursor != "" {
+			if r.group == m.groupCursor {
+				return i
+			}
+		} else if r.group == "" && r.idx == m.cursor {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m TableListModel) moveDown() TableListModel {
+	rows := m.navigableRows()
+	if len(rows) == 0 {
+		return m
+	}
+	cur := m.currentRowIndex(rows)
+	if cur < 0 {
+		if m.groupCursor == "" && m.cursor >= len(m.datasets) {
+			return m
+		}
+		m = m.applyRow(rows[0])
+		return m.ensureCursorVisible()
+	}
+	if cur+1 < len(rows) {
+		m = m.applyRow(rows[cur+1])
+	}
+	return m.ensureCursorVisible()
+}
+
+func (m TableListModel) moveUp() TableListModel {
+	rows := m.navigableRows()
+	if len(rows) == 0 {
+		return m
+	}
+	cur := m.currentRowIndex(rows)
+	if cur < 0 {
+		m = m.applyRow(rows[len(rows)-1])
+		return m.ensureCursorVisible()
+	}
+	if cur > 0 {
+		m = m.applyRow(rows[cur-1])
+	}
+	return m.ensureCursorVisible()
+}
+
+func (m TableListModel) moveFirst() TableListModel {
+	rows := m.navigableRows()
+	if len(rows) == 0 {
+		return m
+	}
+	m = m.applyRow(rows[0])
+	return m.ensureCursorVisible()
+}
+
+func (m TableListModel) moveLast() TableListModel {
+	rows := m.navigableRows()
+	if len(rows) == 0 {
+		return m
+	}
+	m = m.applyRow(rows[len(rows)-1])
+	return m.ensureCursorVisible()
 }
 
 // findParentIdx returns the dataset index of the parent table for a KindPerspective dataset.
@@ -622,6 +925,9 @@ func (m TableListModel) perspectiveIndicesFor(parentIdx int) []int {
 // FocusedExpandable reports whether the currently-focused row can be expanded
 // (i.e. is a KindTable or KindView — not SQL datasets or perspectives, which are leaves).
 func (m TableListModel) FocusedExpandable() bool {
+	if m.groupCursor != "" {
+		return true
+	}
 	if m.cursor < 0 || m.cursor >= len(m.datasets) {
 		return false
 	}
@@ -631,6 +937,9 @@ func (m TableListModel) FocusedExpandable() bool {
 
 // FocusedExpanded reports whether the currently-focused row is expanded.
 func (m TableListModel) FocusedExpanded() bool {
+	if m.groupCursor != "" {
+		return m.expandedGroups[m.groupCursor]
+	}
 	if m.cursor < 0 || m.cursor >= len(m.datasets) {
 		return false
 	}
@@ -644,6 +953,17 @@ func (m TableListModel) FocusedExpanded() bool {
 }
 
 func (m TableListModel) expandFocused() (TableListModel, tea.Cmd) {
+	if m.groupCursor != "" {
+		if m.expandedGroups == nil {
+			m.expandedGroups = map[string]bool{}
+		}
+		m.expandedGroups[m.groupCursor] = true
+		m = m.ensureCursorVisible()
+		return m, nil
+	}
+	if m.cursor < 0 || m.cursor >= len(m.datasets) || m.cursor >= len(m.tree) {
+		return m, nil
+	}
 	idx := m.cursor
 	n := &m.tree[idx]
 	n.expanded = true
@@ -685,7 +1005,7 @@ func (m TableListModel) anyLoading() bool {
 // ---- Dataset accessors ----
 
 func (m TableListModel) SelectedDataset() *dataset.Dataset {
-	if len(m.datasets) == 0 || m.cursor >= len(m.datasets) {
+	if m.groupCursor != "" || len(m.datasets) == 0 || m.cursor < 0 || m.cursor >= len(m.datasets) {
 		return nil
 	}
 	ds := m.datasets[m.cursor]
@@ -710,7 +1030,18 @@ func (m TableListModel) Reload(resolver *dataset.Resolver) (TableListModel, tea.
 func (m TableListModel) SelectByName(name string) (TableListModel, bool) {
 	for i, ds := range m.datasets {
 		if ds.Name == name {
+			m.groupCursor = ""
 			m.cursor = i
+			q := m.qualifierOf(ds)
+			if q != "" && m.HasGroups() {
+				if m.expandedGroups == nil {
+					m.expandedGroups = map[string]bool{}
+				}
+				m.expandedGroups[q] = true
+			}
+			if m.scope != "" && q != m.scope {
+				m.scope = ""
+			}
 			m = m.ensureCursorVisible()
 			return m, true
 		}
@@ -726,6 +1057,9 @@ type visibleLine struct {
 	isHeader    bool // true for the dataset header row
 	sub         string
 	placeholder bool // "no match" placeholder line
+	group       string
+	isGroup     bool
+	expanded    bool // group-root lines only: resolved at build time
 }
 
 // buildLines flattens datasets + tree into a sequence of rendered lines.
@@ -734,6 +1068,12 @@ type visibleLine struct {
 func (m TableListModel) buildLines() []visibleLine {
 	if m.filterQuery != "" {
 		return m.buildFilteredLines()
+	}
+	if m.scope != "" {
+		return m.buildScopedLines()
+	}
+	if m.HasGroups() {
+		return m.buildGroupedLines()
 	}
 	out := make([]visibleLine, 0, len(m.datasets))
 	for i, ds := range m.datasets {
@@ -749,8 +1089,70 @@ func (m TableListModel) buildLines() []visibleLine {
 		for _, pIdx := range m.perspectiveIndicesFor(i) {
 			out = append(out, visibleLine{datasetIdx: pIdx, isHeader: true})
 		}
-		for _, ln := range m.subLines(i, ds) {
+		for _, ln := range m.subLines(i, ds, "") {
 			out = append(out, visibleLine{datasetIdx: i, sub: ln})
+		}
+	}
+	return out
+}
+
+func (m TableListModel) buildScopedLines() []visibleLine {
+	out := make([]visibleLine, 0, len(m.datasets))
+	for i, ds := range m.datasets {
+		if m.qualifierOf(ds) != m.scope || ds.Kind == dataset.KindPerspective {
+			continue
+		}
+		out = append(out, visibleLine{datasetIdx: i, isHeader: true})
+		if i >= len(m.tree) || !m.tree[i].expanded {
+			continue
+		}
+		for _, pIdx := range m.perspectiveIndicesFor(i) {
+			out = append(out, visibleLine{datasetIdx: pIdx, isHeader: true})
+		}
+		for _, ln := range m.subLines(i, ds, "") {
+			out = append(out, visibleLine{datasetIdx: i, sub: ln})
+		}
+	}
+	return out
+}
+
+func (m TableListModel) buildGroupedLines() []visibleLine {
+	out := make([]visibleLine, 0, len(m.datasets)+len(m.groups))
+	for i, ds := range m.datasets {
+		if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != "" {
+			continue
+		}
+		out = append(out, visibleLine{datasetIdx: i, isHeader: true})
+		if i >= len(m.tree) || !m.tree[i].expanded {
+			continue
+		}
+		for _, pIdx := range m.perspectiveIndicesFor(i) {
+			out = append(out, visibleLine{datasetIdx: pIdx, isHeader: true})
+		}
+		for _, ln := range m.subLines(i, ds, "") {
+			out = append(out, visibleLine{datasetIdx: i, sub: ln})
+		}
+	}
+	for _, g := range m.groups {
+		expanded := m.expandedGroups[g.Name]
+		out = append(out, visibleLine{datasetIdx: -1, isGroup: true, group: g.Name, expanded: expanded})
+		if !expanded {
+			continue
+		}
+		for i, ds := range m.datasets {
+			if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != g.Name {
+				continue
+			}
+			out = append(out, visibleLine{datasetIdx: i, isHeader: true, group: g.Name})
+			if i >= len(m.tree) || !m.tree[i].expanded {
+				continue
+			}
+			for _, pIdx := range m.perspectiveIndicesFor(i) {
+				out = append(out, visibleLine{datasetIdx: pIdx, isHeader: true, group: g.Name})
+			}
+			for _, ln := range m.subLines(i, ds, "  ") {
+				out = append(out, visibleLine{datasetIdx: i, sub: ln, group: g.Name})
+			}
 		}
 	}
 	return out
@@ -760,6 +1162,19 @@ func (m TableListModel) buildFilteredLines() []visibleLine {
 	matches := m.computeFilter()
 	if len(matches) == 0 {
 		return []visibleLine{{datasetIdx: -1, isHeader: true, placeholder: true}}
+	}
+	if m.scope == "" && m.HasGroups() {
+		var out []visibleLine
+		out = append(out, m.filteredLinesFor(matches, "")...)
+		for _, g := range m.groups {
+			lines := m.filteredLinesFor(matches, g.Name)
+			if len(lines) == 0 {
+				continue
+			}
+			out = append(out, visibleLine{datasetIdx: -1, isGroup: true, group: g.Name, expanded: true})
+			out = append(out, lines...)
+		}
+		return out
 	}
 	out := make([]visibleLine, 0)
 	for i, ds := range m.datasets {
@@ -778,7 +1193,7 @@ func (m TableListModel) buildFilteredLines() []visibleLine {
 			}
 		}
 		if i < len(m.tree) && m.tree[i].expanded {
-			for _, ln := range m.subLines(i, ds) {
+			for _, ln := range m.subLines(i, ds, "") {
 				out = append(out, visibleLine{datasetIdx: i, sub: ln})
 			}
 		}
@@ -786,8 +1201,36 @@ func (m TableListModel) buildFilteredLines() []visibleLine {
 	return out
 }
 
+func (m TableListModel) filteredLinesFor(matches map[int]filterMatch, qualifier string) []visibleLine {
+	indent := ""
+	if qualifier != "" {
+		indent = "  "
+	}
+	var out []visibleLine
+	for i, ds := range m.datasets {
+		if ds.Kind == dataset.KindPerspective || m.qualifierOf(ds) != qualifier {
+			continue
+		}
+		if _, ok := matches[i]; !ok {
+			continue
+		}
+		out = append(out, visibleLine{datasetIdx: i, isHeader: true, group: qualifier})
+		for _, pIdx := range m.perspectiveIndicesFor(i) {
+			if _, ok := matches[pIdx]; ok {
+				out = append(out, visibleLine{datasetIdx: pIdx, isHeader: true, group: qualifier})
+			}
+		}
+		if i < len(m.tree) && m.tree[i].expanded {
+			for _, ln := range m.subLines(i, ds, indent) {
+				out = append(out, visibleLine{datasetIdx: i, sub: ln, group: qualifier})
+			}
+		}
+	}
+	return out
+}
+
 // subLines returns the tree-drawing sub-rows for an expanded dataset.
-func (m TableListModel) subLines(idx int, ds dataset.Dataset) []string {
+func (m TableListModel) subLines(idx int, ds dataset.Dataset, indent string) []string {
 	n := m.tree[idx]
 	var lines []string
 
@@ -876,7 +1319,34 @@ func (m TableListModel) subLines(idx int, ds dataset.Dataset) []string {
 		}
 	}
 
+	if indent != "" {
+		for i := range lines {
+			lines[i] = indent + lines[i]
+		}
+	}
 	return lines
+}
+
+func (m TableListModel) effectiveListHeight() int {
+	h := m.height
+	if m.scope != "" {
+		h--
+	}
+	if m.filterInputOpen || m.filterQuery != "" {
+		h--
+	}
+	if h < 1 {
+		return 1
+	}
+	return h
+}
+
+func (m TableListModel) scopeBanner() string {
+	if m.scope == "" {
+		return ""
+	}
+	text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+	return m.theme.Muted.Width(m.width).Render(text)
 }
 
 func (m TableListModel) ensureCursorVisible() TableListModel {
@@ -885,9 +1355,17 @@ func (m TableListModel) ensureCursorVisible() TableListModel {
 		return m
 	}
 	lines := m.buildLines()
+	listH := m.effectiveListHeight()
 	cursorLine := -1
 	for i, ln := range lines {
-		if ln.isHeader && ln.datasetIdx == m.cursor {
+		if ln.isGroup {
+			if m.groupCursor != "" && ln.group == m.groupCursor {
+				cursorLine = i
+				break
+			}
+			continue
+		}
+		if m.groupCursor == "" && ln.isHeader && ln.datasetIdx == m.cursor {
 			cursorLine = i
 			break
 		}
@@ -897,11 +1375,11 @@ func (m TableListModel) ensureCursorVisible() TableListModel {
 	}
 	if cursorLine < m.scrollOffset {
 		m.scrollOffset = cursorLine
-	} else if cursorLine >= m.scrollOffset+m.height {
-		m.scrollOffset = cursorLine - m.height + 1
+	} else if cursorLine >= m.scrollOffset+listH {
+		m.scrollOffset = cursorLine - listH + 1
 	}
 	m.scrollOffset = max(m.scrollOffset, 0)
-	maxOffset := max(len(lines)-m.height, 0)
+	maxOffset := max(len(lines)-listH, 0)
 	m.scrollOffset = min(m.scrollOffset, maxOffset)
 	return m
 }
@@ -915,9 +1393,12 @@ func (m TableListModel) View() string {
 
 	// Build filter footer (1 line when filter is open or held).
 	var footer string
-	listHeight := m.height
+	listHeight := m.effectiveListHeight()
+	prefix := ""
+	if banner := m.scopeBanner(); banner != "" {
+		prefix = banner + "\n"
+	}
 	if m.filterInputOpen || m.filterQuery != "" {
-		listHeight = max(1, m.height-1)
 		if m.filterInputOpen {
 			hint := ""
 			if m.schemaCache == nil || !m.schemaCache.Ready() {
@@ -926,7 +1407,7 @@ func (m TableListModel) View() string {
 			footer = m.theme.FilterBar.Width(m.width).Render(m.filterInput.View() + hint)
 		} else {
 			matches := m.computeFilter()
-			barText := fmt.Sprintf("/ %q  %d/%d  ·  / edit  ·  esc clear", m.filterQuery, len(matches), len(m.datasets))
+			barText := fmt.Sprintf("/ %q  %d/%d  ·  / edit  ·  esc clear", m.filterQuery, len(matches), m.filterTotal())
 			barStyle := m.theme.FilterBarHeld
 			if m.filterFlashing {
 				barStyle = m.theme.FilterBarFlash
@@ -940,9 +1421,9 @@ func (m TableListModel) View() string {
 			m.spinner.View() + " Connecting...",
 		)
 		if footer != "" {
-			return content + "\n" + footer
+			return prefix + content + "\n" + footer
 		}
-		return content
+		return prefix + content
 	}
 
 	if m.err != nil {
@@ -950,17 +1431,17 @@ func (m TableListModel) View() string {
 			m.theme.Error.Render("Error: " + m.err.Error()),
 		)
 		if footer != "" {
-			return content + "\n" + footer
+			return prefix + content + "\n" + footer
 		}
-		return content
+		return prefix + content
 	}
 
 	if len(m.datasets) == 0 {
 		content := m.theme.Content.Width(m.width).Height(listHeight).Render("No tables found.")
 		if footer != "" {
-			return content + "\n" + footer
+			return prefix + content + "\n" + footer
 		}
-		return content
+		return prefix + content
 	}
 
 	lines := m.buildLines()
@@ -978,8 +1459,10 @@ func (m TableListModel) View() string {
 		case ln.placeholder:
 			msg := fmt.Sprintf("No tables match %q", m.filterQuery)
 			rendered = append(rendered, m.theme.RowNormal.Width(m.width).Render(msg))
+		case ln.isGroup:
+			rendered = append(rendered, m.renderGroupRow(ln))
 		case ln.isHeader:
-			rendered = append(rendered, m.renderHeaderRow(ln.datasetIdx))
+			rendered = append(rendered, m.renderHeaderRow(ln))
 		default:
 			rendered = append(rendered, m.renderSubRow(ln.sub))
 		}
@@ -989,19 +1472,25 @@ func (m TableListModel) View() string {
 		strings.Join(rendered, "\n"),
 	)
 	if footer != "" {
-		return content + "\n" + footer
+		return prefix + content + "\n" + footer
 	}
-	return content
+	return prefix + content
 }
 
-func (m TableListModel) renderHeaderRow(i int) string {
+func (m TableListModel) renderHeaderRow(ln visibleLine) string {
+	i := ln.datasetIdx
 	ds := m.datasets[i]
 	const maxNameWidth = 40
 	const margin = 2
 
+	indent := ""
+	if ln.group != "" {
+		indent = "  "
+	}
+
 	// Perspectives use a distinct prefix and badge — no expand indicator.
 	if ds.Kind == dataset.KindPerspective {
-		return m.renderPerspectiveRow(i, ds)
+		return m.renderPerspectiveRow(i, ds, indent)
 	}
 
 	badge := datasetKindBadge(ds.Kind)
@@ -1013,7 +1502,7 @@ func (m TableListModel) renderHeaderRow(i int) string {
 	name := runewidth.Truncate(ds.Name, maxNameWidth, "…")
 	nameWidth := min(max(m.width-margin*2, 10), maxNameWidth)
 
-	selected := i == m.cursor
+	selected := m.groupCursor == "" && i == m.cursor
 	caret := "  "
 	if m.tree != nil && i < len(m.tree) {
 		switch {
@@ -1033,7 +1522,7 @@ func (m TableListModel) renderHeaderRow(i int) string {
 			availNameW := max(nameWidth-badgeW, 1)
 			namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, availNameW)
 			label := " " + m.theme.QueryLabel.Render(badge)
-			line := caret + namePart + label
+			line := indent + caret + namePart + label
 			w := lipgloss.Width(line)
 			if w < m.width {
 				line += strings.Repeat(" ", m.width-w)
@@ -1041,7 +1530,7 @@ func (m TableListModel) renderHeaderRow(i int) string {
 			return line
 		}
 		namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, nameWidth)
-		line := caret + namePart
+		line := indent + caret + namePart
 		w := lipgloss.Width(line)
 		if w < m.width {
 			line += strings.Repeat(" ", m.width-w)
@@ -1056,9 +1545,9 @@ func (m TableListModel) renderHeaderRow(i int) string {
 		if selected {
 			label = " " + badge
 		}
-		line = caret + runewidth.FillRight(name, availNameW) + label
+		line = indent + caret + runewidth.FillRight(name, availNameW) + label
 	} else {
-		line = caret + runewidth.FillRight(name, nameWidth)
+		line = indent + caret + runewidth.FillRight(name, nameWidth)
 	}
 
 	if selected {
@@ -1067,17 +1556,44 @@ func (m TableListModel) renderHeaderRow(i int) string {
 	return m.theme.RowNormal.Width(m.width).Render(line)
 }
 
-// renderPerspectiveRow renders a KindPerspective dataset row with ⊙ prefix and [P] badge.
-func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset) string {
+func (m TableListModel) renderGroupRow(ln visibleLine) string {
 	const maxNameWidth = 40
-	const indent = "  ⊙ "
+	symbol := "▶ "
+	if ln.expanded {
+		symbol = "▼ "
+	}
+	name := runewidth.Truncate(ln.group, maxNameWidth, "…")
+	suffix := fmt.Sprintf("  (%d)", m.groupCount(ln.group))
+	selected := m.groupCursor != "" && ln.group == m.groupCursor
+
+	if !selected && m.filterQuery != "" {
+		namePart := highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, runewidth.StringWidth(name))
+		line := symbol + namePart + suffix
+		w := lipgloss.Width(line)
+		if w < m.width {
+			line += strings.Repeat(" ", m.width-w)
+		}
+		return line
+	}
+
+	line := symbol + name + suffix
+	if selected {
+		return m.theme.RowSelected.Width(m.width).Render(line)
+	}
+	return m.theme.RowNormal.Width(m.width).Render(line)
+}
+
+// renderPerspectiveRow renders a KindPerspective dataset row with ⊙ prefix and [P] badge.
+func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset, groupIndent string) string {
+	const maxNameWidth = 40
+	indent := groupIndent + "  ⊙ "
 	badge := datasetKindBadge(ds.Kind)
 	badgeW := runewidth.StringWidth(badge) + 1
 	indentW := runewidth.StringWidth(indent)
 
 	available := max(m.width-indentW-badgeW-1, 4)
 	name := runewidth.Truncate(ds.Name, maxNameWidth, "…")
-	selected := i == m.cursor
+	selected := m.groupCursor == "" && i == m.cursor
 
 	if !selected && m.filterQuery != "" {
 		namePart := highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, available)
