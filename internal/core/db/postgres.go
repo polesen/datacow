@@ -57,8 +57,6 @@ func newPostgresClient(dsn string, params connectParams) (Client, error) {
 	return &postgresClient{db: stdlib.OpenDB(*cfg, opts...)}, nil
 }
 
-// pgTableKey returns the catalog key for a table: bare in public, qualified
-// in every other user schema.
 func pgTableKey(schema string, table string) string {
 	if schema == "public" {
 		return table
@@ -66,7 +64,6 @@ func pgTableKey(schema string, table string) string {
 	return JoinQualifiedTable(schema, table)
 }
 
-// pgReferencedName returns the ReferencedTable form matching pgTableKey.
 func pgReferencedName(refSchema string, refTable string) string {
 	if refSchema == "public" || refSchema == "" {
 		return refTable
@@ -74,8 +71,6 @@ func pgReferencedName(refSchema string, refTable string) string {
 	return JoinQualifiedTable(refSchema, refTable)
 }
 
-// pgSplitTable resolves a possibly qualified table argument to catalog
-// parameters: a bare name means the public schema, as before.
 func pgSplitTable(table string) (schema string, tbl string) {
 	schema, tbl, qualified := SplitQualifiedTable(table)
 	if !qualified {

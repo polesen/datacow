@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// mysqlDBNameAndRest splits a TEST_MYSQL_DSN into its database name and any
-// "?params" suffix, for both the native and mysql:// URL forms.
 func mysqlDBNameAndRest(t *testing.T, dsn string) (string, string) {
 	t.Helper()
 	if strings.HasPrefix(dsn, "mysql://") {
@@ -41,7 +39,6 @@ func mysqlDBNameAndRest(t *testing.T, dsn string) (string, string) {
 	return name, params
 }
 
-// mysqlServerOnlyDSN derives a no-database DSN from TEST_MYSQL_DSN.
 func mysqlServerOnlyDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("TEST_MYSQL_DSN")
@@ -102,7 +99,6 @@ func mysqlServerOnlyNativeDSNNoSlash(t *testing.T) string {
 	return dsn[:i+len("@tcp(")+j+1] + params
 }
 
-// postgresServerOnlyDSN derives a no-database DSN from TEST_POSTGRES_DSN.
 func postgresServerOnlyDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")

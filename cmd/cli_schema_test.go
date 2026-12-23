@@ -598,8 +598,6 @@ func TestCLISchemaIgnoresBrokenSibling(t *testing.T) {
 	}
 }
 
-// mysqlServerOnlyCLI derives a no-database DSN and the named database from
-// TEST_MYSQL_DSN, in either native or mysql:// URL form.
 func mysqlServerOnlyCLI(t *testing.T, dsn string) (string, string) {
 	t.Helper()
 	if strings.HasPrefix(dsn, "mysql://") {
@@ -628,9 +626,6 @@ func mysqlServerOnlyCLI(t *testing.T, dsn string) (string, string) {
 	return dsn[:i+len("@tcp(")+j+1] + "/" + params, dbName
 }
 
-// AC: a MySQL URL without a database name connects to the server only, lists
-// qualified table names across databases with no system schemas, and queries
-// a table by its qualified name.
 func TestAC_CLI16_ServerOnlyMySQL(t *testing.T) {
 	dsn := os.Getenv("TEST_MYSQL_DSN")
 	if dsn == "" {
@@ -657,7 +652,11 @@ func TestAC_CLI16_ServerOnlyMySQL(t *testing.T) {
 			t.Fatalf("setup %q: %v", stmt, err)
 		}
 	}
-	t.Cleanup(func() { writer.Query(ctx, "DROP TABLE IF EXISTS cmd_srv_widgets") }) //nolint:errcheck // cleanup only
+	t.Cleanup(func() {
+		if _, err := writer.Query(ctx, "DROP TABLE IF EXISTS cmd_srv_widgets"); err != nil {
+			t.Logf("cleanup: %v", err)
+		}
+	})
 
 	setTerminal(t, false)
 	emptyConfig := filepath.Join(t.TempDir(), "none.yaml")

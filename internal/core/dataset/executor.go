@@ -325,14 +325,6 @@ func (e *Executor) DistinctValues(ctx context.Context, ds Dataset, column string
 	return values, nil
 }
 
-// Columns returns column metadata for the dataset.
-// For table datasets it uses Describe. For SQL datasets it asks the driver for
-// the query's column names, which keeps their order; clients that cannot report
-// names fall back to the map keys of one probe row, sorted for stability. SQL
-// datasets carry no type or nullability, so those fields stay zero.
-// validateTableName accepts a bare table name or one qualified as
-// schema.table, with each segment a safe identifier. SQLite has no schema
-// level to qualify with, so a qualified name is rejected there.
 func (e *Executor) validateTableName(name string) error {
 	parts := strings.Split(name, ".")
 	if len(parts) > 2 {
@@ -349,6 +341,11 @@ func (e *Executor) validateTableName(name string) error {
 	return nil
 }
 
+// Columns returns column metadata for the dataset.
+// For table datasets it uses Describe. For SQL datasets it asks the driver for
+// the query's column names, which keeps their order; clients that cannot report
+// names fall back to the map keys of one probe row, sorted for stability. SQL
+// datasets carry no type or nullability, so those fields stay zero.
 func (e *Executor) Columns(ctx context.Context, ds Dataset) ([]db.Column, error) {
 	if ds.Table != "" {
 		if err := e.validateTableName(ds.Table); err != nil {

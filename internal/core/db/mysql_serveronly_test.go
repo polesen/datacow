@@ -54,8 +54,11 @@ func TestMySQLServerOnly(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_srv_child")  //nolint:errcheck
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_srv_parent") //nolint:errcheck
+		for _, stmt := range []string{"DROP TABLE IF EXISTS dc_srv_child", "DROP TABLE IF EXISTS dc_srv_parent"} {
+			if _, err := queryExec(ctx, writer, stmt); err != nil {
+				t.Logf("cleanup %q: %v", stmt, err)
+			}
+		}
 	})
 
 	parent := dbName + ".dc_srv_parent"
@@ -83,8 +86,6 @@ func TestMySQLServerOnly(t *testing.T) {
 		t.Error("server-only ListTables returned a bare fixture name")
 	}
 
-	// The seeded sample database is present only on a seeded host, so its
-	// qualified names are asserted only when it answers.
 	if sampleRows, err := client.Query(ctx, "SHOW TABLES FROM datacow_sample"); err == nil && len(sampleRows) > 0 {
 		cols, err := client.Describe(ctx, "datacow_sample.users")
 		if err == nil && len(cols) > 0 {
@@ -191,7 +192,6 @@ sampleChecked:
 		t.Errorf("%s indexes = %+v, want dc_srv_child_parent_idx", child, childSchema.Indexes)
 	}
 
-	// The native form with no slash at all connects server-only too.
 	noSlash := connectMySQLDSN(t, mysqlServerOnlyNativeDSNNoSlash(t))
 	noSlashEntries, err := noSlash.ListTables(ctx)
 	if err != nil {
@@ -199,7 +199,6 @@ sampleChecked:
 	}
 	assertContains(t, tableEntryNames(noSlashEntries), parent)
 
-	// Named mode keeps bare names, and a qualified name still resolves there.
 	namedEntries, err := writer.ListTables(ctx)
 	if err != nil {
 		t.Fatalf("named ListTables: %v", err)

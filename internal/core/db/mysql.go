@@ -88,8 +88,6 @@ func newMySQLClient(dsn string, params connectParams) (Client, error) {
 	return &mysqlClient{db: sql.OpenDB(connector), serverOnly: cfg.DBName == "", dbName: cfg.DBName}, nil
 }
 
-// tableKey returns the map and dataset key for a catalog row: the qualified
-// name in server-only mode, the bare name otherwise.
 func (c *mysqlClient) tableKey(schema string, table string) string {
 	if c.serverOnly {
 		return JoinQualifiedTable(schema, table)
@@ -97,9 +95,6 @@ func (c *mysqlClient) tableKey(schema string, table string) string {
 	return table
 }
 
-// referencedName returns the ReferencedTable form matching tableKey: qualified
-// in server-only mode or for a referenced schema outside the connected
-// database, bare otherwise.
 func (c *mysqlClient) referencedName(refSchema string, refTable string) string {
 	if c.serverOnly || refSchema != c.dbName {
 		return JoinQualifiedTable(refSchema, refTable)
@@ -107,8 +102,6 @@ func (c *mysqlClient) referencedName(refSchema string, refTable string) string {
 	return refTable
 }
 
-// splitTable resolves a possibly qualified table argument to bound catalog
-// parameters: an empty schema parameter selects DATABASE(), as before.
 func splitTable(table string) (schema string, tbl string) {
 	schema, tbl, qualified := SplitQualifiedTable(table)
 	if !qualified {

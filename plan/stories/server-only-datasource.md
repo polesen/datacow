@@ -1,6 +1,6 @@
 # Server-only datasource URLs browse and cross-query several databases
 
-- **slug:** `server-only-datasource` · **branch:** `feat/server-only-impl` · **depends on:** none
+- **slug:** `server-only-datasource` · **branch:** `story/server-only-datasource` · **depends on:** none
 - **size:** M — fits one session as four verifiable units (MySQL, Postgres,
   executor, CLI acceptance plus docs)
 - **touches:** core | docs

@@ -51,8 +51,11 @@ func TestPostgresServerOnly(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, writer, "DROP SCHEMA IF EXISTS dc_srvtest CASCADE")  //nolint:errcheck
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS public.dc_srv_parent") //nolint:errcheck
+		for _, stmt := range []string{"DROP SCHEMA IF EXISTS dc_srvtest CASCADE", "DROP TABLE IF EXISTS public.dc_srv_parent"} {
+			if _, err := queryExec(ctx, writer, stmt); err != nil {
+				t.Logf("cleanup %q: %v", stmt, err)
+			}
+		}
 	})
 
 	client := postgresClient(t)
@@ -85,7 +88,6 @@ func TestPostgresServerOnly(t *testing.T) {
 	if len(cols) != 2 || cols[0].Name != "id" || cols[1].Name != "label" {
 		t.Errorf("Describe(dc_srvtest.dc_widgets) = %+v, want [id label]", cols)
 	}
-	// A bare name still means public.
 	if cols, err = client.Describe(ctx, "dc_srv_parent"); err != nil || len(cols) != 2 {
 		t.Errorf("Describe bare dc_srv_parent = %+v, %v, want two columns", cols, err)
 	}
@@ -175,7 +177,6 @@ func TestPostgresServerOnly(t *testing.T) {
 		t.Errorf("dc_srvtest.dc_parts indexes = %+v, want dc_srvtest_parts_widget_idx", parts.Indexes)
 	}
 
-	// A server-only URL lands on the postgres database.
 	serverDSN := postgresServerOnlyDSN(t)
 	if insp := db.Inspect(serverDSN, db.ConnectOptions{}); insp.Database != "postgres" {
 		t.Errorf("Inspect(server-only) Database = %q, want postgres", insp.Database)

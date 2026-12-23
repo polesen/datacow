@@ -11,8 +11,6 @@ import (
 	"github.com/polesen/datacow/internal/core/db"
 )
 
-// mysqlServerOnlyInfo derives a no-database DSN and the named database from
-// TEST_MYSQL_DSN, in either native or mysql:// URL form.
 func mysqlServerOnlyInfo(t *testing.T) (string, string) {
 	t.Helper()
 	dsn := os.Getenv("TEST_MYSQL_DSN")
@@ -83,7 +81,9 @@ func TestExecutorQualifiedTableMySQLServerOnly(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		writer.Query(ctx, "DROP TABLE IF EXISTS ds_srv_products") //nolint:errcheck
+		if _, err := writer.Query(ctx, "DROP TABLE IF EXISTS ds_srv_products"); err != nil {
+			t.Logf("cleanup: %v", err)
+		}
 	})
 
 	client := connectDatasetDSN(t, serverDSN, false)
@@ -107,8 +107,6 @@ func TestExecutorQualifiedTableMySQLServerOnly(t *testing.T) {
 		t.Errorf("Query(%s) = total %v, %d rows, want two rows", qualified, result.TotalRows, len(result.Rows))
 	}
 
-	// A SQL dataset runs its qualified SQL verbatim under the subquery wrap;
-	// the server-only client has no default database, so a bare name would fail.
 	sqlDS := dataset.Dataset{
 		Name: "qualified_sql",
 		SQL:  "SELECT id, name FROM " + qualified,
@@ -121,8 +119,6 @@ func TestExecutorQualifiedTableMySQLServerOnly(t *testing.T) {
 		t.Errorf("SQL dataset total = %v, want 2", result.TotalRows)
 	}
 
-	// When the seeded sample database is present, a SQL dataset can join
-	// across databases with fully qualified names.
 	if rows, err := client.Query(ctx, "SELECT email FROM datacow_sample.users LIMIT 1"); err == nil && len(rows) > 0 {
 		crossDS := dataset.Dataset{
 			Name: "cross_db",
@@ -153,7 +149,9 @@ func TestExecutorQualifiedTablePostgres(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		client.Query(ctx, "DROP SCHEMA IF EXISTS dc_ds_srv CASCADE") //nolint:errcheck
+		if _, err := client.Query(ctx, "DROP SCHEMA IF EXISTS dc_ds_srv CASCADE"); err != nil {
+			t.Logf("cleanup: %v", err)
+		}
 	})
 
 	ex := dataset.NewExecutor(client)
@@ -183,13 +181,11 @@ func TestExecutorInvalidQualifiedTableNames(t *testing.T) {
 		}
 	}
 
-	// SQLite has no schema level to qualify with.
 	ds := dataset.Dataset{Name: "main.ds_products", Table: "main.ds_products"}
 	if _, err := ex.Columns(ctx, ds); err == nil || !strings.Contains(err.Error(), "not supported for sqlite") {
 		t.Errorf("Columns(main.ds_products) err = %v, want a sqlite rejection", err)
 	}
 
-	// A bare name still works on SQLite.
 	if _, err := ex.Columns(ctx, dataset.Dataset{Name: "ds_products", Table: "ds_products"}); err != nil {
 		t.Errorf("Columns(ds_products) on sqlite: %v", err)
 	}
