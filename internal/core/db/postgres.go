@@ -34,6 +34,11 @@ func newPostgresClient(dsn string, params connectParams) (Client, error) {
 	if params.cred.password != nil {
 		cfg.Password = *params.cred.password
 	}
+	// An absent database name would otherwise fall back to a database named
+	// after the user at connect time; server-only URLs land on postgres.
+	if cfg.Database == "" {
+		cfg.Database = "postgres"
+	}
 	if params.tls != nil {
 		if err := applyTLS(cfg, params.tls); err != nil {
 			return nil, err
@@ -50,6 +55,33 @@ func newPostgresClient(dsn string, params connectParams) (Client, error) {
 		}))
 	}
 	return &postgresClient{db: stdlib.OpenDB(*cfg, opts...)}, nil
+}
+
+// pgTableKey returns the catalog key for a table: bare in public, qualified
+// in every other user schema.
+func pgTableKey(schema string, table string) string {
+	if schema == "public" {
+		return table
+	}
+	return JoinQualifiedTable(schema, table)
+}
+
+// pgReferencedName returns the ReferencedTable form matching pgTableKey.
+func pgReferencedName(refSchema string, refTable string) string {
+	if refSchema == "public" || refSchema == "" {
+		return refTable
+	}
+	return JoinQualifiedTable(refSchema, refTable)
+}
+
+// pgSplitTable resolves a possibly qualified table argument to catalog
+// parameters: a bare name means the public schema, as before.
+func pgSplitTable(table string) (schema string, tbl string) {
+	schema, tbl, qualified := SplitQualifiedTable(table)
+	if !qualified {
+		return "public", table
+	}
+	return schema, tbl
 }
 
 func (c *postgresClient) Ping(ctx context.Context) error {
@@ -98,11 +130,12 @@ func applyTLS(cfg *pgx.ConnConfig, t *TLSConfig) error {
 
 func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT table_name, table_type
+		SELECT table_schema, table_name, table_type
 		FROM information_schema.tables
-		WHERE table_schema = 'public'
+		WHERE table_schema <> 'information_schema'
+		  AND table_schema NOT LIKE 'pg_%'
 		  AND table_type IN ('BASE TABLE', 'VIEW')
-		ORDER BY table_name
+		ORDER BY table_schema, table_name
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)
@@ -111,15 +144,15 @@ func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 
 	var entries []TableEntry
 	for rows.Next() {
-		var name, tableType string
-		if err := rows.Scan(&name, &tableType); err != nil {
+		var schema, name, tableType string
+		if err := rows.Scan(&schema, &name, &tableType); err != nil {
 			return nil, err
 		}
 		kind := KindTable
 		if tableType == "VIEW" {
 			kind = KindView
 		}
-		entries = append(entries, TableEntry{Name: name, Kind: kind})
+		entries = append(entries, TableEntry{Name: pgTableKey(schema, name), Kind: kind})
 	}
 	return entries, rows.Err()
 }
@@ -151,10 +184,11 @@ func (c *postgresClient) IntrospectSchema(ctx context.Context) ([]TableSchema, e
 
 func (c *postgresClient) introspectColumns(ctx context.Context) (map[string][]Column, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT table_name, column_name, data_type, is_nullable
+		SELECT table_schema, table_name, column_name, data_type, is_nullable
 		FROM information_schema.columns
-		WHERE table_schema = 'public'
-		ORDER BY table_name, ordinal_position
+		WHERE table_schema <> 'information_schema'
+		  AND table_schema NOT LIKE 'pg_%'
+		ORDER BY table_schema, table_name, ordinal_position
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("introspect columns: %w", err)
@@ -163,32 +197,36 @@ func (c *postgresClient) introspectColumns(ctx context.Context) (map[string][]Co
 
 	cols := map[string][]Column{}
 	for rows.Next() {
-		var table string
+		var schema, table string
 		var col Column
 		var isNullable string
-		if err := rows.Scan(&table, &col.Name, &col.Type, &isNullable); err != nil {
+		if err := rows.Scan(&schema, &table, &col.Name, &col.Type, &isNullable); err != nil {
 			return nil, err
 		}
 		col.Nullable = isNullable == "YES"
-		cols[table] = append(cols[table], col)
+		key := pgTableKey(schema, table)
+		cols[key] = append(cols[key], col)
 	}
 	return cols, rows.Err()
 }
 
 func (c *postgresClient) introspectForeignKeys(ctx context.Context) (map[string][]ForeignKey, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT rel.relname AS table_name, a.attname AS column_name,
-		       ref.relname AS ref_table, ra.attname AS ref_col
+		SELECT n.nspname AS table_schema, rel.relname AS table_name, a.attname AS column_name,
+		       rn.nspname AS ref_schema, ref.relname AS ref_table, ra.attname AS ref_col
 		FROM pg_constraint con
 		JOIN pg_class rel ON rel.oid = con.conrelid
 		JOIN pg_namespace n ON n.oid = rel.relnamespace
 		JOIN pg_class ref ON ref.oid = con.confrelid
+		JOIN pg_namespace rn ON rn.oid = ref.relnamespace
 		JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
 		JOIN LATERAL unnest(con.confkey) WITH ORDINALITY AS rk(attnum, ord) ON rk.ord = k.ord
 		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
 		JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = rk.attnum
-		WHERE con.contype = 'f' AND n.nspname = 'public'
-		ORDER BY rel.relname, a.attname
+		WHERE con.contype = 'f'
+		  AND n.nspname <> 'information_schema'
+		  AND n.nspname NOT LIKE 'pg_%'
+		ORDER BY n.nspname, rel.relname, a.attname
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("introspect foreign keys: %w", err)
@@ -197,27 +235,30 @@ func (c *postgresClient) introspectForeignKeys(ctx context.Context) (map[string]
 
 	fks := map[string][]ForeignKey{}
 	for rows.Next() {
-		var table string
+		var schema, table, refSchema string
 		var fk ForeignKey
-		if err := rows.Scan(&table, &fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		if err := rows.Scan(&schema, &table, &fk.Column, &refSchema, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
 			return nil, err
 		}
-		fks[table] = append(fks[table], fk)
+		fk.ReferencedTable = pgReferencedName(refSchema, fk.ReferencedTable)
+		key := pgTableKey(schema, table)
+		fks[key] = append(fks[key], fk)
 	}
 	return fks, rows.Err()
 }
 
 func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT t.relname AS table_name, i.relname AS index_name,
+		SELECT n.nspname AS table_schema, t.relname AS table_name, i.relname AS index_name,
 		       ix.indisunique AS is_unique, a.attname AS column_name
 		FROM pg_class t
 		JOIN pg_namespace n ON n.oid = t.relnamespace
 		JOIN pg_index ix ON ix.indrelid = t.oid
 		JOIN pg_class i ON i.oid = ix.indexrelid
 		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
-		WHERE n.nspname = 'public'
-		ORDER BY t.relname, i.relname, array_position(ix.indkey, a.attnum)
+		WHERE n.nspname <> 'information_schema'
+		  AND n.nspname NOT LIKE 'pg_%'
+		ORDER BY n.nspname, t.relname, i.relname, array_position(ix.indkey, a.attnum)
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("introspect indexes: %w", err)
@@ -226,12 +267,12 @@ func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]In
 
 	b := &indexBuilder{}
 	for rows.Next() {
-		var table, name, column string
+		var schema, table, name, column string
 		var unique bool
-		if err := rows.Scan(&table, &name, &unique, &column); err != nil {
+		if err := rows.Scan(&schema, &table, &name, &unique, &column); err != nil {
 			return nil, err
 		}
-		b.add(table, name, unique, column)
+		b.add(pgTableKey(schema, table), name, unique, column)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -240,6 +281,7 @@ func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]In
 }
 
 func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, error) {
+	schema, tbl := pgSplitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT
 			i.relname                       AS index_name,
@@ -251,10 +293,10 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 		JOIN pg_index ix     ON ix.indrelid = t.oid
 		JOIN pg_class i      ON i.oid = ix.indexrelid
 		JOIN pg_attribute a  ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
-		WHERE n.nspname = 'public'
-		  AND t.relname = $1
+		WHERE n.nspname = $1
+		  AND t.relname = $2
 		ORDER BY i.relname, ord
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("indexes %s: %w", table, err)
 	}
@@ -293,13 +335,14 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 }
 
 func (c *postgresClient) Describe(ctx context.Context, table string) ([]Column, error) {
+	schema, tbl := pgSplitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT column_name, data_type, is_nullable
 		FROM information_schema.columns
-		WHERE table_schema = 'public'
-		  AND table_name = $1
+		WHERE table_schema = $1
+		  AND table_name = $2
 		ORDER BY ordinal_position
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("describe %s: %w", table, err)
 	}
@@ -319,23 +362,26 @@ func (c *postgresClient) Describe(ctx context.Context, table string) ([]Column, 
 }
 
 func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]ForeignKey, error) {
+	schema, tbl := pgSplitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT a.attname AS column_name,
+		       rn.nspname AS ref_schema,
 		       ref.relname AS referenced_table,
 		       ra.attname AS referenced_column
 		FROM pg_constraint con
 		JOIN pg_class rel ON rel.oid = con.conrelid
 		JOIN pg_namespace n ON n.oid = rel.relnamespace
 		JOIN pg_class ref ON ref.oid = con.confrelid
+		JOIN pg_namespace rn ON rn.oid = ref.relnamespace
 		JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
 		JOIN LATERAL unnest(con.confkey) WITH ORDINALITY AS rk(attnum, ord) ON rk.ord = k.ord
 		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
 		JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = rk.attnum
 		WHERE con.contype = 'f'
-		  AND n.nspname = 'public'
-		  AND rel.relname = $1
+		  AND n.nspname = $1
+		  AND rel.relname = $2
 		ORDER BY a.attname
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("foreign keys %s: %w", table, err)
 	}
@@ -344,15 +390,18 @@ func (c *postgresClient) ForeignKeys(ctx context.Context, table string) ([]Forei
 	var fks []ForeignKey
 	for rows.Next() {
 		var fk ForeignKey
-		if err := rows.Scan(&fk.Column, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
+		var refSchema string
+		if err := rows.Scan(&fk.Column, &refSchema, &fk.ReferencedTable, &fk.ReferencedColumn); err != nil {
 			return nil, err
 		}
+		fk.ReferencedTable = pgReferencedName(refSchema, fk.ReferencedTable)
 		fks = append(fks, fk)
 	}
 	return fks, rows.Err()
 }
 
 func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
+	schema, tbl := pgSplitTable(table)
 	rows, err := queryContext(ctx, c.db, `
 		SELECT kcu.column_name
 		FROM information_schema.table_constraints AS tc
@@ -361,10 +410,10 @@ func (c *postgresClient) PrimaryKeyColumns(ctx context.Context, table string) ([
 			AND tc.table_schema    = kcu.table_schema
 			AND tc.table_name      = kcu.table_name
 		WHERE tc.constraint_type = 'PRIMARY KEY'
-		  AND tc.table_schema    = 'public'
-		  AND tc.table_name      = $1
+		  AND tc.table_schema    = $1
+		  AND tc.table_name      = $2
 		ORDER BY kcu.ordinal_position
-	`, table)
+	`, schema, tbl)
 	if err != nil {
 		return nil, fmt.Errorf("primary key %s: %w", table, err)
 	}
@@ -432,6 +481,7 @@ func (c *postgresClient) Close() error {
 }
 
 func (c *postgresClient) TableStats(ctx context.Context, table string) (TableStats, error) {
+	schema, tbl := pgSplitTable(table)
 	row := queryRowContext(ctx, c.db, `
 		SELECT
 			c.reltuples::bigint                    AS row_estimate,
@@ -444,10 +494,10 @@ func (c *postgresClient) TableStats(ctx context.Context, table string) (TableSta
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
-		WHERE n.nspname = 'public'
-		  AND c.relname = $1
+		WHERE n.nspname = $1
+		  AND c.relname = $2
 		  AND c.relkind = 'r'
-	`, table)
+	`, schema, tbl)
 
 	var rowEst int64
 	var totalBytes, tableBytes, indexBytes int64
