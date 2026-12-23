@@ -235,6 +235,15 @@ var inputCursorCases = map[string]func(t *testing.T){
 
 		assertCursorPrefix(t, m.View(), m.InputCursor(), "Save as: users-name.txt")
 	},
+	"DatabasePickerModel": func(t *testing.T) {
+		m := views.NewDatabasePickerModel(testTheme(), []views.TableGroup{
+			{Name: "shop", Count: 2}, {Name: "blog", Count: 1},
+		}, "", 3)
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		m, _ = m.Focus()
+
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "│> ")
+	},
 	"GotoModel": func(t *testing.T) {
 		m := views.NewGotoModel(testTheme(), makeTestCache(), nil)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})

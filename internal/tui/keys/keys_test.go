@@ -52,7 +52,7 @@ func TestFooterPriority(t *testing.T) {
 		scope keys.Scope
 		want  []string
 	}{
-		{keys.ScopeTables, []string{"↵", "/", "i"}},
+		{keys.ScopeTables, []string{"↵", "/", "d"}},
 		{keys.ScopeRowBrowser, []string{"f", "s", "x"}},
 		{keys.ScopeSQL, []string{"↑/k", "↓/j", "tab"}},
 		{keys.ScopeQueryLog, []string{"↑/k", "↓/j", "s"}},

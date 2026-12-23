@@ -24,6 +24,12 @@ type ErrMsg struct{ Err error }
 
 type TablesLoadedMsg []dataset.Dataset
 
+// TableGroup is one database or schema qualifier in the table list.
+type TableGroup struct {
+	Name  string
+	Count int
+}
+
 // ExpansionLoadedMsg carries the columns + FKs for a dataset's expanded view.
 type ExpansionLoadedMsg struct {
 	Idx  int
