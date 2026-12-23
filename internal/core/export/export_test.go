@@ -84,9 +84,9 @@ func TestExporter_ExportCSV(t *testing.T) {
 
 	path := tempFile(t, "datacow_test_*.csv")
 
-	var progress []int
-	err := exp.Export(context.Background(), ds, dataset.QueryOptions{}, export.FormatCSV, path, func(n int) {
-		progress = append(progress, n)
+	var progress []dataset.Progress
+	err := exp.Export(context.Background(), ds, dataset.QueryOptions{}, export.FormatCSV, path, func(p dataset.Progress) {
+		progress = append(progress, p)
 	})
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -120,8 +120,8 @@ func TestExporter_ExportCSV(t *testing.T) {
 	if len(progress) == 0 {
 		t.Error("progress callback never called")
 	}
-	if progress[len(progress)-1] != 3 {
-		t.Errorf("expected final progress 3, got %d", progress[len(progress)-1])
+	if last := progress[len(progress)-1]; last.Phase != dataset.PhaseFinishing || last.Rows != 3 {
+		t.Errorf("expected final progress {finishing 3}, got %+v", last)
 	}
 }
 
@@ -167,9 +167,9 @@ func TestExporter_ExportExcel(t *testing.T) {
 
 	path := tempFile(t, "datacow_test_*.xlsx")
 
-	var finalProgress int
-	if err := exp.Export(context.Background(), ds, dataset.QueryOptions{}, export.FormatExcel, path, func(n int) {
-		finalProgress = n
+	var finalProgress dataset.Progress
+	if err := exp.Export(context.Background(), ds, dataset.QueryOptions{}, export.FormatExcel, path, func(p dataset.Progress) {
+		finalProgress = p
 	}); err != nil {
 		t.Fatalf("Export Excel: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestExporter_ExportExcel(t *testing.T) {
 	if info.Size() == 0 {
 		t.Error("excel file is empty")
 	}
-	if finalProgress != 3 {
-		t.Errorf("expected progress 3, got %d", finalProgress)
+	if finalProgress.Phase != dataset.PhaseFinishing || finalProgress.Rows != 3 {
+		t.Errorf("expected finishing progress for 3 rows, got %+v", finalProgress)
 	}
 }

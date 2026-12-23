@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -94,10 +95,10 @@ type localSearchFlashExpiredMsg struct{}
 
 // exportEvent is sent by the export goroutine to report progress and completion.
 type exportEvent struct {
-	n    int    // rows written so far
-	done bool   // true when export is finished
-	path string // set on successful completion
-	err  error  // set on error completion
+	progress dataset.Progress
+	done     bool
+	path     string
+	err      error
 }
 
 // savedLevel holds the complete state for one ancestor level of the drill-down stack.
@@ -155,7 +156,9 @@ type RowBrowserModel struct {
 	localSearch         LocalSearchState
 	localSearchOffset   int
 	localSearchFlashing bool
-	exportProgress      int
+	exportProgress      int64
+	exportPhase         dataset.Phase
+	exportStarted       time.Time
 	statusMsg           string
 	exporter            *export.Exporter
 	exportCh            chan exportEvent
@@ -657,7 +660,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
-		if m.loading {
+		if m.loading || m.mode == modeExporting {
 			m.spinner, cmd = m.spinner.Update(msg)
 		}
 		return m, cmd
@@ -733,12 +736,16 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		return m, nil
 
 	case exportEvent:
-		m.exportProgress = msg.n
+		m.exportProgress = msg.progress.Rows
+		m.exportPhase = msg.progress.Phase
 		if msg.done {
-			if msg.err != nil {
+			switch {
+			case errors.Is(msg.err, context.Canceled):
+				m.statusMsg = "Export cancelled"
+			case msg.err != nil:
 				m.statusMsg = "Export failed: " + msg.err.Error()
-			} else {
-				m.statusMsg = fmt.Sprintf("Exported %s rows → %s", formatCount(int64(msg.n)), msg.path)
+			default:
+				m.statusMsg = fmt.Sprintf("Exported %s rows → %s", formatCount(msg.progress.Rows), msg.path)
 			}
 			m.mode = modeNormal
 			m.exportCh = nil
@@ -1545,6 +1552,8 @@ func (m RowBrowserModel) startExport(format export.Format) (RowBrowserModel, tea
 	ch := make(chan exportEvent, 20)
 	m.exportCh = ch
 	m.exportProgress = 0
+	m.exportPhase = dataset.PhaseQuerying
+	m.exportStarted = time.Now()
 	m.mode = modeExporting
 	m.statusMsg = ""
 
@@ -1553,22 +1562,22 @@ func (m RowBrowserModel) startExport(format export.Format) (RowBrowserModel, tea
 
 	go func() {
 		defer cancel()
-		total := 0
-		err := ex.Export(ctx, m.ds, opts, format, path, func(n int) {
-			total = n
+		var total int64
+		err := ex.Export(ctx, m.ds, opts, format, path, func(p dataset.Progress) {
+			total = p.Rows
 			select {
-			case ch <- exportEvent{n: n}:
+			case ch <- exportEvent{progress: p}:
 			default:
 			}
 		})
 		if err != nil {
-			ch <- exportEvent{done: true, err: err}
+			ch <- exportEvent{done: true, err: err, progress: dataset.Progress{Rows: total}}
 		} else {
-			ch <- exportEvent{done: true, path: path, n: total}
+			ch <- exportEvent{done: true, path: path, progress: dataset.Progress{Phase: dataset.PhaseFinishing, Rows: total}}
 		}
 	}()
 
-	return m, func() tea.Msg { return <-ch }
+	return m, tea.Batch(m.spinner.Tick, func() tea.Msg { return <-ch })
 }
 
 // --- Accessors ---
@@ -1725,7 +1734,24 @@ func (m RowBrowserModel) NeedsTabKey() bool {
 }
 
 func (m RowBrowserModel) exportProgressText() string {
-	return fmt.Sprintf("Exporting... %s rows written", formatCount(int64(m.exportProgress)))
+	elapsed := int64(0)
+	if !m.exportStarted.IsZero() {
+		elapsed = int64(time.Since(m.exportStarted).Seconds())
+	}
+	return fmt.Sprintf("%s %s... %s rows written · %ds", m.spinner.View(), exportPhaseLabel(m.exportPhase), formatCount(m.exportProgress), elapsed)
+}
+
+func exportPhaseLabel(p dataset.Phase) string {
+	switch p {
+	case dataset.PhaseQuerying:
+		return "Querying"
+	case dataset.PhaseWriting:
+		return "Writing"
+	case dataset.PhaseFinishing:
+		return "Finishing"
+	default:
+		return "Unknown"
+	}
 }
 
 // StatusLine is the transient row-browser message shown in the app footer.

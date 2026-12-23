@@ -137,7 +137,7 @@ datacow commands list [-o table|json|jsonl]
 | Export formats | `-o` or the extension | `.csv`, `.tsv`, `.xlsx`, `.json`, `.jsonl`, `.ndjson`, or `-o table`; an explicit `-o` wins | `TestExportOutputFormat`, `TestAC_CLI13_ExportCommand` |
 | Query export flag | `query --export PATH` | Same writer and formats as `export`, from the query command | `TestQueryExportFile`, `scripts/verify-cli.sh` |
 | Export atomicity | failed, interrupted, or concurrent export | Existing destination keeps its bytes, no temp file remains, overlapping exports never mix rows | `TestExportFile*`, `TestConcurrent*`, `TestAC_CLI05_InterruptedExportRemovesPartialFile` |
-| Export progress | `export` or `--export` on a terminal | One final `exported N rows to PATH` line on stderr; silent when piped | `TestReportExport` |
+| Export progress | `export`, `--export`, or `query` output on a terminal; `--progress=on|off|auto` overrides | Live querying/writing/finishing progress with a row count on stderr, then one final `exported N rows to PATH` line for file exports; silent when piped unless `--progress=on` | `TestReportExport`, `TestProgressReporter*`, `TestParseProgressMode` |
 | Export parity | `-o csv` vs the TUI export | Byte-identical CSV for the same dataset and filters | `TestAC_CLI06_CSVParityWithExporter`, `scripts/verify-cli.sh` |
 | Interrupted export | Ctrl-C during `--export` | Partial file removed, exit non-zero | `TestAC_CLI05_InterruptedExportRemovesPartialFile`, `scripts/verify-cli.sh` |
 | Pipe policy | stdout is not a TTY | JSON lines with no row cap; a terminal gets a table capped at 100, and a file export is never capped | `TestAC_CLI03_TTYPipePolicy`, `TestQueryCSVOnTerminalHasNoCap` |

@@ -16,6 +16,7 @@ var (
 	_ Introspector        = (*mysqlClient)(nil)
 	_ StatsProvider       = (*mysqlClient)(nil)
 	_ QueryColumnProvider = (*mysqlClient)(nil)
+	_ RowStreamer         = (*mysqlClient)(nil)
 )
 
 type mysqlClient struct {
@@ -451,34 +452,20 @@ func (c *mysqlClient) PrimaryKeyColumns(ctx context.Context, table string) ([]st
 }
 
 func (c *mysqlClient) Query(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
+	stream, err := c.QueryStream(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stream.Close() }()
+	return collectStream(stream)
+}
+
+func (c *mysqlClient) QueryStream(ctx context.Context, query string, args ...any) (RowStream, error) {
 	rows, err := queryContext(ctx, c.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-
-	var result []map[string]any
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, err
-		}
-		row := make(map[string]any, len(cols))
-		for i, col := range cols {
-			row[col] = vals[i]
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
+	return newSQLRowStream(rows)
 }
 
 func (c *mysqlClient) QueryColumnNames(ctx context.Context, query string, args ...any) ([]string, error) {
