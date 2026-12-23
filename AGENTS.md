@@ -302,7 +302,9 @@ Work lives in `plan/`:
 - **`plan/stories/`** — scoped, ready to hand to an agent; start from `_template.md`
 - **`plan/later/`** — parked ideas, not commitments
 - **`docs/HISTORY.md`** — append-only record of shipped stories; detail in
-  `docs/history/`
+  `docs/history/`. A story created and implemented in the same PR lands
+  directly in `docs/history/` as that PR's last commit. `plan/stories/` holds
+  only stories no PR has shipped yet.
 
 A story is a self-contained brief. Include acceptance criteria and an explicit
 **What NOT to change** section. Update the story when the implementation diverges

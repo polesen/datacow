@@ -43,7 +43,10 @@ A step you deliberately skip stays in the list with a `skip: <reason>` line.
     user-visible behaviour, add or update the matching `TestAC_*` test. There is
     no hard count; use judgement.
 14. If the story came from `plan/stories/`, compare it with what was built. Update
-    it when it diverged. When the work is merged, move it to
-    `docs/history/<slug>.md` and append one line to `docs/HISTORY.md`.
+    it when it diverged. Land it in history within this same PR, as the last
+    commit before merge: move it to `docs/history/<NNNN-slug>.md` with a
+    Shipped/PR header (fill the PR number in after `gh pr create`) and append
+    one line to `docs/HISTORY.md`. A shipped story never stays in
+    `plan/stories/` after merge, and no agent runs after merge to move it.
 15. Run pstack's **Opening a PR** playbook. Let pstack choose the PR body,
     review flow, and merge-readiness steps.
