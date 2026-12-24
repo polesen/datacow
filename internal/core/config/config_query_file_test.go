@@ -393,3 +393,216 @@ queries_dir: no_such_dir
 		t.Errorf("error = %q, want it to name queries_dir and its value", err)
 	}
 }
+
+func TestLoad_PerDatasourceQueriesDirDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	prodQueries := filepath.Join(dir, "prodqueries")
+	mustMkdir(t, prodQueries)
+	writeFile(t, prodQueries, "a_first.sql", "SELECT first\n")
+	writeFile(t, prodQueries, "b_second.sql", "SELECT second\n")
+
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: prodqueries
+`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Datasets) != 2 {
+		t.Fatalf("expected 2 discovered datasets, got %+v", cfg.Datasets)
+	}
+	for i, want := range []struct{ name, sql string }{
+		{"a_first", "SELECT first\n"},
+		{"b_second", "SELECT second\n"},
+	} {
+		ds := cfg.Datasets[i]
+		if ds.Name != want.name || ds.SQL != want.sql {
+			t.Errorf("dataset %d = %+v, want name %q sql %q", i, ds, want.name, want.sql)
+		}
+		if ds.Datasource != "prod" {
+			t.Errorf("dataset %d datasource = %q, want prod", i, ds.Datasource)
+		}
+		if wantFile := filepath.Join("prodqueries", want.name+".sql"); ds.QueryFile != wantFile {
+			t.Errorf("dataset %d query_file = %q, want %q", i, ds.QueryFile, wantFile)
+		}
+	}
+}
+
+func TestLoad_PerDatasourceQueriesDirSameStemBothKept(t *testing.T) {
+	dir := t.TempDir()
+	prodQueries := filepath.Join(dir, "prodq")
+	stagingQueries := filepath.Join(dir, "stageq")
+	mustMkdir(t, prodQueries)
+	mustMkdir(t, stagingQueries)
+	writeFile(t, prodQueries, "shared.sql", "SELECT prod_shared\n")
+	writeFile(t, stagingQueries, "shared.sql", "SELECT staging_shared\n")
+
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: prodq
+  - name: staging
+    connection_string: "sqlite:///staging.db"
+    queries_dir: stageq
+`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Datasets) != 2 {
+		t.Fatalf("expected both scoped datasets, got %+v", cfg.Datasets)
+	}
+	byDatasource := map[string]config.DatasetConfig{}
+	for _, ds := range cfg.Datasets {
+		byDatasource[ds.Datasource] = ds
+	}
+	prod, staging := byDatasource["prod"], byDatasource["staging"]
+	if prod.Name != "shared" || prod.SQL != "SELECT prod_shared\n" || prod.QueryFile != filepath.Join("prodq", "shared.sql") {
+		t.Errorf("prod dataset = %+v", prod)
+	}
+	if staging.Name != "shared" || staging.SQL != "SELECT staging_shared\n" || staging.QueryFile != filepath.Join("stageq", "shared.sql") {
+		t.Errorf("staging dataset = %+v", staging)
+	}
+}
+
+func TestLoad_PerDatasourceQueriesDirExplicitOverlap(t *testing.T) {
+	cases := []struct {
+		name    string
+		scoped  string
+		wantLen int
+	}{
+		{"same scope wins", "    datasource: prod\n", 1},
+		{"other scope does not block", "    datasource: staging\n", 2},
+		{"unscoped blocks", "", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			prodQueries := filepath.Join(dir, "prodq")
+			mustMkdir(t, prodQueries)
+			writeFile(t, prodQueries, "shared.sql", "SELECT discovered\n")
+			path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: prodq
+  - name: staging
+    connection_string: "sqlite:///staging.db"
+
+datasets:
+  - name: shared
+`+tc.scoped+`    table: orders
+`)
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if len(cfg.Datasets) != tc.wantLen {
+				t.Fatalf("expected %d datasets, got %+v", tc.wantLen, cfg.Datasets)
+			}
+			explicit := cfg.Datasets[0]
+			if explicit.Table != "orders" || explicit.SQL != "" {
+				t.Errorf("explicit dataset = %+v, want the table entry to win first", explicit)
+			}
+			if tc.wantLen == 2 {
+				discovered := cfg.Datasets[1]
+				if discovered.Datasource != "prod" || discovered.SQL != "SELECT discovered\n" || discovered.QueryFile != filepath.Join("prodq", "shared.sql") {
+					t.Errorf("discovered dataset = %+v, want prod scoped file entry", discovered)
+				}
+			}
+		})
+	}
+}
+
+func TestLoad_PerDatasourceQueriesDirMissingErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: no_such_prod_dir
+`)
+	_, err := config.Load(path)
+	if err == nil {
+		t.Fatal("expected error for a missing per-datasource queries_dir")
+	}
+	for _, want := range []string{"datasource", `"prod"`, "queries_dir", "no_such_prod_dir"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
+	}
+}
+
+func TestSaveLoad_PerDatasourceQueriesDirRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	prodQueries := filepath.Join(dir, "prodq")
+	mustMkdir(t, prodQueries)
+	writeFile(t, prodQueries, "prod_only.sql", "SELECT marker_prod_only\n")
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: prodq
+`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := config.Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	text := readText(t, path)
+	if !strings.Contains(text, "queries_dir: prodq") {
+		t.Errorf("saved YAML lost the per-datasource queries_dir:\n%s", text)
+	}
+	if strings.Contains(text, "prod_only") || strings.Contains(text, "marker_prod_only") {
+		t.Errorf("saved YAML carries the discovered dataset or its SQL:\n%s", text)
+	}
+
+	reloaded, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load after Save: %v", err)
+	}
+	if len(reloaded.Datasources) != 1 || reloaded.Datasources[0].QueriesDir != "prodq" {
+		t.Fatalf("reloaded datasources = %+v, want queries_dir prodq preserved", reloaded.Datasources)
+	}
+	if len(reloaded.Datasets) != 1 || reloaded.Datasets[0].Datasource != "prod" || reloaded.Datasets[0].SQL != "SELECT marker_prod_only\n" {
+		t.Fatalf("reloaded datasets = %+v, want the discovered prod dataset back", reloaded.Datasets)
+	}
+}
+
+func TestUpdateDatasetSQL_AmbiguousPerDatasourceWritesNeither(t *testing.T) {
+	dir := t.TempDir()
+	prodQueries := filepath.Join(dir, "prodq")
+	stagingQueries := filepath.Join(dir, "stageq")
+	mustMkdir(t, prodQueries)
+	mustMkdir(t, stagingQueries)
+	prodPath := writeFile(t, prodQueries, "shared.sql", "SELECT prod_before\n")
+	stagingPath := writeFile(t, stagingQueries, "shared.sql", "SELECT staging_before\n")
+	path := writeFile(t, dir, "datacow.yaml", `
+datasources:
+  - name: prod
+    connection_string: "sqlite:///prod.db"
+    queries_dir: prodq
+  - name: staging
+    connection_string: "sqlite:///staging.db"
+    queries_dir: stageq
+`)
+	err := config.UpdateDatasetSQL(path, "shared", "SELECT updated\n")
+	if err == nil {
+		t.Fatal("expected an ambiguity error")
+	}
+	if !strings.Contains(err.Error(), "shared") || !strings.Contains(err.Error(), "ambiguous") {
+		t.Errorf("error = %q, want it to name the dataset as ambiguous", err)
+	}
+	if got := readText(t, prodPath); got != "SELECT prod_before\n" {
+		t.Errorf("prod query file = %q, want unchanged", got)
+	}
+	if got := readText(t, stagingPath); got != "SELECT staging_before\n" {
+		t.Errorf("staging query file = %q, want unchanged", got)
+	}
+}

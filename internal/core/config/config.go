@@ -23,6 +23,7 @@ type DatasourceConfig struct {
 	Name                string         `yaml:"name"`
 	Description         string         `yaml:"description,omitempty"`
 	ConnectionString    string         `yaml:"connection_string"`
+	QueriesDir          string         `yaml:"queries_dir,omitempty"`
 	SchemaOnly          bool           `yaml:"schema_only,omitempty"`
 	SchemaQueryInterval *time.Duration `yaml:"schema_query_interval,omitempty"`
 	PasswordEnv         string         `yaml:"password_env,omitempty"`
@@ -197,8 +198,16 @@ func Load(path string) (*Config, error) {
 		ds.SQL = content
 	}
 
+	for _, ds := range cfg.Datasources {
+		if ds.QueriesDir == "" {
+			continue
+		}
+		if err := discoverQueries(&cfg, path, ds.QueriesDir, ds.Name); err != nil {
+			return nil, err
+		}
+	}
 	if cfg.QueriesDir != "" {
-		if err := discoverQueries(&cfg, path); err != nil {
+		if err := discoverQueries(&cfg, path, cfg.QueriesDir, ""); err != nil {
 			return nil, err
 		}
 	}
@@ -239,23 +248,24 @@ func readQueryFile(datasetName, queryFile, resolved string) (string, error) {
 	return content, nil
 }
 
-// discoverQueries appends one dataset per .sql file in cfg.QueriesDir to cfg.
-// Files are visited in sorted order. Directory entries, dotfiles, and names
-// not ending in .sql are skipped. A file whose stem matches an explicit
-// dataset name is skipped; the explicit entry wins. Discovered datasets are
-// unscoped, like any dataset with an empty datasource.
-func discoverQueries(cfg *Config, configPath string) error {
-	dir, err := resolveConfigPath(configPath, cfg.QueriesDir)
+func scopesOverlap(a, b string) bool {
+	return a == "" || b == "" || a == b
+}
+
+func discoverQueries(cfg *Config, configPath, queriesDir, scope string) error {
+	label := func(err error) error {
+		if scope == "" {
+			return fmt.Errorf("queries_dir %q: %w", queriesDir, err)
+		}
+		return fmt.Errorf("datasource %q: queries_dir %q: %w", scope, queriesDir, err)
+	}
+	dir, err := resolveConfigPath(configPath, queriesDir)
 	if err != nil {
-		return fmt.Errorf("queries_dir %q: %w", cfg.QueriesDir, err)
+		return label(err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("queries_dir %q: %w", cfg.QueriesDir, err)
-	}
-	explicit := make(map[string]bool, len(cfg.Datasets))
-	for _, ds := range cfg.Datasets {
-		explicit[ds.Name] = true
+		return label(err)
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -263,16 +273,24 @@ func discoverQueries(cfg *Config, configPath string) error {
 			continue
 		}
 		stem := strings.TrimSuffix(name, ".sql")
-		if explicit[stem] {
+		overlaps := false
+		for _, existing := range cfg.Datasets {
+			if existing.Name == stem && scopesOverlap(existing.Datasource, scope) {
+				overlaps = true
+				break
+			}
+		}
+		if overlaps {
 			continue
 		}
-		queryFile := filepath.Join(cfg.QueriesDir, name)
+		queryFile := filepath.Join(queriesDir, name)
 		content, err := readQueryFile(stem, queryFile, filepath.Join(dir, name))
 		if err != nil {
 			return err
 		}
 		cfg.Datasets = append(cfg.Datasets, DatasetConfig{
 			Name:       stem,
+			Datasource: scope,
 			QueryFile:  queryFile,
 			SQL:        content,
 			discovered: true,
@@ -443,17 +461,30 @@ func AppendPerspective(path, datasource, tableName string, p PerspectiveConfig) 
 // discovered, writes the new SQL to that file and leaves the YAML untouched,
 // so editing never inlines file SQL into the config. Any other SQL dataset
 // keeps its SQL inline in YAML. Returns an error if no matching SQL-bearing
-// dataset exists or if I/O fails.
+// dataset exists, if several matches would write to different targets, or
+// if I/O fails.
 func UpdateDatasetSQL(path, datasetName, newSQL string) error {
 	cfg, err := Load(path)
 	if err != nil {
 		return err
 	}
 	idx := -1
+	target := ""
 	for i, ds := range cfg.Datasets {
-		if ds.Name == datasetName && (ds.SQL != "" || ds.QueryFile != "") {
+		if ds.Name != datasetName || (ds.SQL == "" && ds.QueryFile == "") {
+			continue
+		}
+		matchTarget := "inline"
+		if ds.QueryFile != "" {
+			matchTarget = "file:" + ds.QueryFile
+		}
+		if idx < 0 {
 			idx = i
-			break
+			target = matchTarget
+			continue
+		}
+		if matchTarget != target {
+			return fmt.Errorf("ambiguous dataset %q: multiple sql datasets with different targets", datasetName)
 		}
 	}
 	if idx < 0 {
