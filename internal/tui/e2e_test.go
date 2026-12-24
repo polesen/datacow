@@ -551,7 +551,8 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 	app.waitFor("dg03-scoped", func(s string) bool {
 		return strings.Contains(s, "db e2e_dgshop · 2") &&
 			strings.Contains(s, "d change · esc all") &&
-			strings.Contains(s, "e2e_dgshop.orders") &&
+			strings.Contains(s, "orders") &&
+			!strings.Contains(s, "e2e_dgshop.orders") &&
 			!strings.Contains(s, "e2e_dgblog")
 	}, 10*time.Second)
 

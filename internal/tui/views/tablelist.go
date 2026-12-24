@@ -1497,6 +1497,26 @@ func (m TableListModel) View() string {
 	return prefix + content
 }
 
+func (m TableListModel) nameWithoutRedundantQualifier(ds dataset.Dataset, group string) string {
+	if m.scope == "" && (group == "" || m.filterQuery != "") {
+		return ds.Name
+	}
+	prefix, table, qualified := db.SplitQualifiedTable(ds.Name)
+	if !qualified {
+		return ds.Name
+	}
+	if m.scope != "" {
+		if prefix != m.scope {
+			return ds.Name
+		}
+		return table
+	}
+	if prefix != group {
+		return ds.Name
+	}
+	return table
+}
+
 func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 	i := ln.datasetIdx
 	ds := m.datasets[i]
@@ -1510,7 +1530,7 @@ func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 
 	// Perspectives use a distinct prefix and badge — no expand indicator.
 	if ds.Kind == dataset.KindPerspective {
-		return m.renderPerspectiveRow(i, ds, indent)
+		return m.renderPerspectiveRow(i, ds, ln.group)
 	}
 
 	badge := datasetKindBadge(ds.Kind)
@@ -1519,7 +1539,7 @@ func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 		badgeW = runewidth.StringWidth(badge) + 1 // leading space
 	}
 
-	name := runewidth.Truncate(ds.Name, maxNameWidth, "…")
+	name := runewidth.Truncate(m.nameWithoutRedundantQualifier(ds, ln.group), maxNameWidth, "…")
 	nameWidth := min(max(m.width-margin*2, 10), maxNameWidth)
 
 	selected := m.groupCursor == "" && i == m.cursor
@@ -1604,15 +1624,19 @@ func (m TableListModel) renderGroupRow(ln visibleLine) string {
 }
 
 // renderPerspectiveRow renders a KindPerspective dataset row with ⊙ prefix and [P] badge.
-func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset, groupIndent string) string {
+func (m TableListModel) renderPerspectiveRow(i int, ds dataset.Dataset, group string) string {
 	const maxNameWidth = 40
+	groupIndent := ""
+	if group != "" {
+		groupIndent = "  "
+	}
 	indent := groupIndent + "  ⊙ "
 	badge := datasetKindBadge(ds.Kind)
 	badgeW := runewidth.StringWidth(badge) + 1
 	indentW := runewidth.StringWidth(indent)
 
 	available := max(m.width-indentW-badgeW-1, 4)
-	name := runewidth.Truncate(ds.Name, maxNameWidth, "…")
+	name := runewidth.Truncate(m.nameWithoutRedundantQualifier(ds, group), maxNameWidth, "…")
 	selected := m.groupCursor == "" && i == m.cursor
 
 	if !selected && m.filterQuery != "" {
