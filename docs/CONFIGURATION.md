@@ -26,6 +26,7 @@ query_log: ~/.datacow/queries.jsonl   # optional
 datasources:                          # named connections
   - name: production
     connection_string: postgres://datacow@db.internal:5432/app
+    queries_dir: prod_queries         # optional: .sql files scoped to this datasource
 
 datasets:                             # optional named views
   - name: recent_orders
@@ -63,9 +64,13 @@ expands to your home directory.
 `queries_dir:` adds one dataset per `.sql` file in the directory. The dataset
 name is the file stem, files are read in sorted order, and dotfiles, other
 extensions, and subdirectories are skipped. The walk is not recursive.
-Discovered datasets carry no `datasource:`, so they are available on every
-connection. An explicit dataset with the same name as a discovered file wins,
-and the file is skipped.
+Discovered datasets from the top-level `queries_dir:` carry no `datasource:`,
+so they are available on every connection. A datasource may set its own
+`queries_dir:`, and files discovered that way are scoped to that datasource,
+so they are only listed and accessible there. An explicit dataset with the
+same name wins where the two overlap in scope, and the file is skipped.
+When a command names a dataset and no datasource is selected, datacow lists
+only the datasources that have that dataset in its error.
 
 Keep one query per file. datacow wraps dataset SQL as a subquery, so a file
 holding two statements fails at the database, while one trailing `;` is fine.
@@ -89,6 +94,7 @@ itself, for explicit and discovered datasets alike.
 | `name` | yes | Shown in the picker, the header, and `datasets[].datasource`. |
 | `description` | no | What the database holds. The MCP server states it in every tool description and in the `list_datasets` output. |
 | `connection_string` | yes | Driver and endpoint. See the accepted forms below. |
+| `queries_dir` | no | Directory of `.sql` files discovered as datasets scoped to this datasource. Relative paths resolve against the config file's directory. |
 | `password_env` | no | Name of one environment variable holding the password. |
 | `password_file` | no | Path to a file holding only the password. Mode must be `0600` or tighter. |
 | `password_keyring` | no | `service/account` of an OS keychain item. datacow only reads. |
