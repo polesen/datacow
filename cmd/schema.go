@@ -140,7 +140,7 @@ func runSchemaDescribe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := openConnection(cmd)
+	conn, err := openConnectionForDataset(cmd, args[0])
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func runSchemaIndexes(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := openConnection(cmd)
+	conn, err := openConnectionForDataset(cmd, args[0])
 	if err != nil {
 		return err
 	}
@@ -241,7 +241,7 @@ func runSchemaFKs(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := openConnection(cmd)
+	conn, err := openConnectionForDataset(cmd, args[0])
 	if err != nil {
 		return err
 	}
@@ -269,7 +269,7 @@ func runSchemaStats(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := openConnection(cmd)
+	conn, err := openConnectionForDataset(cmd, args[0])
 	if err != nil {
 		return err
 	}

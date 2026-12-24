@@ -281,6 +281,10 @@ func schemaQueryIntervalFlag(cmd *cobra.Command) (*time.Duration, error) {
 // datasource. A run whose stdout is not a terminal never prompts for a
 // password.
 func openConnection(cmd *cobra.Command) (*cliConnection, error) {
+	return openConnectionForDataset(cmd, "")
+}
+
+func openConnectionForDataset(cmd *cobra.Command, datasetName string) (*cliConnection, error) {
 	connStr, _ := cmd.Flags().GetString("connection-string") // error only if flag unregistered or wrong type, impossible here
 	configPath, _ := cmd.Flags().GetString("config")         // same
 	queryLogPath, _ := cmd.Flags().GetString("query-log")    // same
@@ -311,7 +315,7 @@ func openConnection(cmd *cobra.Command) (*cliConnection, error) {
 		closeTrace()
 	}
 
-	target, err := resolveTarget(cfg, connStr, datasourceName)
+	target, err := resolveTargetForDataset(cfg, connStr, datasourceName, datasetName)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -366,6 +370,10 @@ type connectionTarget struct {
 }
 
 func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connectionTarget, error) {
+	return resolveTargetForDataset(cfg, connStr, datasourceName, "")
+}
+
+func resolveTargetForDataset(cfg *config.Config, connStr, datasourceName, datasetName string) (connectionTarget, error) {
 	namedSchemaOnly := config.SchemaOnlyDatasource(cfg.Datasources, datasourceName)
 	var namedSchemaQueryInterval *time.Duration
 	if interval, ok := config.SchemaQueryIntervalDatasource(cfg.Datasources, datasourceName); ok {
@@ -383,7 +391,7 @@ func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connecti
 	if datasourceName != "" {
 		ds, ok := findDatasource(cfg, datasourceName)
 		if !ok {
-			return connectionTarget{}, unknownObjectError(unknownDatasourceError(cfg, datasourceName))
+			return connectionTarget{}, unknownObjectError(unknownDatasourceErrorForDataset(cfg, datasourceName, datasetName))
 		}
 		return targetFromConfig(ds), nil
 	}
@@ -393,6 +401,11 @@ func resolveTarget(cfg *config.Config, connStr, datasourceName string) (connecti
 	case 1:
 		return targetFromConfig(cfg.Datasources[0]), nil
 	default:
+		if name := strings.TrimSpace(datasetName); name != "" {
+			if candidates := datasourcesWithDataset(cfg, name); len(candidates) > 0 {
+				return connectionTarget{}, usageErrorf("multiple datasources configured; pass --datasource or set DATACOW_DATASOURCE (%s) for dataset %q", strings.Join(candidates, ", "), name)
+			}
+		}
 		return connectionTarget{}, usageErrorf("multiple datasources configured; pass --datasource or set DATACOW_DATASOURCE (%s)", datasourceNames(cfg))
 	}
 }
@@ -408,10 +421,51 @@ func findDatasource(cfg *config.Config, name string) (config.DatasourceConfig, b
 
 // unknownDatasourceError names the missing datasource and what exists.
 func unknownDatasourceError(cfg *config.Config, name string) error {
-	if configured := datasourceNames(cfg); configured != "" {
+	return unknownDatasourceErrorForDataset(cfg, name, "")
+}
+
+func unknownDatasourceErrorForDataset(cfg *config.Config, name, datasetName string) error {
+	configured := datasourceNames(cfg)
+	if trimmed := strings.TrimSpace(datasetName); trimmed != "" {
+		if candidates := datasourcesWithDataset(cfg, trimmed); len(candidates) > 0 {
+			configured = strings.Join(candidates, ", ")
+		}
+	}
+	if configured != "" {
 		return fmt.Errorf("unknown datasource %q (configured: %s)", name, configured)
 	}
 	return fmt.Errorf("unknown datasource %q (no datasources configured)", name)
+}
+
+func datasourcesWithDataset(cfg *config.Config, datasetName string) []string {
+	name := strings.TrimSpace(datasetName)
+	if name == "" {
+		return nil
+	}
+	var names []string
+	for _, ds := range cfg.Datasources {
+		for _, entry := range cfg.Datasets {
+			if entry.Datasource != "" && entry.Datasource != ds.Name {
+				continue
+			}
+			if entry.Name == name {
+				names = append(names, ds.Name)
+				break
+			}
+			found := false
+			for _, p := range entry.Perspectives {
+				if p.Name == name {
+					found = true
+					break
+				}
+			}
+			if found {
+				names = append(names, ds.Name)
+				break
+			}
+		}
+	}
+	return names
 }
 
 func targetFromConfig(ds config.DatasourceConfig) connectionTarget {

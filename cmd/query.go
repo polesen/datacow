@@ -182,7 +182,7 @@ func readQueryFlags(cmd *cobra.Command) (queryFlags, error) {
 // openDataset opens the connection and resolves the dataset name. The caller
 // closes the connection.
 func openDataset(cmd *cobra.Command, name string) (*cliConnection, dataset.Dataset, error) {
-	conn, err := openConnection(cmd)
+	conn, err := openConnectionForDataset(cmd, name)
 	if err != nil {
 		return nil, dataset.Dataset{}, err
 	}
