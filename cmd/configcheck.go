@@ -26,7 +26,7 @@ func newConfigCommand() *cobra.Command {
 		RunE: runConfigCheck,
 	}
 	check.Flags().Bool("connect", false, "attempt a connection and report the result")
-	cmd.AddCommand(check)
+	cmd.AddCommand(check, newConfigInitCommand())
 	return cmd
 }
 

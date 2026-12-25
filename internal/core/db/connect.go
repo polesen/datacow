@@ -102,6 +102,12 @@ func mysqlURLToNative(dsn string) (string, error) {
 	user := u.User.Username()
 	pass, _ := u.User.Password()
 	db := strings.TrimPrefix(u.Path, "/")
+	// A decoded ? or / would become DSN structure in the native form below
+	// (a parameter separator, or part of a second path segment), letting a
+	// database name smuggle driver parameters such as tls=skip-verify.
+	if strings.ContainsAny(db, "?/#") {
+		return "", fmt.Errorf("mysql database name %q must not contain '?', '/', or '#'", db)
+	}
 	params := u.RawQuery
 	native := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", user, pass, host, port, db)
 	if params != "" {
