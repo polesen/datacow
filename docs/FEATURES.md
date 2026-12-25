@@ -75,7 +75,7 @@ names take one dot at most, and SQLite rejects them.
 | Flow | Keys | Expected screen | Tests |
 |---|---|---|---|
 | Edit dataset SQL | `E` | SQL editor opens with completions; save updates config | `views/sqleditor_test.go` |
-| File-backed datasets | `E` on a `query_file:` or discovered dataset | SQL comes from a `.sql` file (config-relative path, `~` expands); `queries_dir:` adds one unscoped dataset per `.sql` file by stem, explicit entry wins; `E` saves back to the file and YAML keeps only the reference | `internal/core/config/config_query_file_test.go`, `internal/core/dataset/semicolon_test.go` |
+| File-backed datasets | `E` on a `query_file:` or discovered dataset | SQL comes from a `.sql` file (config-relative path, `~` expands); `queries_dir:` adds one dataset per `.sql` file by stem (top level unscoped, per-datasource scoped to its owner), explicit overlapping entry wins; `E` saves back to the file and YAML keeps only the reference | `internal/core/config/config_query_file_test.go`, `internal/core/dataset/semicolon_test.go`, `cmd/cli_datasource_suggestion_test.go` |
 | Variable prompt | `Enter` on a `sql:` dataset with `:name` variables | Full-screen prompt with one input per variable before the first query; enter runs, esc returns to the table list; declared defaults are prefilled and editable so they can be overridden; cursor sits on the focused input | `views/variablesprompt_test.go`, `internal/tui/variables_internal_test.go`, `internal/tui/app_cursor_test.go`, `TestE2E_VariablesPrompt` |
 | Toggle query log | `L` | Running and history entries; user vs internal filter | `app_test.go` |
 | Query log file | `--query-log`, `query_log:` | JSONL file appends one line per query with the real SQL | `querylog_file_acceptance_test.go` |
