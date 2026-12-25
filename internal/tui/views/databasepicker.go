@@ -86,7 +86,7 @@ func (m DatabasePickerModel) Update(msg tea.Msg) (DatabasePickerModel, tea.Cmd) 
 		m.width = msg.Width
 		m.height = msg.Height
 		panelW := m.panelW()
-		m.input.SetWidth(panelW - 2 - 2)
+		m.input.SetWidth(panelW - 5) // border (2) + prompt "> " (2) + cursor cell (1)
 		return m, nil
 
 	case tea.KeyPressMsg:
