@@ -15,6 +15,7 @@ import (
 
 	"github.com/polesen/datacow/internal/core/dataset"
 	"github.com/polesen/datacow/internal/core/db"
+	"github.com/polesen/datacow/internal/core/export"
 	"github.com/polesen/datacow/internal/core/schema"
 	"github.com/polesen/datacow/internal/tui/keys"
 	"github.com/polesen/datacow/internal/tui/style"
@@ -23,6 +24,13 @@ import (
 type ErrMsg struct{ Err error }
 
 type TablesLoadedMsg []dataset.Dataset
+
+// ExportRequestedMsg asks the App to export Dataset from the table list.
+// The App owns the schema-only check and the query-variables prompt, so the
+// table list only reports the selection.
+type ExportRequestedMsg struct {
+	Dataset dataset.Dataset
+}
 
 // TableGroup is one database or schema qualifier in the table list.
 type TableGroup struct {
@@ -109,6 +117,9 @@ type TableListModel struct {
 	groups          []TableGroup
 	expandedGroups  map[string]bool
 	groupCursor     string // non-empty when the cursor is on a group-root row
+	columns         *ColumnRegistry
+	export          exportSession
+	statusMsg       string
 }
 
 // NewTableListModel creates a TableListModel in the initial loading state.
@@ -130,6 +141,30 @@ func NewTableListModel(t *style.Theme, k keys.Map, resolver *dataset.Resolver, e
 		filterInput:    ti,
 		expandedGroups: map[string]bool{},
 	}
+}
+
+// WithExport returns a copy wired for exporting from the table list. The
+// exporter and column registry may be nil, matching the row browser.
+func (m TableListModel) WithExport(exporter *export.Exporter, columns *ColumnRegistry) TableListModel {
+	m.export = newExportSession(exporter)
+	m.columns = columns
+	return m
+}
+
+// OpenExportMenu opens the export format menu for ds in the table list,
+// without opening the row browser. A perspective's preset filters, sort,
+// and columns apply through dataset.ApplyPreset; a plain table or view
+// also honours any column projection recorded in the registry.
+func (m TableListModel) OpenExportMenu(ds dataset.Dataset) TableListModel {
+	var cols []string
+	if m.columns != nil {
+		cols = m.columns.VisibleColumns(ds.Name)
+	}
+	opts := dataset.QueryOptions{Columns: cols}
+	dataset.ApplyPreset(&opts, ds, nil, nil, cols)
+	m.export = m.export.Open(ds, opts)
+	m.statusMsg = ""
+	return m
 }
 
 func (m TableListModel) Init() tea.Cmd {
@@ -197,8 +232,16 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
-		if m.loading || m.anyLoading() {
+		if m.loading || m.anyLoading() || m.export.Exporting() {
 			m.spinner, cmd = m.spinner.Update(msg)
+		}
+		return m, cmd
+
+	case exportEvent:
+		var status string
+		m.export, status, cmd = m.export.HandleEvent(msg)
+		if status != "" {
+			m.statusMsg = status
 		}
 		return m, cmd
 
@@ -311,7 +354,31 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 			}
 		}
 
-		// Normal mode (input not open).
+		// Normal mode (input not open). An open export menu or a running
+		// export owns the keys; the handled branch above keeps x typed in
+		// the filter from reaching here.
+		if m.export.MenuActive() {
+			var status string
+			m.export, cmd, status = m.export.HandleMenuKey(msg, m.spinner.Tick)
+			if status != "" {
+				m.statusMsg = status
+			} else if m.export.Exporting() {
+				m.statusMsg = ""
+			}
+			return m, cmd
+		}
+		if m.export.Exporting() {
+			if msg.Code == tea.KeyEsc {
+				m.export = m.export.Cancel()
+				m.statusMsg = "Export cancelled"
+			}
+			return m, nil
+		}
+
+		// Ordinary keys clear a stale export status, as the App clears its
+		// own on every key press. A done event is not a key, so the status
+		// it sets survives until the next one.
+		m.statusMsg = ""
 		if len(m.datasets) == 0 {
 			return m, nil
 		}
@@ -336,6 +403,12 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 				return m, nil
 			}
 			// No filter or scope active — fall through; app.go handles remaining Esc cases.
+
+		case key.Matches(msg, m.keys.Export):
+			if ds := m.SelectedDataset(); ds != nil {
+				selected := *ds
+				return m, func() tea.Msg { return ExportRequestedMsg{Dataset: selected} }
+			}
 
 		case key.Matches(msg, m.keys.Up):
 			m = m.moveUp()
@@ -388,8 +461,29 @@ func (m TableListModel) FilterActive() bool { return m.filterQuery != "" }
 // FilterInputActive reports whether the filter text input is currently focused.
 func (m TableListModel) FilterInputActive() bool { return m.filterInputOpen }
 
-// BlocksGlobalKeys reports whether the filter input should block global key shortcuts.
-func (m TableListModel) BlocksGlobalKeys() bool { return m.filterInputOpen }
+// BlocksGlobalKeys reports whether the filter input or an active export
+// should block global key shortcuts.
+func (m TableListModel) BlocksGlobalKeys() bool {
+	return m.filterInputOpen || m.export.Active()
+}
+
+// StatusLine is the transient table-list message shown in the app footer
+// while this pane has focus: export progress while exporting, otherwise
+// the last export outcome.
+func (m TableListModel) StatusLine() string {
+	if m.export.Exporting() {
+		return m.export.ProgressText(m.spinner.View())
+	}
+	return m.statusMsg
+}
+
+// CancelExport cancels an in-progress export if one is running.
+func (m TableListModel) CancelExport() {
+	m.export.Cancel()
+}
+
+// ExportMenuActive reports whether the table-list export menu is open.
+func (m TableListModel) ExportMenuActive() bool { return m.export.MenuActive() }
 
 func (m TableListModel) InputCursor() *tea.Cursor {
 	if m.width == 0 || !m.filterInputOpen {
@@ -1339,6 +1433,9 @@ func (m TableListModel) effectiveListHeight() int {
 	if m.filterInputOpen || m.filterQuery != "" {
 		h--
 	}
+	if m.export.Active() {
+		h--
+	}
 	if h < 1 {
 		return 1
 	}
@@ -1436,32 +1533,40 @@ func (m TableListModel) View() string {
 		}
 	}
 
+	// The export bar, when active, is the last line: banner, content,
+	// filter footer, then export.
+	exportBar := ""
+	if m.export.Active() {
+		exportBar = m.export.BottomBar(m.theme, m.width, m.spinner.View())
+	}
+	joinOut := func(content string) string {
+		out := prefix + content
+		if footer != "" {
+			out += "\n" + footer
+		}
+		if exportBar != "" {
+			out += "\n" + exportBar
+		}
+		return out
+	}
+
 	if m.loading {
 		content := m.theme.Content.Width(m.width).Height(listHeight).Render(
 			m.spinner.View() + " Connecting...",
 		)
-		if footer != "" {
-			return prefix + content + "\n" + footer
-		}
-		return prefix + content
+		return joinOut(content)
 	}
 
 	if m.err != nil {
 		content := m.theme.Content.Width(m.width).Height(listHeight).Render(
 			m.theme.Error.Render("Error: " + m.err.Error()),
 		)
-		if footer != "" {
-			return prefix + content + "\n" + footer
-		}
-		return prefix + content
+		return joinOut(content)
 	}
 
 	if len(m.datasets) == 0 {
 		content := m.theme.Content.Width(m.width).Height(listHeight).Render("No tables found.")
-		if footer != "" {
-			return prefix + content + "\n" + footer
-		}
-		return prefix + content
+		return joinOut(content)
 	}
 
 	lines := m.buildLines()
@@ -1491,10 +1596,7 @@ func (m TableListModel) View() string {
 	content := m.theme.Content.Width(m.width).Height(listHeight).Render(
 		strings.Join(rendered, "\n"),
 	)
-	if footer != "" {
-		return prefix + content + "\n" + footer
-	}
-	return prefix + content
+	return joinOut(content)
 }
 
 func (m TableListModel) nameWithoutRedundantQualifier(ds dataset.Dataset, group string) string {

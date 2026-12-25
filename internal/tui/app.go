@@ -136,6 +136,7 @@ type App struct {
 	pwTarget            passwordTarget
 	variablesPrompt     views.VariablesPromptModel
 	pendingDataset      dataset.Dataset
+	pendingExport       bool
 	connections         map[string]db.Client
 	tableList           views.TableListModel
 	rowBrowser          views.RowBrowserModel
@@ -229,7 +230,8 @@ func (a *App) activateConnection(name string, client db.Client) tea.Cmd {
 	a.schemaCache = schema.NewCache()
 	a.pageSizeRegistry = views.NewPageSizeRegistry(50)
 	a.columnRegistry = views.NewColumnRegistry()
-	a.tableList = views.NewTableListModel(a.theme, a.keys, resolver, executor, lc, a.schemaCache)
+	a.tableList = views.NewTableListModel(a.theme, a.keys, resolver, executor, lc, a.schemaCache).
+		WithExport(a.exporter, a.columnRegistry)
 	a.sqlPane = views.NewSQLPaneModel(a.theme, a.keys, queryLog)
 	a.rowBrowserReady = false
 	a.focus = focusTables
@@ -444,6 +446,7 @@ func (a *App) openDatasetOrPrompt(ds dataset.Dataset) tea.Cmd {
 		if len(vars) > 0 {
 			a.screenBeforeOverlay = screenSplit
 			a.pendingDataset = ds
+			a.pendingExport = false
 			a.variablesPrompt = views.NewVariablesPromptModel(a.theme, vars, a.width, a.contentHeight())
 			var focusCmd tea.Cmd
 			a.variablesPrompt, focusCmd = a.variablesPrompt.Focus()
@@ -624,6 +627,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.variablesPrompt, cmd = a.variablesPrompt.Update(msg)
 			switch {
 			case a.variablesPrompt.IsCancelled():
+				a.pendingExport = false
 				a.screen = screenSplit
 				a.focus = focusTables
 				a.tableList, cmd = a.tableList.OnFocusGained()
@@ -631,6 +635,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case a.variablesPrompt.IsSubmitted():
 				ds := a.pendingDataset
 				ds.Params = a.variablesPrompt.Values()
+				if a.pendingExport {
+					a.pendingExport = false
+					a.screen = screenSplit
+					a.focus = focusTables
+					a.tableList = a.tableList.OpenExportMenu(ds)
+					return a, nil
+				}
 				return a, a.openRowBrowser(ds)
 			default:
 				return a, cmd
@@ -650,6 +661,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if a.rowBrowserReady {
 				a.rowBrowser.CancelExport()
 			}
+			a.tableList.CancelExport()
 			return a, tea.Quit
 		}
 
@@ -894,6 +906,26 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+
+	case views.ExportRequestedMsg:
+		if a.schemaOnly {
+			a.statusMsg = db.ErrSchemaOnly.Error()
+			return a, nil
+		}
+		ds := msg.Dataset
+		if ds.Kind == dataset.KindDataset && len(ds.QueryVariables()) > 0 {
+			a.screenBeforeOverlay = screenSplit
+			a.pendingDataset = ds
+			a.pendingExport = true
+			a.variablesPrompt = views.NewVariablesPromptModel(a.theme, ds.QueryVariables(), a.width, a.contentHeight())
+			var focusCmd tea.Cmd
+			a.variablesPrompt, focusCmd = a.variablesPrompt.Focus()
+			a.screen = screenVariables
+			return a, focusCmd
+		}
+		a.tableList = a.tableList.OpenExportMenu(ds)
+		a.focus = focusTables
+		return a, nil
 
 	case views.OpenCellViewerMsg:
 		cv := views.NewCellViewerModel(a.theme, a.keys, msg)
@@ -1404,6 +1436,11 @@ func (a *App) footerLeft() string {
 	if a.screen == screenSplit && a.focus == focusRowBrowser && a.rowBrowserReady &&
 		!a.rowBrowser.IsLoading() && a.rowBrowser.Err() == nil {
 		if line := a.rowBrowser.StatusLine(); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	if a.screen == screenSplit && a.focus == focusTables {
+		if line := a.tableList.StatusLine(); line != "" {
 			parts = append(parts, line)
 		}
 	}
