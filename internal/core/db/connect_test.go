@@ -164,6 +164,18 @@ func TestConnect_SQLiteFileURIWithParams(t *testing.T) {
 	}
 }
 
+func TestConnect_MySQLDatabaseNameRejectsSmuggledParams(t *testing.T) {
+	for _, dsn := range []string{
+		"mysql://u@127.0.0.1/appdb%3Ftls=skip-verify",
+		"mysql://u@127.0.0.1/appdb/extra",
+	} {
+		_, err := db.Connect(dsn)
+		if err == nil || !strings.Contains(err.Error(), "must not contain") {
+			t.Fatalf("Connect(%q) error = %v, want a database-name error", dsn, err)
+		}
+	}
+}
+
 func TestConnect_SQLitePathWithSpace(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "with space")
 	if err := os.Mkdir(dir, 0o755); err != nil {
