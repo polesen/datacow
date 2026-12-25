@@ -204,22 +204,38 @@ func TestTableListGroups_FilterAcrossCollapsedGroups(t *testing.T) {
 	m, _ = pressSlash(m)
 	m, _ = typeText(m, "orders")
 	v := style.Plain(m.View())
-	for _, want := range []string{"shop.orders", "blog.orders"} {
+	for _, want := range []string{"▼ shop", "▼ blog", "orders"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("filter across collapsed groups should find %s, got:\n%s", want, v)
+			t.Errorf("filter across collapsed groups should show %q under its header, got:\n%s", want, v)
 		}
 	}
-	if strings.Contains(v, "products") || strings.Contains(v, "blog.posts") {
-		t.Errorf("non-matching rows must stay hidden, got:\n%s", v)
+	if strings.Contains(v, "shop.orders") || strings.Contains(v, "blog.orders") {
+		t.Errorf("filtered members should render unqualified under their group headers, got:\n%s", v)
 	}
-	if !strings.Contains(v, "shop") || !strings.Contains(v, "blog") {
-		t.Errorf("matching groups should appear as visual context, got:\n%s", v)
+	if strings.Contains(v, "products") || strings.Contains(v, "posts") {
+		t.Errorf("non-matching rows must stay hidden, got:\n%s", v)
 	}
 
 	// Group headers are visual only: Down moves match to match.
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if ds := m.SelectedDataset(); ds == nil || ds.Name != "blog.orders" {
 		t.Errorf("Down in filtered groups should land on blog.orders, got %+v", ds)
+	}
+}
+
+func TestTableListGroups_FilterSingleSchemaUnqualifiedUnderHeader(t *testing.T) {
+	m := loadedGroupedModel(t)
+	m, _ = pressSlash(m)
+	m, _ = typeText(m, "prod")
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "▼ shop") {
+		t.Errorf("single-schema filter should keep the shop header, got:\n%s", v)
+	}
+	if !strings.Contains(v, "products") || strings.Contains(v, "shop.products") {
+		t.Errorf("single-schema filter should render products unqualified under the header, got:\n%s", v)
+	}
+	if strings.Contains(v, "blog") {
+		t.Errorf("single-schema filter should hide other groups, got:\n%s", v)
 	}
 }
 
