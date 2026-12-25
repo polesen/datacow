@@ -80,8 +80,12 @@ func TestTableListGroups_EnterRightExpandLeftCollapse(t *testing.T) {
 	if !m.FocusedExpanded() {
 		t.Fatal("Enter on a group should expand it")
 	}
-	if v := style.Plain(m.View()); !strings.Contains(v, "▼ shop  (2)") || !strings.Contains(v, "shop.orders") {
-		t.Errorf("expanded group should show members, got:\n%s", v)
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "▼ shop  (2)") {
+		t.Errorf("expanded group header should show the qualifier, got:\n%s", v)
+	}
+	if !strings.Contains(v, "orders") || strings.Contains(v, "shop.orders") {
+		t.Errorf("expanded group members should render unqualified under the group header, got:\n%s", v)
 	}
 
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -229,8 +233,8 @@ func TestTableListGroups_SetScopeShowsBannerAndHidesOthers(t *testing.T) {
 	if !strings.Contains(v, "db blog · 2 · d change · esc all") {
 		t.Errorf("scope banner missing, got:\n%s", v)
 	}
-	if !strings.Contains(v, "blog.posts") || !strings.Contains(v, "blog.comments") {
-		t.Errorf("scoped list should show only blog tables, got:\n%s", v)
+	if !strings.Contains(v, "posts") || !strings.Contains(v, "comments") || strings.Contains(v, "blog.posts") || strings.Contains(v, "blog.comments") {
+		t.Errorf("scoped list should show only blog tables, unqualified under the banner, got:\n%s", v)
 	}
 	if strings.Contains(v, "shop") {
 		t.Errorf("scoped list must hide other groups, got:\n%s", v)
@@ -249,8 +253,8 @@ func TestTableListGroups_ScopeBannerWrapsNarrowPane(t *testing.T) {
 	if !strings.Contains(v, "db blog · 2") || !strings.Contains(v, "d change · esc all") {
 		t.Errorf("narrow banner should keep both parts on two lines, got:\n%s", v)
 	}
-	if !strings.Contains(v, "blog.posts") {
-		t.Errorf("scoped rows should still render under the wrapped banner, got:\n%s", v)
+	if !strings.Contains(v, "posts") || strings.Contains(v, "blog.posts") {
+		t.Errorf("scoped rows should still render unqualified under the wrapped banner, got:\n%s", v)
 	}
 }
 
@@ -263,8 +267,11 @@ func TestTableListGroups_FilterWithinScope(t *testing.T) {
 		t.Errorf("scoped filter denominator should be the scoped count, got %q", status)
 	}
 	v := style.Plain(m.View())
-	if !strings.Contains(v, "shop.products") || strings.Contains(v, "blog") {
-		t.Errorf("filter within scope should only match scoped rows, got:\n%s", v)
+	if !strings.Contains(v, "products") || strings.Contains(v, "shop.products") || strings.Contains(v, "blog") {
+		t.Errorf("filter within scope should only match scoped rows, unqualified under the banner, got:\n%s", v)
+	}
+	if !strings.Contains(v, "db shop") {
+		t.Errorf("scope banner should still show the qualifier, got:\n%s", v)
 	}
 }
 
