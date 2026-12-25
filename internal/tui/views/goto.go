@@ -69,7 +69,7 @@ func (m GotoModel) Update(msg tea.Msg) (GotoModel, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		panelW := m.panelW()
-		m.input.SetWidth(panelW - 2 - 2) // innerW minus prompt "> "
+		m.input.SetWidth(panelW - 5) // border (2) + prompt "> " (2) + cursor cell (1)
 		return m, nil
 
 	case tea.KeyPressMsg:
