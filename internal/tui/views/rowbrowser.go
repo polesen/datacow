@@ -2,7 +2,6 @@ package views
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,8 +68,6 @@ type uiMode int
 const (
 	modeNormal          uiMode = iota
 	modeFilterModal            // query filter modal is open
-	modeExportMenu             // choosing export format
-	modeExporting              // export in progress
 	modePageSizeInput          // page-size input bar is open
 	modeRefByPicker            // "referenced by" picker overlay is open
 	modeColumnPicker           // column picker overlay is open
@@ -92,14 +89,6 @@ type perspectiveSaveErrorInternal struct{ err error }
 
 // localSearchFlashExpiredMsg is sent when the 400ms local-search flash timer expires.
 type localSearchFlashExpiredMsg struct{}
-
-// exportEvent is sent by the export goroutine to report progress and completion.
-type exportEvent struct {
-	progress dataset.Progress
-	done     bool
-	path     string
-	err      error
-}
 
 // savedLevel holds the complete state for one ancestor level of the drill-down stack.
 type savedLevel struct {
@@ -156,13 +145,8 @@ type RowBrowserModel struct {
 	localSearch         LocalSearchState
 	localSearchOffset   int
 	localSearchFlashing bool
-	exportProgress      int64
-	exportPhase         dataset.Phase
-	exportStarted       time.Time
 	statusMsg           string
-	exporter            *export.Exporter
-	exportCh            chan exportEvent
-	exportCancel        context.CancelFunc // non-nil only while modeExporting
+	export              exportSession
 
 	// page size
 	pageSizes     *PageSizeRegistry
@@ -213,7 +197,7 @@ func NewRowBrowserModelWithColumns(t *style.Theme, k keys.Map, executor *dataset
 		loading:       true,
 		keys:          k,
 		executor:      executor,
-		exporter:      exporter,
+		export:        newExportSession(exporter),
 		schemaCache:   schemaCache,
 		localSearch:   newLocalSearch(),
 		drillStack:    make([]savedLevel, 0, 4),
@@ -660,7 +644,7 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
-		if m.loading || m.mode == modeExporting {
+		if m.loading || m.export.Exporting() {
 			m.spinner, cmd = m.spinner.Update(msg)
 		}
 		return m, cmd
@@ -736,23 +720,12 @@ func (m RowBrowserModel) Update(msg tea.Msg) (RowBrowserModel, tea.Cmd) {
 		return m, nil
 
 	case exportEvent:
-		m.exportProgress = msg.progress.Rows
-		m.exportPhase = msg.progress.Phase
-		if msg.done {
-			switch {
-			case errors.Is(msg.err, context.Canceled):
-				m.statusMsg = "Export cancelled"
-			case msg.err != nil:
-				m.statusMsg = "Export failed: " + msg.err.Error()
-			default:
-				m.statusMsg = fmt.Sprintf("Exported %s rows → %s", formatCount(msg.progress.Rows), msg.path)
-			}
-			m.mode = modeNormal
-			m.exportCh = nil
-			return m, nil
+		var status string
+		m.export, status, cmd = m.export.HandleEvent(msg)
+		if status != "" {
+			m.statusMsg = status
 		}
-		ch := m.exportCh
-		return m, func() tea.Msg { return <-ch }
+		return m, cmd
 
 	case localSearchFlashExpiredMsg:
 		m.localSearchFlashing = false
@@ -776,21 +749,27 @@ func (m RowBrowserModel) handleKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cm
 	if m.localSearch.InputActive() {
 		return m.handleLocalSearchKey(msg)
 	}
-	switch m.mode {
-	case modePageSizeInput:
-		return m.handlePageSizeInputKey(msg)
-	case modeExportMenu:
-		return m.handleExportMenuKey(msg)
-	case modeExporting:
+	if m.export.MenuActive() {
+		var status string
+		var cmd tea.Cmd
+		m.export, cmd, status = m.export.HandleMenuKey(msg, m.spinner.Tick)
+		if status != "" {
+			m.statusMsg = status
+		} else if m.export.Exporting() {
+			m.statusMsg = ""
+		}
+		return m, cmd
+	}
+	if m.export.Exporting() {
 		if msg.Code == tea.KeyEsc {
-			if m.exportCancel != nil {
-				m.exportCancel()
-				m.exportCancel = nil
-			}
-			m.mode = modeNormal
+			m.export = m.export.Cancel()
 			m.statusMsg = "Export cancelled"
 		}
 		return m, nil
+	}
+	switch m.mode {
+	case modePageSizeInput:
+		return m.handlePageSizeInputKey(msg)
 	default:
 		return m.handleNormalKey(msg)
 	}
@@ -885,18 +864,6 @@ func (m RowBrowserModel) applyPageSizeInput() (RowBrowserModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m RowBrowserModel) handleExportMenuKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
-	switch msg.String() {
-	case "c":
-		return m.startExport(export.FormatCSV)
-	case "x":
-		return m.startExport(export.FormatExcel)
-	case "esc":
-		m.mode = modeNormal
-	}
-	return m, nil
-}
-
 func (m RowBrowserModel) handleNormalKey(msg tea.KeyPressMsg) (RowBrowserModel, tea.Cmd) {
 	// Esc clears local search if active (before checking drill stack)
 	if key.Matches(msg, m.keys.Back) && m.localSearch.IsActive() {
@@ -944,7 +911,8 @@ func (m RowBrowserModel) handleNormalKey(msg tea.KeyPressMsg) (RowBrowserModel, 
 		return m.openSortManager()
 
 	case key.Matches(msg, m.keys.Export):
-		m.mode = modeExportMenu
+		opts := dataset.QueryOptions{Filters: m.filters, Sort: m.sort, Columns: m.columns.VisibleColumns(m.ds.Name)}
+		m.export = m.export.Open(m.ds, opts)
 
 	case key.Matches(msg, m.keys.NextPage):
 		if m.result.HasMore {
@@ -1532,54 +1500,6 @@ func (m RowBrowserModel) openSortManagerWithSort(current []dataset.Sort) (RowBro
 	return m, nil
 }
 
-func (m RowBrowserModel) startExport(format export.Format) (RowBrowserModel, tea.Cmd) {
-	if m.exporter == nil {
-		m.mode = modeNormal
-		m.statusMsg = "No exporter available"
-		return m, nil
-	}
-
-	ext := "csv"
-	if format == export.FormatExcel {
-		ext = "xlsx"
-	}
-	timestamp := time.Now().Format("20060102_150405")
-	path := fmt.Sprintf("%s_%s.%s", m.ds.Name, timestamp, ext)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	m.exportCancel = cancel
-
-	ch := make(chan exportEvent, 20)
-	m.exportCh = ch
-	m.exportProgress = 0
-	m.exportPhase = dataset.PhaseQuerying
-	m.exportStarted = time.Now()
-	m.mode = modeExporting
-	m.statusMsg = ""
-
-	opts := dataset.QueryOptions{Filters: m.filters, Sort: m.sort, Columns: m.columns.VisibleColumns(m.ds.Name)}
-	ex := m.exporter
-
-	go func() {
-		defer cancel()
-		var total int64
-		err := ex.Export(ctx, m.ds, opts, format, path, func(p dataset.Progress) {
-			total = p.Rows
-			select {
-			case ch <- exportEvent{progress: p}:
-			default:
-			}
-		})
-		if err != nil {
-			ch <- exportEvent{done: true, err: err, progress: dataset.Progress{Rows: total}}
-		} else {
-			ch <- exportEvent{done: true, path: path, progress: dataset.Progress{Phase: dataset.PhaseFinishing, Rows: total}}
-		}
-	}()
-
-	return m, tea.Batch(m.spinner.Tick, func() tea.Msg { return <-ch })
-}
-
 // --- Accessors ---
 
 func (m RowBrowserModel) Page() int {
@@ -1642,7 +1562,7 @@ func (m RowBrowserModel) clearLocalSearch() RowBrowserModel {
 	return m
 }
 
-func (m RowBrowserModel) ExportMenuActive() bool { return m.mode == modeExportMenu }
+func (m RowBrowserModel) ExportMenuActive() bool { return m.export.MenuActive() }
 
 // BlocksGlobalKeys returns true when the row browser is consuming keys that
 // should not be intercepted by the App (modal open, local search input active).
@@ -1652,9 +1572,7 @@ func (m RowBrowserModel) BlocksGlobalKeys() bool {
 
 // CancelExport cancels an in-progress export if one is running.
 func (m RowBrowserModel) CancelExport() {
-	if m.exportCancel != nil {
-		m.exportCancel()
-	}
+	m.export.Cancel()
 }
 
 // visibleRowCount returns the number of data rows that fit in the table area given
@@ -1678,7 +1596,7 @@ func (m RowBrowserModel) visibleRowCount() int {
 		activityLines = 1
 	}
 	bottomBarLines := 0
-	if m.localSearch.IsActive() || m.mode == modeExportMenu || m.mode == modeExporting || m.mode == modePageSizeInput {
+	if m.localSearch.IsActive() || m.export.Active() || m.mode == modePageSizeInput {
 		bottomBarLines = 1
 	}
 	tableHeight := m.height - parentLines - filterPillLines - activityLines - bottomBarLines
@@ -1733,32 +1651,11 @@ func (m RowBrowserModel) NeedsTabKey() bool {
 	return m.mode == modeFilterModal
 }
 
-func (m RowBrowserModel) exportProgressText() string {
-	elapsed := int64(0)
-	if !m.exportStarted.IsZero() {
-		elapsed = int64(time.Since(m.exportStarted).Seconds())
-	}
-	return fmt.Sprintf("%s %s... %s rows written · %ds", m.spinner.View(), exportPhaseLabel(m.exportPhase), formatCount(m.exportProgress), elapsed)
-}
-
-func exportPhaseLabel(p dataset.Phase) string {
-	switch p {
-	case dataset.PhaseQuerying:
-		return "Querying"
-	case dataset.PhaseWriting:
-		return "Writing"
-	case dataset.PhaseFinishing:
-		return "Finishing"
-	default:
-		return "Unknown"
-	}
-}
-
 // StatusLine is the transient row-browser message shown in the app footer.
 // Persistent page state belongs in PageStatus inside the pane.
 func (m RowBrowserModel) StatusLine() string {
-	if m.mode == modeExporting {
-		return m.exportProgressText()
+	if m.export.Exporting() {
+		return m.export.ProgressText(m.spinner.View())
 	}
 	if m.localSearch.InputActive() {
 		return m.localSearch.StatusText()
@@ -1924,7 +1821,7 @@ func (m RowBrowserModel) viewBase() string {
 		activityLines = 1
 	}
 	bottomBarLines := 0
-	if m.localSearch.IsActive() || m.mode == modeExportMenu || m.mode == modeExporting || m.mode == modePageSizeInput {
+	if m.localSearch.IsActive() || m.export.Active() || m.mode == modePageSizeInput {
 		bottomBarLines = 1
 	}
 
@@ -1958,18 +1855,8 @@ func (m RowBrowserModel) viewBase() string {
 		bottomBar = barStyle.Width(m.width).Render(barText)
 	case m.localSearch.InputActive():
 		bottomBar = m.theme.FilterBar.Width(m.width).Render(m.localSearch.View(m.width))
-	case m.mode == modeExportMenu:
-		bottomBar = m.theme.ExportBar.Width(m.width).Render(
-			m.theme.StatusKey.Render("c") + m.theme.StatusDesc.Render(" CSV") +
-				"  " +
-				m.theme.StatusKey.Render("x") + m.theme.StatusDesc.Render(" Excel") +
-				"  " +
-				m.theme.StatusKey.Render("esc") + m.theme.StatusDesc.Render(" cancel"),
-		)
-	case m.mode == modeExporting:
-		bottomBar = m.theme.ExportBar.Width(m.width).Render(
-			m.theme.Progress.Render(m.exportProgressText()),
-		)
+	case m.export.Active():
+		bottomBar = m.export.BottomBar(m.theme, m.width, m.spinner.View())
 	}
 
 	mainHeight := m.height
