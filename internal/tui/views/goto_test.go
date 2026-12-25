@@ -1,6 +1,7 @@
 package views_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -285,5 +286,31 @@ func TestGotoModel_DatasourceSelect_EmitsCorrectMsg(t *testing.T) {
 	}
 	if sel.Dataset != nil {
 		t.Error("expected nil Dataset for datasource selection")
+	}
+}
+
+func TestGotoModel_InputLineAlignsWithPanel(t *testing.T) {
+	widths := []int{20, 21, 28, 32, 33, 76, 80, 81, 120, 121}
+	heights := []int{24, 25}
+	typeds := []string{"", "us", strings.Repeat("a", 90)}
+	for _, typed := range typeds {
+		want := "│> " + typed
+		if len(typed) > 20 {
+			want = "aaaa"
+		}
+		for _, w := range widths {
+			for _, h := range heights {
+				t.Run(abbrevTyped(typed)+"_"+strconv.Itoa(w)+"x"+strconv.Itoa(h), func(t *testing.T) {
+					m := views.NewGotoModel(testTheme(), makeTestCache(), nil)
+					m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+					m, _ = m.Focus()
+					for _, r := range typed {
+						m, _ = m.Update(pressKey(r))
+					}
+					assertPanelBordersAligned(t, m.View())
+					assertCursorPrefix(t, m.View(), m.InputCursor(), want)
+				})
+			}
+		}
 	}
 }

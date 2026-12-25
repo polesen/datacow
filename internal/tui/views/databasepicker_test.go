@@ -1,10 +1,12 @@
 package views_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
@@ -93,6 +95,97 @@ func TestDatabasePickerModel_EnterEmitsScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+func panelBorderCols(line string) (int, int, bool) {
+	left, right, col, found := 0, 0, 0, false
+	for _, r := range line {
+		if strings.ContainsRune("╭╮╰╯├┤│─", r) {
+			if !found {
+				left = col
+			}
+			found = true
+			right = col
+		}
+		col += lipgloss.Width(string(r))
+	}
+	return left, right, found
+}
+
+func assertPanelBordersAligned(t *testing.T, view string) {
+	t.Helper()
+	lines := strings.Split(style.Plain(view), "\n")
+	wantLeft, wantRight, found := 0, 0, false
+	for i, line := range lines {
+		left, right, ok := panelBorderCols(line)
+		if !ok {
+			continue
+		}
+		if !found {
+			wantLeft, wantRight, found = left, right, true
+			continue
+		}
+		if left != wantLeft || right != wantRight {
+			t.Fatalf("panel line %d borders at columns %d..%d, want %d..%d. Row:\n%s", i, left, right, wantLeft, wantRight, line)
+		}
+	}
+	if !found {
+		t.Fatal("no bordered panel lines rendered")
+	}
+}
+
+func TestDatabasePickerModel_InputLineAlignsWithPanel(t *testing.T) {
+	groups := []views.TableGroup{
+		{Name: "shop", Count: 3},
+		{Name: "blog", Count: 2},
+		{Name: "billing", Count: 4},
+		{Name: "alpha", Count: 1},
+		{Name: "beta", Count: 1},
+		{Name: "gamma", Count: 1},
+		{Name: "delta", Count: 1},
+		{Name: "epsilon", Count: 1},
+		{Name: "zeta", Count: 1},
+		{Name: "eta", Count: 1},
+		{Name: "theta", Count: 1},
+		{Name: "iota", Count: 1},
+		{Name: "kappa", Count: 1},
+		{Name: "lambda", Count: 1},
+		{Name: "mu", Count: 1},
+	}
+	widths := []int{20, 21, 28, 32, 33, 76, 80, 81, 120, 121}
+	heights := []int{24, 25}
+	typeds := []string{"", "sh", "shop", strings.Repeat("a", 90)}
+	for _, typed := range typeds {
+		want := "│> " + typed
+		if len(typed) > 20 {
+			want = "aaaa"
+		}
+		for _, w := range widths {
+			for _, h := range heights {
+				label := abbrevTyped(typed)
+				t.Run(label+"_"+strconv.Itoa(w)+"x"+strconv.Itoa(h), func(t *testing.T) {
+					m := views.NewDatabasePickerModel(testTheme(), groups, "", 17)
+					m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+					m, _ = m.Focus()
+					for _, r := range typed {
+						m, _ = m.Update(pressKey(r))
+					}
+					assertPanelBordersAligned(t, m.View())
+					assertCursorPrefix(t, m.View(), m.InputCursor(), want)
+				})
+			}
+		}
+	}
+}
+
+func abbrevTyped(s string) string {
+	if len(s) > 12 {
+		return "long"
+	}
+	if s == "" {
+		return "empty"
+	}
+	return s
 }
 
 func TestDatabasePickerModel_FocusStartsOnCurrentScope(t *testing.T) {
