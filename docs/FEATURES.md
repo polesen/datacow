@@ -46,6 +46,7 @@ names take one dot at most, and SQLite rejects them.
 | Filter tables | `/` | Filter bar appears; typing narrows the list across every database/schema group (matches render unqualified under their group header); `Esc` clears/closes | `views/tablelist_acceptance_test.go`, `TestTableListGroups_FilterAcrossCollapsedGroups` |
 | Database groups | `d`, `Enter`, `→/l`, `←/h` | With tables in two or more databases/schemas the list opens with collapsed roots `▶ name  (count)` and no member rows; `Enter`/`→` expands (members show unqualified names under the root), `←` collapses; `d` opens the Database picker (from one qualifier up), typing filters it, `Enter` scopes the list to one database under a `db <name> · <count>` banner (members unqualified) with `d change · esc all` hints, and `Esc` clears the filter first, then the scope | `TestTableListGroups_CollapsedRootsWithCounts`, `TestApp_DatabasePicker_OpensAndAppliesScope`, `TestE2E_DatabaseGroups` |
 | Table info | `i` | Table info overlay with columns, indexes, stats | `views` tests |
+| Export | `x`, then `c` CSV or `x` Excel, `esc` cancel | Format bar under the table list (`c CSV  x Excel  esc cancel`); choosing a format writes the file and the footer shows `Exported N rows → <name>_<timestamp>.csv`, with the row browser staying closed. A SQL dataset with `:name` variables prompts for them first; schema-only mode refuses | `TestAC_ExportMenuOpensFromTableList`, `TestAC_ExportFromSchemaOpensMenuWithoutRowBrowser`, `TestAC_ExportFromSchemaVariablesPrompt`, `TestAC_ExportFromSchemaOnlyRefused`, `TestE2E_ExportFromSchemaBrowser` |
 | Refresh schema | `ctrl+r` | Schema reloads, query log shows the refresh | `app_test.go` |
 | Goto | `ctrl+p` | Fuzzy goto overlay; typing filters tables | `app_test.go` |
 
@@ -173,6 +174,9 @@ text, so the PR's Verification section can quote the screen a user would see.
 7. Return to the tables pane, press `/`, type `al`, and see `/al` with the
    terminal cursor directly after it.
 8. Quit with `Q`.
+
+Exporting straight from the schema browser is covered separately by
+`TestE2E_ExportFromSchemaBrowser`; the flow above is unchanged.
 
 The same flow runs against a SQLite file with
 `DATACOW_VERIFY_DSN=sqlite://.tmp/datacow_sample.db`; `scripts/verify-tui.sh`
