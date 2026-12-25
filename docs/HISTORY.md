@@ -59,3 +59,4 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000052-query-file-datasets](history/000052-query-file-datasets.md) — Datasets can point at `.sql` files with `query_file:`, or be discovered from a `queries_dir:`
 - [000053-server-only-datasource](history/000053-server-only-datasource.md) — A datasource URL with no database name connects server-only and lists qualified tables across databases (MySQL) and schemas (Postgres)
 - [000054-schema-groups](history/000054-schema-groups.md) — The table list groups qualified tables under expandable database/schema roots, filters across them, and scopes to one database with the `d` picker
+- [000055-config-init](history/000055-config-init.md) — `datacow config init` writes a starter `datacow.yaml`, template-only or with a probed first datasource and its first tables as datasets
