@@ -68,7 +68,22 @@ Press `?` in the TUI for the full keybinding reference. The reference lives in t
 
 ### Configuration
 
-Config is optional. A minimal file names datasources and saved datasets.
+Config is optional. Generate a starter file instead of writing one by hand:
+
+```bash
+$ datacow config init
+Add a first datasource now? [y/N]: y
+Database type [postgres/mysql/sqlite]: postgres
+Host [localhost]: 
+...
+Password: 
+Store password in [env/embed/none] [env]: 
+wrote ./datacow.yaml
+```
+
+On a terminal, init asks for a first datasource and probes it read-only, adding its first three tables as datasets. A password is offered an env-var home by default and is never printed; a failed probe still writes the file with a redacted note. Decline the questions, or run without a terminal, and init writes a commented template with a Postgres, MySQL, and SQLite example instead. With `--connection-string` it writes that datasource directly. Init refuses to overwrite an existing file without `--force`; `--dry-run` prints the file and writes nothing.
+
+Or write a minimal file by hand. It names datasources and saved datasets:
 
 ```yaml
 datasources:

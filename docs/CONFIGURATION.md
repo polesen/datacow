@@ -18,6 +18,34 @@ datacow looks for, in order:
 Without `--config`, the first file that contains a datasource or a dataset wins.
 datacow writes the file with mode `0600`.
 
+## Generating a starter file
+
+`datacow config init` writes `./datacow.yaml` (or the `--config` path) with mode
+`0600`. It refuses to overwrite an existing file unless `--force` is set, and
+`--dry-run` prints the file and writes nothing.
+
+- With no connection to add, the file is a commented template: a Postgres, a
+  MySQL, and a SQLite datasource example, plus commented dataset, TLS,
+  credential-source, `queries_dir`, and `schema_only` examples. It loads as an
+  empty config.
+- On a terminal it asks whether to add a first datasource. The questions are
+  database type, host, port, database, user, a hidden password, where that
+  password lives, and a TLS mode (a file path only for SQLite). The default
+  home for a password is `password_env` (default name
+  `DATACOW_<NAME>_PASSWORD`); embedding it in the connection string and keeping
+  it probe-only are the other choices. A password for probing is never printed.
+  `--no-ask`, or a run with no terminal, never prompts.
+- `--connection-string` writes that datasource under `--name` (default `main`)
+  instead of asking. `--password-env VAR` adds a `password_env` line and the
+  probe reads the password from it, and `--tls-mode disable|require|verify-full` adds a `tls`
+  block.
+
+When a datasource is known, init probes it read-only (ping plus table list,
+10s timeout) unless `--no-probe` is set. On success the first three tables
+become active `datasets:` entries. On failure the datasource is still written,
+a redacted note says why no datasets were added, and the command exits 0. The
+written file is checked with the same loader `datacow` uses.
+
 ## Top level
 
 ```yaml
