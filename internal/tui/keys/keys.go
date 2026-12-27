@@ -81,7 +81,7 @@ func AllScopes() []Scope {
 func (m Map) Footer(s Scope) []key.Binding {
 	switch s {
 	case ScopeTables:
-		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableInfo, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
+		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableInfo, m.Export, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
 	case ScopeRowBrowser:
 		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage, m.RefreshView}
 	case ScopeSQL:

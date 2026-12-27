@@ -24,10 +24,11 @@ func exportingModel() RowBrowserModel {
 		PageSize: 50,
 	}
 	m.colWidths = computeColWidths(m.result.Columns, m.result.Rows)
-	m.mode = modeExporting
-	m.exportPhase = dataset.PhaseWriting
-	m.exportProgress = 1203
-	m.exportStarted = time.Now().Add(-3 * time.Second)
+	m.export = m.export.Open(m.ds, dataset.QueryOptions{})
+	m.export.state = exportExporting
+	m.export.phase = dataset.PhaseWriting
+	m.export.progress = 1203
+	m.export.started = time.Now().Add(-3 * time.Second)
 	return m
 }
 
