@@ -196,6 +196,33 @@ func TestTableListModel_ExpandCollapseTable(t *testing.T) {
 	}
 }
 
+func TestTableListLeft_PerspectiveCollapsesParentTable(t *testing.T) {
+	m := loadedTableListModel(t, nil, []dataset.Dataset{
+		{Name: "users", Table: "users", Kind: dataset.KindTable},
+		{Name: "big_users", ParentTable: "users", Kind: dataset.KindPerspective},
+	})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "big_users" {
+		t.Fatalf("Down should land on the perspective, got %+v", ds)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "users" {
+		t.Fatalf("Left from a perspective should land on its parent table, got %+v", ds)
+	}
+	if m.FocusedExpanded() {
+		t.Error("Left from a perspective should collapse the parent table")
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "users" {
+		t.Errorf("Left on a collapsed ungrouped table should be a no-op, got %+v", ds)
+	}
+	v := style.Plain(m.View())
+	if strings.Contains(v, "Columns") || strings.Contains(v, "big_users") {
+		t.Errorf("collapsed parent should hide its sub-rows and perspective, got:\n%s", v)
+	}
+}
+
 func TestTableListModel_YAMLDatasetNotExpandable(t *testing.T) {
 	m := views.NewTableListModel(testTheme(), keys.Default(), nil, nil, nil, nil)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
