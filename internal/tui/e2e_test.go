@@ -628,5 +628,14 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 			!strings.Contains(s, "/prod")
 	}, 10*time.Second)
 
+	app.waitFor("dg07-group-expanded", func(s string) bool {
+		return strings.Contains(s, "▼ e2e_dgshop  (2)")
+	}, 10*time.Second)
+	app.send("\x1b[D")
+	app.waitFor("dg08-left-collapses-group", func(s string) bool {
+		return strings.Contains(s, "▶ e2e_dgshop  (2)") &&
+			!strings.Contains(s, "▼ e2e_dgshop")
+	}, 10*time.Second)
+
 	app.send("Q")
 }

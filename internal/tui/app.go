@@ -847,14 +847,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.tableList, cmd = a.tableList.Update(msg)
 				return a, cmd
 			}
-			// Left on an expanded row collapses the tree — intercept before
-			// the row-browser focus-shift logic below (which ignores Left on
-			// focusTables anyway, but keep this explicit).
-			if a.focus == focusTables && key.Matches(msg, a.keys.Left) && a.tableList.FocusedExpanded() {
-				a.tableList, cmd = a.tableList.Update(msg)
-				return a, cmd
-			}
-
 			if !inModalInput && a.focus == focusTables && a.tableList.FocusedGroup() &&
 				(key.Matches(msg, a.keys.Enter) || key.Matches(msg, a.keys.Right)) {
 				a.tableList, cmd = a.tableList.Update(msg)

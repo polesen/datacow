@@ -355,3 +355,67 @@ func TestTableListGroups_PerspectiveNestsUnderGroup(t *testing.T) {
 		t.Errorf("perspective should nest under the group indent, got:\n%s", v)
 	}
 }
+
+func TestTableListGroups_LeftFromMemberCollapsesGroup(t *testing.T) {
+	m := loadedGroupedModel(t)
+	m, _ = pressEnter(m)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "shop.orders" {
+		t.Fatalf("Down from shop root should land on shop.orders, got %+v", ds)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if !m.FocusedGroup() || m.SelectedDataset() != nil {
+		t.Fatalf("Left from a group member should land on the group root, FocusedGroup=%v SelectedDataset=%+v", m.FocusedGroup(), m.SelectedDataset())
+	}
+	if m.FocusedExpanded() {
+		t.Error("Left from a group member should collapse the group")
+	}
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "▶ shop  (2)") || strings.Contains(v, "▼ shop") {
+		t.Errorf("group should render collapsed after Left from a member, got:\n%s", v)
+	}
+}
+
+func TestTableListGroups_LeftFromPerspectiveStepsThroughTableThenGroup(t *testing.T) {
+	m := loadedTableListModel(t, nil, []dataset.Dataset{
+		{Name: "shop.orders", Table: "shop.orders", Kind: dataset.KindTable},
+		{Name: "big_orders", ParentTable: "shop.orders", Kind: dataset.KindPerspective},
+		{Name: "blog.posts", Table: "blog.posts", Kind: dataset.KindTable},
+	})
+	m, _ = pressEnter(m)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "big_orders" {
+		t.Fatalf("Down should land on the perspective, got %+v", ds)
+	}
+
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if ds := m.SelectedDataset(); ds == nil || ds.Name != "shop.orders" {
+		t.Fatalf("first Left should land on the parent table, got %+v", ds)
+	}
+	if m.FocusedExpanded() {
+		t.Error("first Left should collapse the table")
+	}
+	if m.FocusedGroup() {
+		t.Error("first Left must leave the cursor on the table, not the group")
+	}
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "▼ shop") {
+		t.Errorf("first Left must keep the group expanded, got:\n%s", v)
+	}
+	if strings.Contains(v, "Columns") || strings.Contains(v, "big_orders") {
+		t.Errorf("first Left should hide the table sub-rows and perspective, got:\n%s", v)
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if !m.FocusedGroup() || m.SelectedDataset() != nil {
+		t.Fatalf("second Left should land on the group root, FocusedGroup=%v SelectedDataset=%+v", m.FocusedGroup(), m.SelectedDataset())
+	}
+	if m.FocusedExpanded() {
+		t.Error("second Left should collapse the group")
+	}
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "▶ shop") || strings.Contains(v, "▼ shop") {
+		t.Errorf("group should render collapsed after the second Left, got:\n%s", v)
+	}
+}
