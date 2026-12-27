@@ -364,15 +364,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 			}
 
 		case key.Matches(msg, m.keys.Left):
-			if m.groupCursor != "" {
-				if m.expandedGroups[m.groupCursor] {
-					m.expandedGroups[m.groupCursor] = false
-					m = m.ensureCursorVisible()
-				}
-			} else if m.FocusedExpanded() {
-				m.tree[m.cursor].expanded = false
-				m = m.ensureCursorVisible()
-			}
+			m = m.collapseFocusedLeft()
 		}
 		return m, nil
 	}
@@ -935,6 +927,43 @@ func (m TableListModel) FocusedExpandable() bool {
 	}
 	k := m.datasets[m.cursor].Kind
 	return k != dataset.KindDataset && k != dataset.KindPerspective
+}
+
+func (m TableListModel) collapseFocusedLeft() TableListModel {
+	if m.groupCursor != "" {
+		if !m.expandedGroups[m.groupCursor] {
+			return m
+		}
+		m.expandedGroups[m.groupCursor] = false
+		return m.ensureCursorVisible()
+	}
+	if m.cursor < 0 || m.cursor >= len(m.datasets) {
+		return m
+	}
+	ds := m.datasets[m.cursor]
+	if ds.Kind == dataset.KindPerspective {
+		parentIdx := m.findParentIdx(ds)
+		if parentIdx < 0 {
+			return m
+		}
+		if parentIdx < len(m.tree) {
+			m.tree[parentIdx].expanded = false
+		}
+		m = m.applyRow(rowRef{idx: parentIdx})
+		return m.ensureCursorVisible()
+	}
+	if m.cursor < len(m.tree) && m.tree[m.cursor].expanded {
+		m.tree[m.cursor].expanded = false
+		return m.ensureCursorVisible()
+	}
+	if m.filterQuery == "" && m.scope == "" && m.HasGroups() {
+		if q := m.qualifierOf(ds); q != "" && m.expandedGroups[q] {
+			m.expandedGroups[q] = false
+			m = m.applyRow(rowRef{group: q, idx: -1})
+			return m.ensureCursorVisible()
+		}
+	}
+	return m
 }
 
 // FocusedExpanded reports whether the currently-focused row is expanded.
