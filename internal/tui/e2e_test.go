@@ -562,5 +562,20 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 			!strings.Contains(s, "db e2e_dgshop")
 	}, 10*time.Second)
 
+	app.send("/")
+	app.send("prod")
+	app.waitFor("dg05-filter-single-schema", func(s string) bool {
+		return strings.Contains(s, "▼ e2e_dgshop") &&
+			strings.Contains(s, "products") &&
+			!strings.Contains(s, "e2e_dgshop.products") &&
+			!strings.Contains(s, "e2e_dgblog")
+	}, 10*time.Second)
+
+	app.send("\x1b")
+	app.waitFor("dg06-filter-cleared", func(s string) bool {
+		return strings.Contains(s, "e2e_dgblog") &&
+			!strings.Contains(s, "/prod")
+	}, 10*time.Second)
+
 	app.send("Q")
 }

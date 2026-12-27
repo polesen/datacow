@@ -1498,7 +1498,7 @@ func (m TableListModel) View() string {
 }
 
 func (m TableListModel) nameWithoutRedundantQualifier(ds dataset.Dataset, group string) string {
-	if m.scope == "" && (group == "" || m.filterQuery != "") {
+	if m.scope == "" && group == "" {
 		return ds.Name
 	}
 	prefix, table, qualified := db.SplitQualifiedTable(ds.Name)
