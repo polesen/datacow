@@ -355,7 +355,7 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		}
 
 		// Normal mode (input not open). An open export menu or a running
-		// export owns the keys; the handled branch above keeps x typed in
+		// export owns the keys; the filter branch above keeps x typed in
 		// the filter from reaching here.
 		if m.export.MenuActive() {
 			var status string

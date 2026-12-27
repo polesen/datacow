@@ -362,6 +362,57 @@ func TestE2E_SmokeFlow(t *testing.T) {
 	app.send("Q")
 }
 
+// TestE2E_ExportFromSchemaBrowser drives the real binary against the sample
+// database and exports the selected dataset straight from the table list,
+// without opening the row browser. It runs under both the Postgres sample
+// DSN and the SQLite DSN scripts/verify-tui.sh uses, so it asserts nothing
+// about which table is selected first or what columns it has.
+func TestE2E_ExportFromSchemaBrowser(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40)
+
+	app.waitFor("ex00-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Connecting...")
+	}, 60*time.Second)
+
+	// The first table in the sample databases is seeded empty, so move one
+	// row down to a table with rows. This holds for both the Postgres and
+	// SQLite samples, which come from the same generator.
+	app.send("j")
+
+	before := exportFiles(t)
+	app.send("x")
+	app.waitFor("ex01-schema-export-menu", func(s string) bool {
+		return strings.Contains(s, "CSV") && strings.Contains(s, "cancel")
+	}, 10*time.Second)
+
+	app.send("c")
+	app.waitFor("ex02-schema-export-done", func(s string) bool {
+		return strings.Contains(s, "Exported")
+	}, 20*time.Second)
+
+	exported := newExportFile(t, before)
+	file, err := os.Open(exported)
+	if err != nil {
+		t.Fatalf("open export: %v", err)
+	}
+	records, err := csv.NewReader(file).ReadAll()
+	_ = file.Close()
+	if err != nil {
+		t.Fatalf("read export: %v", err)
+	}
+	if len(records) < 2 {
+		t.Fatalf("export has %d records, want a header and rows", len(records))
+	}
+
+	app.send("Q")
+}
+
 // TestE2E_VariablesPrompt drives the real binary against a configured SQL
 // dataset whose query has a defaulted `:name` variable. It asserts the prompt
 // opens with the default prefilled, the terminal cursor sits on the focused
