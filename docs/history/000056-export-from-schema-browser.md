@@ -1,7 +1,7 @@
 # Export a dataset from the schema browser with x
 
 - **Shipped:** 2026-12-27
-- **PR:** pending
+- **PR:** [#146](https://github.com/polesen/datacow/pull/146)
 
 > **TL;DR** — Pressing `x` in the table list now exports the selected table,
 > view, saved query, or perspective straight to a CSV or Excel file, with the
