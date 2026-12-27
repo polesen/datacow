@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -39,16 +40,22 @@ type TableGroup struct {
 }
 
 // ExpansionLoadedMsg carries the columns + FKs for a dataset's expanded view.
+// OrigPos, when set, is the dataset's original load index; the handler
+// resolves it to the current index so a size-order toggle during the load
+// cannot land the result on a different dataset. Nil means use Idx.
 type ExpansionLoadedMsg struct {
-	Idx  int
-	Cols []db.Column
-	FKs  []db.ForeignKey
-	Err  error
+	Idx     int
+	OrigPos *int
+	Cols    []db.Column
+	FKs     []db.ForeignKey
+	Err     error
 }
 
 // IndexesLoadedMsg carries the indexes for a dataset's expanded view.
+// OrigPos means the same as in ExpansionLoadedMsg.
 type IndexesLoadedMsg struct {
 	Idx     int
+	OrigPos *int
 	Indexes []db.Index
 	Err     error
 }
@@ -92,6 +99,19 @@ type filterMatch struct {
 // filterFlashExpiredMsg is sent when the 400ms filter-bar flash timer expires.
 type filterFlashExpiredMsg struct{}
 
+// sizesLoadedMsg carries the catalog table sizes for sort-by-size ordering.
+type sizesLoadedMsg struct {
+	sizes map[string]int64
+	err   error
+}
+
+type tableListSortMode int
+
+const (
+	sortByName tableListSortMode = iota
+	sortBySize
+)
+
 type TableListModel struct {
 	theme           *style.Theme
 	datasets        []dataset.Dataset
@@ -120,6 +140,10 @@ type TableListModel struct {
 	columns         *ColumnRegistry
 	export          exportSession
 	statusMsg       string
+	sortMode        tableListSortMode
+	sizes           map[string]int64 // nil = not loaded; absent key = unknown size
+	sizesLoading    bool
+	origPos         []int // aligned with datasets: original load index of each entry
 }
 
 // NewTableListModel creates a TableListModel in the initial loading state.
@@ -186,22 +210,48 @@ func (m TableListModel) loadTablesCmd() tea.Cmd {
 	}
 }
 
+// origPosFor returns a pointer to the original load index of the dataset
+// currently at idx, or nil when the position is not known yet.
+func (m TableListModel) origPosFor(idx int) *int {
+	if idx < 0 || idx >= len(m.origPos) {
+		return nil
+	}
+	orig := m.origPos[idx]
+	return &orig
+}
+
+// resolveLoadedIndex maps a load result to the dataset index it belongs to
+// now. A result carrying OrigPos follows its dataset across a reorder; a
+// result without one falls back to its dispatch-time Idx.
+func (m TableListModel) resolveLoadedIndex(idx int, origPos *int) (int, bool) {
+	if origPos == nil {
+		return idx, idx >= 0 && idx < len(m.tree)
+	}
+	for i, orig := range m.origPos {
+		if orig == *origPos && i < len(m.tree) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 func (m TableListModel) loadExpansionCmd(idx int, ds dataset.Dataset) tea.Cmd {
 	if m.client == nil {
 		return nil
 	}
+	origPos := m.origPosFor(idx)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		cols, err := m.client.Describe(ctx, ds.Table)
 		if err != nil {
-			return ExpansionLoadedMsg{Idx: idx, Err: err}
+			return ExpansionLoadedMsg{Idx: idx, OrigPos: origPos, Err: err}
 		}
 		fks, err := m.client.ForeignKeys(ctx, ds.Table)
 		if err != nil {
-			return ExpansionLoadedMsg{Idx: idx, Cols: cols, Err: err}
+			return ExpansionLoadedMsg{Idx: idx, OrigPos: origPos, Cols: cols, Err: err}
 		}
-		return ExpansionLoadedMsg{Idx: idx, Cols: cols, FKs: fks}
+		return ExpansionLoadedMsg{Idx: idx, OrigPos: origPos, Cols: cols, FKs: fks}
 	}
 }
 
@@ -209,15 +259,210 @@ func (m TableListModel) loadIndexesCmd(idx int, ds dataset.Dataset) tea.Cmd {
 	if m.client == nil {
 		return nil
 	}
+	origPos := m.origPosFor(idx)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		idxs, err := m.client.Indexes(ctx, ds.Table)
 		if err != nil {
-			return IndexesLoadedMsg{Idx: idx, Err: err}
+			return IndexesLoadedMsg{Idx: idx, OrigPos: origPos, Err: err}
 		}
-		return IndexesLoadedMsg{Idx: idx, Indexes: idxs}
+		return IndexesLoadedMsg{Idx: idx, OrigPos: origPos, Indexes: idxs}
 	}
+}
+
+func (m TableListModel) loadSizesCmd() tea.Cmd {
+	if m.client == nil {
+		return nil
+	}
+	provider, ok := m.client.(db.TableSizesProvider)
+	if !ok {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sizes, err := provider.TableSizes(ctx)
+		return sizesLoadedMsg{sizes: sizes, err: err}
+	}
+}
+
+// toggleSortBySize switches between the original (name) order and size
+// order, largest first. Toggling to size fires one catalog load when sizes
+// are not cached yet; the banner shows the pending intent while loading,
+// and a failed load reverts to name order with a status message.
+func (m TableListModel) toggleSortBySize() (TableListModel, tea.Cmd) {
+	if m.sortMode == sortBySize {
+		m.sortMode = sortByName
+		m.sizesLoading = false
+		return m.applyNameOrder(), nil
+	}
+	if m.sizes != nil {
+		m.sortMode = sortBySize
+		return m.applySizeOrder(), nil
+	}
+	if m.client == nil {
+		m.statusMsg = "sizes not available for this database"
+		return m, nil
+	}
+	if _, ok := m.client.(db.TableSizesProvider); !ok {
+		m.statusMsg = "sizes not available for this database"
+		return m, nil
+	}
+	m.sortMode = sortBySize
+	m.sizesLoading = true
+	return m, m.loadSizesCmd()
+}
+
+// sizeKey is the TableSizes map key for ds: its table when set, else its name.
+func sizeKey(ds dataset.Dataset) string {
+	if ds.Table != "" {
+		return ds.Table
+	}
+	return ds.Name
+}
+
+// sizeFor returns the catalog size for ds. The second result is false when
+// the size is unknown: sizes not loaded, a perspective or SQL dataset, or
+// no entry for the dataset's table (views have no catalog size).
+func (m TableListModel) sizeFor(ds dataset.Dataset) (int64, bool) {
+	if m.sizes == nil {
+		return 0, false
+	}
+	if ds.Kind != dataset.KindTable && ds.Kind != dataset.KindView {
+		return 0, false
+	}
+	size, ok := m.sizes[sizeKey(ds)]
+	return size, ok
+}
+
+// datasetPair carries one dataset with its tree node and original index
+// through a reorder, so the three slices stay aligned.
+type datasetPair struct {
+	ds   dataset.Dataset
+	node treeNode
+	orig int
+}
+
+func (m TableListModel) datasetPairs() []datasetPair {
+	pairs := make([]datasetPair, len(m.datasets))
+	for i, ds := range m.datasets {
+		orig := i
+		if i < len(m.origPos) {
+			orig = m.origPos[i]
+		}
+		var node treeNode
+		if i < len(m.tree) {
+			node = m.tree[i]
+		}
+		pairs[i] = datasetPair{ds: ds, node: node, orig: orig}
+	}
+	return pairs
+}
+
+// withPairs installs pairs as the new datasets/tree/origPos order. The cursor
+// follows its dataset by original index (falling back to name) so toggling
+// the order does not move the selection to a different dataset.
+func (m TableListModel) withPairs(pairs []datasetPair) TableListModel {
+	selOrig, hasSelOrig := -1, false
+	selName := ""
+	if m.cursor >= 0 && m.cursor < len(m.datasets) {
+		selName = m.datasets[m.cursor].Name
+		if m.cursor < len(m.origPos) {
+			selOrig = m.origPos[m.cursor]
+			hasSelOrig = true
+		}
+	}
+	m.datasets = make([]dataset.Dataset, len(pairs))
+	m.tree = make([]treeNode, len(pairs))
+	m.origPos = make([]int, len(pairs))
+	for i, p := range pairs {
+		m.datasets[i] = p.ds
+		m.tree[i] = p.node
+		m.origPos[i] = p.orig
+	}
+	if selName != "" {
+		found := -1
+		if hasSelOrig {
+			for i, p := range pairs {
+				if p.orig == selOrig {
+					found = i
+					break
+				}
+			}
+		}
+		if found < 0 {
+			for i, p := range pairs {
+				if p.ds.Name == selName {
+					found = i
+					break
+				}
+			}
+		}
+		if found >= 0 {
+			m.cursor = found
+		}
+	}
+	return m.ensureCursorVisible()
+}
+
+// applyNameOrder restores the exact order the datasets were loaded in.
+func (m TableListModel) applyNameOrder() TableListModel {
+	pairs := m.datasetPairs()
+	sort.SliceStable(pairs, func(i, j int) bool { return pairs[i].orig < pairs[j].orig })
+	return m.withPairs(pairs)
+}
+
+// applySizeOrder sorts non-perspective entries by known size descending
+// (unknown sizes last, then name ascending, then original index), and
+// re-inserts each perspective immediately after its parent table. A
+// perspective whose parent is gone keeps its relative order at the end.
+func (m TableListModel) applySizeOrder() TableListModel {
+	pairs := m.datasetPairs()
+	var rest, perspectives []datasetPair
+	for _, p := range pairs {
+		if p.ds.Kind == dataset.KindPerspective {
+			perspectives = append(perspectives, p)
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	sort.SliceStable(perspectives, func(i, j int) bool { return perspectives[i].orig < perspectives[j].orig })
+	sort.SliceStable(rest, func(i, j int) bool {
+		a, b := rest[i], rest[j]
+		aSize, aKnown := m.sizeFor(a.ds)
+		bSize, bKnown := m.sizeFor(b.ds)
+		if aKnown != bKnown {
+			return aKnown
+		}
+		if aKnown && aSize != bSize {
+			return aSize > bSize
+		}
+		if a.ds.Name != b.ds.Name {
+			return a.ds.Name < b.ds.Name
+		}
+		return a.orig < b.orig
+	})
+	used := make([]bool, len(perspectives))
+	out := make([]datasetPair, 0, len(pairs))
+	for _, p := range rest {
+		out = append(out, p)
+		for k, per := range perspectives {
+			if used[k] || per.ds.ParentTable == "" {
+				continue
+			}
+			if per.ds.ParentTable == p.ds.Table || per.ds.ParentTable == p.ds.Name {
+				out = append(out, per)
+				used[k] = true
+			}
+		}
+	}
+	for k, per := range perspectives {
+		if !used[k] {
+			out = append(out, per)
+		}
+	}
+	return m.withPairs(out)
 }
 
 func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
@@ -248,6 +493,10 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 	case TablesLoadedMsg:
 		m.datasets = []dataset.Dataset(msg)
 		m.tree = make([]treeNode, len(m.datasets))
+		m.origPos = make([]int, len(m.datasets))
+		for i := range m.origPos {
+			m.origPos[i] = i
+		}
 		m.loading = false
 		m.groups = computeGroups(m.datasets)
 		preserved := make(map[string]bool, len(m.groups))
@@ -263,6 +512,10 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		if m.groupCursor != "" && m.groupIndex(m.groupCursor) < 0 {
 			m.groupCursor = ""
 		}
+		if m.sortMode == sortBySize && m.sizes != nil {
+			m = m.applySizeOrder()
+			m.groups = computeGroups(m.datasets)
+		}
 		if m.filterQuery == "" && (m.HasGroups() || m.scope != "") {
 			if rows := m.navigableRows(); len(rows) > 0 && m.currentRowIndex(rows) < 0 {
 				m = m.applyRow(rows[0])
@@ -271,11 +524,30 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		}
 		return m, nil
 
-	case ExpansionLoadedMsg:
-		if msg.Idx < 0 || msg.Idx >= len(m.tree) {
+	case sizesLoadedMsg:
+		m.sizesLoading = false
+		if msg.err != nil {
+			if m.sortMode == sortBySize {
+				m.sortMode = sortByName
+				m.statusMsg = "sizes unavailable: " + msg.err.Error()
+			}
 			return m, nil
 		}
-		n := &m.tree[msg.Idx]
+		m.sizes = msg.sizes
+		if m.sizes == nil {
+			m.sizes = map[string]int64{}
+		}
+		if m.sortMode == sortBySize {
+			m = m.applySizeOrder()
+		}
+		return m, nil
+
+	case ExpansionLoadedMsg:
+		idx, ok := m.resolveLoadedIndex(msg.Idx, msg.OrigPos)
+		if !ok {
+			return m, nil
+		}
+		n := &m.tree[idx]
 		n.cols = msg.Cols
 		n.fks = msg.FKs
 		if msg.Err != nil {
@@ -287,10 +559,11 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 		return m, nil
 
 	case IndexesLoadedMsg:
-		if msg.Idx < 0 || msg.Idx >= len(m.tree) {
+		idx, ok := m.resolveLoadedIndex(msg.Idx, msg.OrigPos)
+		if !ok {
 			return m, nil
 		}
-		n := &m.tree[msg.Idx]
+		n := &m.tree[idx]
 		n.indexes = msg.Indexes
 		if msg.Err != nil {
 			n.indexState = indexError
@@ -409,6 +682,9 @@ func (m TableListModel) Update(msg tea.Msg) (TableListModel, tea.Cmd) {
 				selected := *ds
 				return m, func() tea.Msg { return ExportRequestedMsg{Dataset: selected} }
 			}
+
+		case key.Matches(msg, m.keys.TableListSort):
+			return m.toggleSortBySize()
 
 		case key.Matches(msg, m.keys.Up):
 			m = m.moveUp()
@@ -1116,6 +1392,9 @@ func (m TableListModel) expandFocused() (TableListModel, tea.Cmd) {
 }
 
 func (m TableListModel) anyLoading() bool {
+	if m.sizesLoading {
+		return true
+	}
 	for _, n := range m.tree {
 		if n.expState == expLoading || n.indexState == indexLoading {
 			return true
@@ -1472,27 +1751,48 @@ func (m TableListModel) effectiveListHeight() int {
 }
 
 func (m TableListModel) bannerLines() int {
-	if m.scope == "" {
-		return 0
+	lines := 0
+	if m.scope != "" {
+		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+		if runewidth.StringWidth(text) <= m.width {
+			lines = 1
+		} else {
+			lines = 2
+		}
 	}
-	text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
-	if runewidth.StringWidth(text) <= m.width {
-		return 1
+	if m.sortMode == sortBySize {
+		lines++
 	}
-	return 2
+	return lines
 }
 
-func (m TableListModel) scopeBanner() string {
-	if m.scope == "" {
+// banner renders the scope lines plus, in size order, one sort line. It is
+// empty when neither a scope nor size order is active.
+func (m TableListModel) banner() string {
+	var lines []string
+	if m.scope != "" {
+		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+		if runewidth.StringWidth(text) <= m.width {
+			lines = append(lines, text)
+		} else {
+			lines = append(lines, fmt.Sprintf("db %s · %d", m.scope, m.scopeTableCount()), "d change · esc all")
+		}
+	}
+	if m.sortMode == sortBySize {
+		if m.sizesLoading {
+			lines = append(lines, "sort: size ↓  ·  loading sizes…")
+		} else {
+			lines = append(lines, "sort: size ↓  ·  s name")
+		}
+	}
+	if len(lines) == 0 {
 		return ""
 	}
-	if m.bannerLines() == 1 {
-		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
-		return m.theme.Muted.Width(m.width).Render(text)
+	rendered := make([]string, len(lines))
+	for i, line := range lines {
+		rendered[i] = m.theme.Muted.Width(m.width).Render(line)
 	}
-	line1 := fmt.Sprintf("db %s · %d", m.scope, m.scopeTableCount())
-	line2 := "d change · esc all"
-	return m.theme.Muted.Width(m.width).Render(line1) + "\n" + m.theme.Muted.Width(m.width).Render(line2)
+	return strings.Join(rendered, "\n")
 }
 
 func (m TableListModel) ensureCursorVisible() TableListModel {
@@ -1541,8 +1841,8 @@ func (m TableListModel) View() string {
 	var footer string
 	listHeight := m.effectiveListHeight()
 	prefix := ""
-	if banner := m.scopeBanner(); banner != "" {
-		prefix = banner + "\n"
+	if bannerText := m.banner(); bannerText != "" {
+		prefix = bannerText + "\n"
 	}
 	if m.filterInputOpen || m.filterQuery != "" {
 		if m.filterInputOpen {
@@ -1668,6 +1968,17 @@ func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 		badgeW = runewidth.StringWidth(badge) + 1 // leading space
 	}
 
+	// In size order a known catalog size rides at the end of the row; the
+	// name fill below shrinks by its width so the row stays in the pane.
+	suffix := ""
+	suffixW := 0
+	if m.sortMode == sortBySize {
+		if size, ok := m.sizeFor(ds); ok {
+			suffix = " " + formatBytes(size)
+			suffixW = runewidth.StringWidth(suffix)
+		}
+	}
+
 	name := runewidth.Truncate(m.nameWithoutRedundantQualifier(ds, ln.group), maxNameWidth, "…")
 	nameWidth := min(max(m.width-margin*2, 10), maxNameWidth)
 
@@ -1688,18 +1999,18 @@ func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 	if !selected && m.filterQuery != "" {
 		var namePart string
 		if badge != "" {
-			availNameW := max(nameWidth-badgeW, 1)
+			availNameW := max(nameWidth-badgeW-suffixW, 1)
 			namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, availNameW)
 			label := " " + m.theme.QueryLabel.Render(badge)
-			line := indent + caret + namePart + label
+			line := indent + caret + namePart + label + suffix
 			w := lipgloss.Width(line)
 			if w < m.width {
 				line += strings.Repeat(" ", m.width-w)
 			}
 			return line
 		}
-		namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, nameWidth)
-		line := indent + caret + namePart
+		namePart = highlightSubstrRunes(name, m.filterQuery, m.theme.SearchHighlight, max(nameWidth-suffixW, 1))
+		line := indent + caret + namePart + suffix
 		w := lipgloss.Width(line)
 		if w < m.width {
 			line += strings.Repeat(" ", m.width-w)
@@ -1709,14 +2020,23 @@ func (m TableListModel) renderHeaderRow(ln visibleLine) string {
 
 	var line string
 	if badge != "" {
-		availNameW := max(nameWidth-badgeW, 1)
+		availNameW := max(nameWidth-badgeW-suffixW, 1)
 		label := " " + m.theme.QueryLabel.Render(badge)
 		if selected {
 			label = " " + badge
 		}
-		line = indent + caret + runewidth.FillRight(name, availNameW) + label
+		displayName := name
+		if suffixW > 0 {
+			displayName = runewidth.Truncate(name, availNameW, "…")
+		}
+		line = indent + caret + runewidth.FillRight(displayName, availNameW) + label + suffix
 	} else {
-		line = indent + caret + runewidth.FillRight(name, nameWidth)
+		availNameW := max(nameWidth-suffixW, 1)
+		displayName := name
+		if suffixW > 0 {
+			displayName = runewidth.Truncate(name, availNameW, "…")
+		}
+		line = indent + caret + runewidth.FillRight(displayName, availNameW) + suffix
 	}
 
 	if selected {

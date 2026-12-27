@@ -11,6 +11,7 @@ type Map struct {
 	LocalSearch     key.Binding
 	TableListFilter key.Binding
 	DatabaseScope   key.Binding
+	TableListSort   key.Binding
 	QuickFilterCell key.Binding
 	Sort            key.Binding
 	Export          key.Binding
@@ -81,7 +82,7 @@ func AllScopes() []Scope {
 func (m Map) Footer(s Scope) []key.Binding {
 	switch s {
 	case ScopeTables:
-		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableInfo, m.Export, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
+		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableListSort, m.TableInfo, m.Export, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
 	case ScopeRowBrowser:
 		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage, m.RefreshView}
 	case ScopeSQL:
@@ -123,7 +124,7 @@ func (m Map) Groups() []Group {
 			m.PrevPage, m.NextPage, m.FirstPage, m.LastPage, m.PageSize,
 		}},
 		{"Query Filter", []key.Binding{m.QueryFilter, m.LocalSearch, m.QuickFilterCell}},
-		{"Table List", []key.Binding{m.TableListFilter, m.DatabaseScope}},
+		{"Table List", []key.Binding{m.TableListFilter, m.DatabaseScope, m.TableListSort}},
 		{"Data", []key.Binding{
 			m.Sort, m.SortManager, m.Export, m.ViewCell, m.ColumnPicker, m.SavePerspective,
 		}},
@@ -163,6 +164,10 @@ func Default() Map {
 		DatabaseScope: key.NewBinding(
 			key.WithKeys("d"),
 			key.WithHelp("d", "database scope"),
+		),
+		TableListSort: key.NewBinding(
+			key.WithKeys("s"),
+			key.WithHelp("s", "sort by size"),
 		),
 		QuickFilterCell: key.NewBinding(
 			key.WithKeys("="),

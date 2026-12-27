@@ -17,6 +17,7 @@ import (
 var (
 	_ Client              = (*sqliteClient)(nil)
 	_ Introspector        = (*sqliteClient)(nil)
+	_ TableSizesProvider  = (*sqliteClient)(nil)
 	_ QueryColumnProvider = (*sqliteClient)(nil)
 	_ RowStreamer         = (*sqliteClient)(nil)
 )
@@ -452,6 +453,52 @@ func (c *sqliteClient) QueryColumnNames(ctx context.Context, query string, args 
 	}
 	defer func() { _ = rows.Close() }()
 	return rows.Columns()
+}
+
+// TableSizes sums dbstat page sizes per table, including index pages: an
+// index page row in dbstat carries the index name, so the objects relation
+// maps every index name from pragma_index_list to its table. Views are
+// absent: their size is unknown. Keys match ListTables exactly.
+func (c *sqliteClient) TableSizes(ctx context.Context) (map[string]int64, error) {
+	rows, err := queryContext(ctx, c.db, `
+		WITH objects AS (
+			SELECT m.name AS table_name, m.name AS object_name
+			FROM pragma_table_list m
+			WHERE m.schema = 'main'
+			  AND m.type IN ('table', 'virtual')
+			  AND m.name NOT LIKE 'sqlite_%'
+			UNION ALL
+			SELECT m.name, il.name
+			FROM pragma_table_list m
+			JOIN pragma_index_list(m.name) il
+			WHERE m.schema = 'main'
+			  AND m.type IN ('table', 'virtual')
+			  AND m.name NOT LIKE 'sqlite_%'
+		)
+		SELECT o.table_name, COALESCE(SUM(d.pgsize), 0)
+		FROM objects o
+		LEFT JOIN dbstat d ON d.name = o.object_name
+		GROUP BY o.table_name
+		ORDER BY o.table_name
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	sizes := make(map[string]int64)
+	for rows.Next() {
+		var name string
+		var size int64
+		if err := rows.Scan(&name, &size); err != nil {
+			return nil, fmt.Errorf("table sizes: %w", err)
+		}
+		sizes[name] = size
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	return sizes, nil
 }
 
 func (c *sqliteClient) Placeholder(_ int) string { return "?" }

@@ -215,3 +215,55 @@ func TestMySQL_TableStats(t *testing.T) {
 		t.Error("CreatedAt: got nil, want non-nil")
 	}
 }
+
+func TestMySQL_TableSizes(t *testing.T) {
+	writer := mysqlWritableClient(t)
+	ctx := context.Background()
+
+	for _, stmt := range []string{
+		"DROP VIEW IF EXISTS dc_size_view",
+		"DROP TABLE IF EXISTS dc_size_big",
+		"DROP TABLE IF EXISTS dc_size_small",
+		"CREATE TABLE dc_size_big (id INT AUTO_INCREMENT PRIMARY KEY, val VARCHAR(1000))",
+		`INSERT INTO dc_size_big (val)
+		 WITH RECURSIVE gen(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM gen WHERE x < 900)
+		 SELECT REPEAT('x', 500) FROM gen`,
+		"ANALYZE TABLE dc_size_big",
+		"CREATE TABLE dc_size_small (id INT AUTO_INCREMENT PRIMARY KEY, val VARCHAR(255))",
+		"CREATE VIEW dc_size_view AS SELECT * FROM dc_size_big",
+	} {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+	}
+	t.Cleanup(func() {
+		queryExec(ctx, writer, "DROP VIEW IF EXISTS dc_size_view")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_size_big")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_size_small") //nolint:errcheck
+	})
+
+	client := mysqlClient(t)
+	sp, ok := client.(db.TableSizesProvider)
+	if !ok {
+		t.Fatal("mysqlClient does not implement TableSizesProvider")
+	}
+
+	sizes, err := sp.TableSizes(ctx)
+	if err != nil {
+		t.Fatalf("TableSizes: %v", err)
+	}
+	big, ok := sizes["dc_size_big"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_size_big: %v", sizes)
+	}
+	small, ok := sizes["dc_size_small"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_size_small: %v", sizes)
+	}
+	if big <= small {
+		t.Errorf("TableSizes dc_size_big = %d, want > dc_size_small = %d", big, small)
+	}
+	if _, ok := sizes["dc_size_view"]; ok {
+		t.Errorf("TableSizes includes view dc_size_view = %d, want absent", sizes["dc_size_view"])
+	}
+}

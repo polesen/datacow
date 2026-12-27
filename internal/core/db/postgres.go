@@ -16,6 +16,7 @@ var (
 	_ Client              = (*postgresClient)(nil)
 	_ Introspector        = (*postgresClient)(nil)
 	_ StatsProvider       = (*postgresClient)(nil)
+	_ TableSizesProvider  = (*postgresClient)(nil)
 	_ QueryColumnProvider = (*postgresClient)(nil)
 	_ RowStreamer         = (*postgresClient)(nil)
 )
@@ -514,4 +515,37 @@ func (c *postgresClient) TableStats(ctx context.Context, table string) (TableSta
 		stats.LastAnalyzed = &t
 	}
 	return stats, nil
+}
+
+// TableSizes returns pg_total_relation_size for every table and partitioned
+// table in one catalog query. Views are absent: their size is unknown.
+// Keys match ListTables exactly (public unqualified, else schema.table).
+func (c *postgresClient) TableSizes(ctx context.Context) (map[string]int64, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT n.nspname, c.relname, pg_total_relation_size(c.oid)
+		FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind IN ('r', 'p')
+		  AND n.nspname <> 'information_schema'
+		  AND n.nspname NOT LIKE 'pg_%'
+		ORDER BY n.nspname, c.relname
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	sizes := make(map[string]int64)
+	for rows.Next() {
+		var schema, name string
+		var size int64
+		if err := rows.Scan(&schema, &name, &size); err != nil {
+			return nil, fmt.Errorf("table sizes: %w", err)
+		}
+		sizes[pgTableKey(schema, name)] = size
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	return sizes, nil
 }

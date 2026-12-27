@@ -15,6 +15,7 @@ var (
 	_ Client              = (*mysqlClient)(nil)
 	_ Introspector        = (*mysqlClient)(nil)
 	_ StatsProvider       = (*mysqlClient)(nil)
+	_ TableSizesProvider  = (*mysqlClient)(nil)
 	_ QueryColumnProvider = (*mysqlClient)(nil)
 	_ RowStreamer         = (*mysqlClient)(nil)
 )
@@ -556,4 +557,49 @@ func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats,
 		stats.NextAutoIncr = &autoIncr.Int64
 	}
 	return stats, nil
+}
+
+// TableSizes returns DATA_LENGTH + INDEX_LENGTH for every base table in one
+// catalog query. Views are absent: their size is unknown. Keys match
+// ListTables exactly (bare name, or schema.table in server-only mode).
+func (c *mysqlClient) TableSizes(ctx context.Context) (map[string]int64, error) {
+	query := `
+		SELECT TABLE_NAME, COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0)
+		FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = DATABASE()
+		  AND TABLE_TYPE = 'BASE TABLE'
+		ORDER BY TABLE_NAME
+	`
+	if c.serverOnly {
+		query = `
+			SELECT TABLE_SCHEMA, TABLE_NAME, COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0)
+			FROM information_schema.TABLES
+			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+			  AND TABLE_TYPE = 'BASE TABLE'
+			ORDER BY TABLE_SCHEMA, TABLE_NAME
+		`
+	}
+	rows, err := queryContext(ctx, c.db, query)
+	if err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	sizes := make(map[string]int64)
+	for rows.Next() {
+		var schema, name string
+		var size int64
+		if c.serverOnly {
+			if err := rows.Scan(&schema, &name, &size); err != nil {
+				return nil, fmt.Errorf("table sizes: %w", err)
+			}
+		} else if err := rows.Scan(&name, &size); err != nil {
+			return nil, fmt.Errorf("table sizes: %w", err)
+		}
+		sizes[c.tableKey(schema, name)] = size
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("table sizes: %w", err)
+	}
+	return sizes, nil
 }

@@ -61,3 +61,4 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000054-schema-groups](history/000054-schema-groups.md) — The table list groups qualified tables under expandable database/schema roots, filters across them, and scopes to one database with the `d` picker
 - [000055-config-init](history/000055-config-init.md) — `datacow config init` writes a starter `datacow.yaml`, template-only or with a probed first datasource and its first tables as datasets
 - [000056-export-from-schema-browser](history/000056-export-from-schema-browser.md) — Pressing `x` in the schema browser exports the selected dataset to CSV or Excel without opening the row browser
+- [000057-schema-size-sort](history/000057-schema-size-sort.md) — Pressing `s` in the schema browser sorts tables by on-disk size, largest first, with the size on each row; `s` again returns to name order

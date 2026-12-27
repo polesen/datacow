@@ -24,6 +24,7 @@ type rateLimitFake struct {
 	queryCalls      int
 	pingCalls       int
 	statsCalls      int
+	sizesCalls      int
 	introspectCalls int
 }
 
@@ -78,6 +79,16 @@ type rateLimitStatsFake struct {
 func (f *rateLimitStatsFake) TableStats(_ context.Context, _ string) (TableStats, error) {
 	f.statsCalls++
 	return f.stats, nil
+}
+
+type rateLimitSizesFake struct {
+	*rateLimitFake
+	sizes map[string]int64
+}
+
+func (f *rateLimitSizesFake) TableSizes(_ context.Context) (map[string]int64, error) {
+	f.sizesCalls++
+	return f.sizes, nil
 }
 
 type rateLimitStreamStub struct{}
@@ -305,6 +316,47 @@ func TestRateLimitedClient_TableStatsUnsupported(t *testing.T) {
 	_, err := client.TableStats(context.Background(), "orders")
 	if err == nil || err.Error() != "statistics not available for this database" {
 		t.Errorf("TableStats error = %v, want statistics not available for this database", err)
+	}
+}
+
+func TestRateLimitedClient_TableSizesForwards(t *testing.T) {
+	fake := &rateLimitSizesFake{
+		rateLimitFake: &rateLimitFake{},
+		sizes:         map[string]int64{"orders": 42, "users": 7},
+	}
+	client := NewRateLimitedClient(fake, 60*time.Millisecond)
+	ctx := context.Background()
+
+	sizes, err := client.TableSizes(ctx)
+	if err != nil {
+		t.Fatalf("TableSizes: %v", err)
+	}
+	if sizes["orders"] != 42 || sizes["users"] != 7 {
+		t.Errorf("TableSizes = %v, want orders=42 users=7", sizes)
+	}
+	if fake.sizesCalls != 1 {
+		t.Errorf("inner TableSizes calls = %d, want 1", fake.sizesCalls)
+	}
+
+	start := time.Now()
+	if _, err := client.TableSizes(ctx); err != nil {
+		t.Fatalf("second TableSizes: %v", err)
+	}
+	if second := time.Since(start); second < 50*time.Millisecond {
+		t.Errorf("second TableSizes took %v, want at least ~50ms after the first", second)
+	}
+}
+
+func TestRateLimitedClient_TableSizesUnsupported(t *testing.T) {
+	fake := &rateLimitFake{}
+	if _, ok := any(fake).(TableSizesProvider); ok {
+		t.Fatal("rateLimitFake must not implement TableSizesProvider; this test depends on it")
+	}
+	client := NewRateLimitedClient(fake, time.Millisecond)
+
+	_, err := client.TableSizes(context.Background())
+	if err == nil || err.Error() != "table sizes not available for this database" {
+		t.Errorf("TableSizes error = %v, want table sizes not available for this database", err)
 	}
 }
 

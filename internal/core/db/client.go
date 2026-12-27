@@ -143,6 +143,15 @@ type StatsProvider interface {
 	TableStats(ctx context.Context, table string) (TableStats, error)
 }
 
+// TableSizesProvider is an optional interface drivers can implement to return
+// catalog-sourced on-disk sizes for every table in one query. Keys are the
+// ListTables entry names exactly: an absent key means the size is unknown
+// (views, for example), and a present 0 means a confirmed zero. Callers must
+// type-assert the Client to TableSizesProvider before calling.
+type TableSizesProvider interface {
+	TableSizes(ctx context.Context) (map[string]int64, error)
+}
+
 // TableStats holds catalog-sourced statistics for a single table.
 // Nil pointer fields mean "unknown" for this driver; a non-nil pointer to 0
 // means "confirmed zero". Never use -1 as a sentinel.

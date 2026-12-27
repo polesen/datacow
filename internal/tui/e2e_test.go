@@ -413,6 +413,36 @@ func TestE2E_ExportFromSchemaBrowser(t *testing.T) {
 	app.send("Q")
 }
 
+// TestE2E_TableListSortBySize drives the real binary against the sample
+// database and toggles the table list into size order with s, then back to
+// name order with s again. It asserts nothing about which table sorts first,
+// so it holds for both the Postgres and SQLite sample databases.
+func TestE2E_TableListSortBySize(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40)
+
+	app.waitFor("sz00-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Connecting...")
+	}, 60*time.Second)
+
+	app.send("s")
+	app.waitFor("sz01-sort-by-size", func(s string) bool {
+		return strings.Contains(s, "sort: size") && !strings.Contains(s, "loading sizes")
+	}, 20*time.Second)
+
+	app.send("s")
+	app.waitFor("sz02-name-order", func(s string) bool {
+		return !strings.Contains(s, "sort: size")
+	}, 10*time.Second)
+
+	app.send("Q")
+}
+
 // TestE2E_VariablesPrompt drives the real binary against a configured SQL
 // dataset whose query has a defaulted `:name` variable. It asserts the prompt
 // opens with the default prefilled, the terminal cursor sits on the focused
