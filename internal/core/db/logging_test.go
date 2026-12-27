@@ -304,6 +304,53 @@ func TestLoggingClient_PrimaryKeyColumns(t *testing.T) {
 	}
 }
 
+// sizesStubClient implements TableSizesProvider over the bare stubClient.
+type sizesStubClient struct {
+	stubClient
+	sizes map[string]int64
+}
+
+func (s *sizesStubClient) TableSizes(_ context.Context) (map[string]int64, error) {
+	return s.sizes, nil
+}
+
+func TestLoggingClient_TableSizes(t *testing.T) {
+	stub := &sizesStubClient{sizes: map[string]int64{"orders": 42, "users": 7}}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	sizes, err := lc.TableSizes(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sizes["orders"] != 42 || sizes["users"] != 7 {
+		t.Fatalf("want orders=42 users=7, got %v", sizes)
+	}
+
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	e := history[0]
+	if e.Label != "sizes" {
+		t.Errorf("want label 'sizes', got %q", e.Label)
+	}
+	if e.Kind != QueryKindSystem {
+		t.Errorf("want QueryKindSystem, got %v", e.Kind)
+	}
+	if e.RowCount != 2 {
+		t.Errorf("want rowCount=2, got %d", e.RowCount)
+	}
+}
+
+func TestLoggingClient_TableSizesUnsupported(t *testing.T) {
+	lc := NewLoggingClient(&stubClient{}, NewQueryLog())
+
+	if _, err := lc.TableSizes(context.Background()); err == nil || err.Error() != "table sizes not available for this database" {
+		t.Errorf("TableSizes error = %v, want table sizes not available for this database", err)
+	}
+}
+
 // introspectingStubClient implements Introspector and records SQL through the
 // ctx recorder, the way a real driver does.
 type introspectingStubClient struct {

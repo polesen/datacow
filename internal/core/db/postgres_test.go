@@ -219,3 +219,53 @@ func TestPostgres_TableStats(t *testing.T) {
 		t.Errorf("Description: got %q, want empty", stats.Description)
 	}
 }
+
+func TestPostgres_TableSizes(t *testing.T) {
+	writer := postgresWritableClient(t)
+	ctx := context.Background()
+
+	for _, stmt := range []string{
+		"DROP VIEW IF EXISTS dc_size_view",
+		"DROP TABLE IF EXISTS dc_size_big",
+		"DROP TABLE IF EXISTS dc_size_small",
+		`CREATE TABLE dc_size_big (id SERIAL PRIMARY KEY, val TEXT)`,
+		`INSERT INTO dc_size_big (val)
+		 SELECT repeat('x', 500) FROM generate_series(1, 200)`,
+		"CREATE TABLE dc_size_small (id SERIAL PRIMARY KEY, val TEXT)",
+		"CREATE VIEW dc_size_view AS SELECT * FROM dc_size_big",
+	} {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() {
+		queryExec(ctx, writer, "DROP VIEW IF EXISTS dc_size_view")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_size_big")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_size_small") //nolint:errcheck
+	})
+
+	client := postgresClient(t)
+	sp, ok := client.(db.TableSizesProvider)
+	if !ok {
+		t.Fatal("postgresClient does not implement TableSizesProvider")
+	}
+
+	sizes, err := sp.TableSizes(ctx)
+	if err != nil {
+		t.Fatalf("TableSizes: %v", err)
+	}
+	big, ok := sizes["dc_size_big"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_size_big: %v", sizes)
+	}
+	small, ok := sizes["dc_size_small"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_size_small: %v", sizes)
+	}
+	if big <= small {
+		t.Errorf("TableSizes dc_size_big = %d, want > dc_size_small = %d", big, small)
+	}
+	if _, ok := sizes["dc_size_view"]; ok {
+		t.Errorf("TableSizes includes view dc_size_view = %d, want absent", sizes["dc_size_view"])
+	}
+}

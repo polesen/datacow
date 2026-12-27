@@ -9,6 +9,8 @@ import (
 var (
 	_ Client              = (*LoggingClient)(nil)
 	_ Introspector        = (*LoggingClient)(nil)
+	_ StatsProvider       = (*LoggingClient)(nil)
+	_ TableSizesProvider  = (*LoggingClient)(nil)
 	_ QueryColumnProvider = (*LoggingClient)(nil)
 	_ RowStreamer         = (*LoggingClient)(nil)
 )
@@ -200,6 +202,17 @@ func (c *LoggingClient) TableStats(ctx context.Context, table string) (TableStat
 	stats, err := sp.TableStats(ctx, table)
 	c.log.end(id, 0, err)
 	return stats, err
+}
+
+func (c *LoggingClient) TableSizes(ctx context.Context) (map[string]int64, error) {
+	sp, ok := c.inner.(TableSizesProvider)
+	if !ok {
+		return nil, fmt.Errorf("table sizes not available for this database")
+	}
+	ctx, id := c.log.begin(ctx, "sizes", "", QueryKindSystem)
+	sizes, err := sp.TableSizes(ctx)
+	c.log.end(id, int64(len(sizes)), err)
+	return sizes, err
 }
 
 func kindFromSQL(sql string) QueryKind {

@@ -13,6 +13,7 @@ var (
 	_ QueryColumnProvider = (*RateLimitedClient)(nil)
 	_ RowStreamer         = (*RateLimitedClient)(nil)
 	_ StatsProvider       = (*RateLimitedClient)(nil)
+	_ TableSizesProvider  = (*RateLimitedClient)(nil)
 )
 
 // DefaultSchemaQueryInterval is the default minimum spacing between catalog
@@ -187,4 +188,15 @@ func (c *RateLimitedClient) TableStats(ctx context.Context, table string) (Table
 		return TableStats{}, err
 	}
 	return sp.TableStats(ctx, table)
+}
+
+func (c *RateLimitedClient) TableSizes(ctx context.Context) (map[string]int64, error) {
+	sp, ok := c.inner.(TableSizesProvider)
+	if !ok {
+		return nil, fmt.Errorf("table sizes not available for this database")
+	}
+	if err := c.wait(ctx); err != nil {
+		return nil, err
+	}
+	return sp.TableSizes(ctx)
 }

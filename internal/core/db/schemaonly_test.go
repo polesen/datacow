@@ -13,6 +13,7 @@ type schemaOnlyFake struct {
 	indexes []Index
 	pk      []string
 	stats   TableStats
+	sizes   map[string]int64
 	closed  bool
 }
 
@@ -45,6 +46,10 @@ func (f *schemaOnlyFake) Dialect() Dialect         { return DialectSQLite }
 func (f *schemaOnlyFake) Close() error             { f.closed = true; return nil }
 func (f *schemaOnlyFake) TableStats(_ context.Context, _ string) (TableStats, error) {
 	return f.stats, nil
+}
+
+func (f *schemaOnlyFake) TableSizes(_ context.Context) (map[string]int64, error) {
+	return f.sizes, nil
 }
 
 func TestSchemaOnlyClient_RefusesRowData(t *testing.T) {
@@ -138,6 +143,29 @@ func (c *bareClient) Query(ctx context.Context, sql string, args ...any) ([]map[
 func (c *bareClient) Placeholder(n int) string { return c.inner.Placeholder(n) }
 func (c *bareClient) Dialect() Dialect         { return c.inner.Dialect() }
 func (c *bareClient) Close() error             { return c.inner.Close() }
+
+func TestSchemaOnlyClient_TableSizesDelegates(t *testing.T) {
+	inner := &schemaOnlyFake{sizes: map[string]int64{"users": 2048, "orders": 0}}
+	client := NewSchemaOnlyClient(inner)
+
+	sizes, err := client.TableSizes(context.Background())
+	if err != nil {
+		t.Fatalf("TableSizes: %v", err)
+	}
+	if sizes["users"] != 2048 {
+		t.Errorf("TableSizes users = %d, want 2048", sizes["users"])
+	}
+	if zero, ok := sizes["orders"]; !ok || zero != 0 {
+		t.Errorf("TableSizes orders = %d, %v, want present 0", zero, ok)
+	}
+}
+
+func TestSchemaOnlyClient_TableSizesUnsupportedInner(t *testing.T) {
+	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})
+	if _, err := client.TableSizes(context.Background()); err == nil || err.Error() != "table sizes not available for this database" {
+		t.Errorf("TableSizes error = %v, want table sizes not available for this database", err)
+	}
+}
 
 func TestSchemaOnlyClient_TableStatsUnsupportedInner(t *testing.T) {
 	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})

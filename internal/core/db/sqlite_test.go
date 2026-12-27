@@ -100,6 +100,46 @@ func TestSQLite_PrimaryKey(t *testing.T) {
 	}
 }
 
+func TestSQLite_TableSizes(t *testing.T) {
+	path := writableSQLite(t,
+		"CREATE TABLE dc_big (id INTEGER PRIMARY KEY, v TEXT)",
+		"CREATE INDEX dc_big_v_idx ON dc_big(v)",
+		`INSERT INTO dc_big (v)
+		 WITH RECURSIVE gen(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM gen WHERE x < 3000)
+		 SELECT 'value-' || x || printf('%200s', 'x') FROM gen`,
+		"CREATE TABLE dc_small (id INTEGER PRIMARY KEY, v TEXT)",
+		"CREATE VIEW dc_big_view AS SELECT * FROM dc_big",
+	)
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	sp, ok := client.(db.TableSizesProvider)
+	if !ok {
+		t.Fatal("sqliteClient does not implement TableSizesProvider")
+	}
+	sizes, err := sp.TableSizes(context.Background())
+	if err != nil {
+		t.Fatalf("TableSizes: %v", err)
+	}
+	big, ok := sizes["dc_big"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_big: %v", sizes)
+	}
+	small, ok := sizes["dc_small"]
+	if !ok {
+		t.Fatalf("TableSizes missing dc_small: %v", sizes)
+	}
+	if big <= small {
+		t.Errorf("TableSizes dc_big = %d, want > dc_small = %d", big, small)
+	}
+	if _, ok := sizes["dc_big_view"]; ok {
+		t.Errorf("TableSizes includes view dc_big_view = %d, want absent", sizes["dc_big_view"])
+	}
+}
+
 // FTS5 creates shadow tables that are not user tables. ListTables must hide
 // them, and the fail-fast schema load must not error on the virtual table.
 func TestSQLite_VirtualTable(t *testing.T) {
