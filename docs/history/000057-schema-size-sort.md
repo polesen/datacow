@@ -1,7 +1,7 @@
 # Sort the schema browser by table size with s
 
-- **Shipped:** unshipped (fill on ship)
-- **PR:** unshipped (fill on ship)
+- **Shipped:** 2026-12-27
+- **PR:** [#148](https://github.com/polesen/datacow/pull/148)
 
 > **TL;DR** — Pressing `s` in the table list sorts the schema browser by
 > on-disk table size, largest first, with the size shown at the end of each
