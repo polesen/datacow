@@ -1533,8 +1533,6 @@ func (m TableListModel) View() string {
 		}
 	}
 
-	// The export bar, when active, is the last line: banner, content,
-	// filter footer, then export.
 	exportBar := ""
 	if m.export.Active() {
 		exportBar = m.export.BottomBar(m.theme, m.width, m.spinner.View())

@@ -46,7 +46,6 @@ func TestAC_ExportMenuOpensFromTableList(t *testing.T) {
 		t.Error("menu opened in the table list before the App answered the request")
 	}
 
-	// The App answers by opening the menu for that dataset.
 	m = m.OpenExportMenu(req.Dataset)
 	if !m.ExportMenuActive() {
 		t.Fatal("export menu not active after OpenExportMenu")

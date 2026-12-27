@@ -50,7 +50,6 @@ func newExportSession(exporter *export.Exporter) exportSession {
 	return exportSession{exporter: exporter}
 }
 
-// Open captures ds and opts and moves to the format menu.
 func (s exportSession) Open(ds dataset.Dataset, opts dataset.QueryOptions) exportSession {
 	s.state = exportMenu
 	s.ds = ds
@@ -62,9 +61,8 @@ func (s exportSession) MenuActive() bool { return s.state == exportMenu }
 func (s exportSession) Exporting() bool  { return s.state == exportExporting }
 func (s exportSession) Active() bool     { return s.state != exportIdle }
 
-// HandleMenuKey handles c, x, and esc while the format menu is open. The
-// returned status is non-empty only when an export cannot start; the caller
-// assigns it to its own status field.
+// The returned status is non-empty only when an export cannot start; the
+// caller assigns it to its own status field.
 func (s exportSession) HandleMenuKey(msg tea.KeyPressMsg, tick tea.Cmd) (exportSession, tea.Cmd, string) {
 	switch msg.String() {
 	case "c":
@@ -169,8 +167,6 @@ func (s exportSession) Cancel() exportSession {
 	return s
 }
 
-// ProgressText renders the running export's progress line, given the
-// caller's current spinner frame.
 func (s exportSession) ProgressText(spinnerView string) string {
 	elapsed := int64(0)
 	if !s.started.IsZero() {
@@ -192,8 +188,6 @@ func exportPhaseLabel(p dataset.Phase) string {
 	}
 }
 
-// BottomBar renders the one-line bar shown under the content while the
-// menu is open (choose a format) or an export is running (progress).
 func (s exportSession) BottomBar(theme *style.Theme, width int, spinnerView string) string {
 	switch s.state {
 	case exportMenu:
