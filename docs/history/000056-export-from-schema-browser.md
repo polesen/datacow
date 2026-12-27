@@ -1,8 +1,7 @@
 # Export a dataset from the schema browser with x
 
-- **slug:** `export-from-schema-browser` · **branch:** `story/export-from-schema-browser` · **depends on:** none
-- **size:** S
-- **touches:** tui | docs
+- **Shipped:** 2026-12-27
+- **PR:** pending
 
 > **TL;DR** — Pressing `x` in the table list now exports the selected table,
 > view, saved query, or perspective straight to a CSV or Excel file, with the
