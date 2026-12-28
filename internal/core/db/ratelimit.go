@@ -16,10 +16,6 @@ var (
 	_ TableSizesProvider  = (*RateLimitedClient)(nil)
 )
 
-// DefaultSchemaQueryInterval is the default minimum spacing between catalog
-// query starts applied to a datasource when it opens.
-const DefaultSchemaQueryInterval = 10 * time.Millisecond
-
 // RateLimitedClient wraps a db.Client and spaces catalog query starts by at
 // least interval so opening a datasource cannot burst the database with
 // back-to-back catalog queries. Row queries are not paced.

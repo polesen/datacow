@@ -381,7 +381,7 @@ func (a *App) schemaQueryIntervalFor(name string) time.Duration {
 	if interval, ok := config.SchemaQueryIntervalDatasource(a.cfg.Datasources, name); ok {
 		return interval
 	}
-	return db.DefaultSchemaQueryInterval
+	return 0
 }
 
 // tlsFor returns the transport policy for a named datasource, or nil.

@@ -331,7 +331,7 @@ func openConnectionForDataset(cmd *cobra.Command, datasetName string) (*cliConne
 	}
 
 	schemaOnly := schemaOnlyFlag || target.schemaOnly
-	interval := db.DefaultSchemaQueryInterval
+	var interval time.Duration
 	if target.schemaQueryInterval != nil {
 		interval = *target.schemaQueryInterval
 	}
