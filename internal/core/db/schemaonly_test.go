@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type schemaOnlyFake struct {
@@ -171,5 +172,126 @@ func TestSchemaOnlyClient_TableStatsUnsupportedInner(t *testing.T) {
 	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})
 	if _, err := client.TableStats(context.Background(), "users"); err == nil || err.Error() != "statistics not available for this database" {
 		t.Errorf("TableStats error = %v, want statistics not available for this database", err)
+	}
+}
+
+func TestSchemaOnlyClient_IntrospectSchemaDelegatesInBulk(t *testing.T) {
+	fake := &rateLimitIntrospectingFake{
+		rateLimitFake: &rateLimitFake{},
+		schemas: []TableSchema{
+			{Name: "users", Kind: KindTable, Columns: []Column{{Name: "id", Type: "integer"}}},
+			{Name: "orders", Kind: KindTable},
+		},
+	}
+	client := NewSchemaOnlyClient(fake)
+
+	introspector, ok := any(client).(Introspector)
+	if !ok {
+		t.Fatal("SchemaOnlyClient does not implement Introspector, want bulk delegation")
+	}
+	schemas, err := introspector.IntrospectSchema(context.Background())
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	if len(schemas) != 2 || schemas[0].Columns[0].Name != "id" {
+		t.Errorf("IntrospectSchema = %+v, want users with id column and orders", schemas)
+	}
+	if fake.introspectCalls != 1 || fake.listCalls != 0 || fake.describeCalls != 0 || fake.fkCalls != 0 || fake.indexCalls != 0 {
+		t.Errorf("inner calls: introspect=%d list=%d describe=%d fk=%d indexes=%d, want 1, 0, 0, 0, 0",
+			fake.introspectCalls, fake.listCalls, fake.describeCalls, fake.fkCalls, fake.indexCalls)
+	}
+	if _, err := client.Query(context.Background(), "SELECT * FROM users"); !errors.Is(err, ErrSchemaOnly) {
+		t.Errorf("Query error = %v, want errors.Is ErrSchemaOnly", err)
+	}
+}
+
+func TestSchemaOnlyClient_IntrospectSchemaPerTableFallback(t *testing.T) {
+	fake := &rateLimitFake{
+		tables: []TableEntry{
+			{Name: "users", Kind: KindTable},
+			{Name: "user_totals", Kind: KindView},
+		},
+		cols:    []Column{{Name: "id", Type: "integer"}},
+		fks:     []ForeignKey{{Column: "org_id", ReferencedTable: "orgs", ReferencedColumn: "id"}},
+		indexes: []Index{{Name: "users_pkey", Columns: []string{"id"}, Unique: true}},
+	}
+	if _, ok := any(fake).(Introspector); ok {
+		t.Fatal("rateLimitFake must not implement Introspector; the fallback path depends on it")
+	}
+	client := NewSchemaOnlyClient(fake)
+
+	introspector, ok := any(client).(Introspector)
+	if !ok {
+		t.Fatal("SchemaOnlyClient does not implement Introspector, want bulk delegation")
+	}
+	schemas, err := introspector.IntrospectSchema(context.Background())
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	if len(schemas) != 2 {
+		t.Fatalf("want 2 schemas, got %d", len(schemas))
+	}
+	if schemas[0].Name != "users" || schemas[0].Kind != KindTable || schemas[1].Name != "user_totals" || schemas[1].Kind != KindView {
+		t.Errorf("want users table then user_totals view, got %+v", schemas)
+	}
+	if len(schemas[0].Columns) != 1 || len(schemas[0].ForeignKeys) != 1 {
+		t.Errorf("users: want 1 column and 1 FK, got %+v", schemas[0])
+	}
+	if len(schemas[0].Indexes) != 1 {
+		t.Errorf("users: want 1 index, got %+v", schemas[0].Indexes)
+	}
+	if len(schemas[1].Indexes) != 0 {
+		t.Errorf("view: want no indexes, got %+v", schemas[1].Indexes)
+	}
+	if fake.listCalls != 1 || fake.describeCalls != 2 || fake.fkCalls != 2 || fake.indexCalls != 1 || fake.queryCalls != 0 {
+		t.Errorf("inner calls: list=%d describe=%d fk=%d indexes=%d query=%d, want 1, 2, 2, 1, 0",
+			fake.listCalls, fake.describeCalls, fake.fkCalls, fake.indexCalls, fake.queryCalls)
+	}
+	if _, err := client.Query(context.Background(), "SELECT * FROM users"); !errors.Is(err, ErrSchemaOnly) {
+		t.Errorf("Query error = %v, want errors.Is ErrSchemaOnly", err)
+	}
+}
+
+func TestSchemaOnlyClient_ChainThroughLoggingAndRateLimitPacesOnce(t *testing.T) {
+	fake := &rateLimitIntrospectingFake{
+		rateLimitFake: &rateLimitFake{
+			tables: []TableEntry{
+				{Name: "t1", Kind: KindTable},
+				{Name: "t2", Kind: KindTable},
+				{Name: "t3", Kind: KindTable},
+			},
+			cols:    []Column{{Name: "id", Type: "integer"}},
+			fks:     []ForeignKey{{Column: "org_id", ReferencedTable: "orgs", ReferencedColumn: "id"}},
+			indexes: []Index{{Name: "t1_pkey", Columns: []string{"id"}, Unique: true}},
+		},
+		schemas: []TableSchema{
+			{Name: "t1", Kind: KindTable},
+			{Name: "t2", Kind: KindTable},
+			{Name: "t3", Kind: KindTable},
+		},
+	}
+	var wrapped Client = NewRateLimitedClient(fake, 50*time.Millisecond)
+	wrapped = NewSchemaOnlyClient(wrapped)
+	client := NewLoggingClient(wrapped, NewQueryLog())
+
+	introspector, ok := any(client).(Introspector)
+	if !ok {
+		t.Fatal("LoggingClient does not implement Introspector")
+	}
+	start := time.Now()
+	schemas, err := introspector.IntrospectSchema(context.Background())
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	if len(schemas) != 3 {
+		t.Errorf("want 3 schemas, got %d", len(schemas))
+	}
+	if fake.introspectCalls != 1 || fake.listCalls != 0 || fake.describeCalls != 0 || fake.fkCalls != 0 || fake.indexCalls != 0 {
+		t.Errorf("inner calls: introspect=%d list=%d describe=%d fk=%d indexes=%d, want 1, 0, 0, 0, 0",
+			fake.introspectCalls, fake.listCalls, fake.describeCalls, fake.fkCalls, fake.indexCalls)
+	}
+	if elapsed >= 200*time.Millisecond {
+		t.Errorf("chain IntrospectSchema took %v, want well under per-table pacing at 50ms", elapsed)
 	}
 }
