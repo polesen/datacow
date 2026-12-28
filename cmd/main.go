@@ -109,6 +109,11 @@ func runTUI(cmd *cobra.Command, args []string) error {
 	if config.SchemaOnlyDatasource(cfg.Datasources, datasourceName) {
 		schemaOnly = true
 	}
+	if schemaQueryInterval == nil {
+		if interval, ok := config.SchemaQueryIntervalDatasource(cfg.Datasources, datasourceName); ok {
+			schemaQueryInterval = &interval
+		}
+	}
 
 	if queryLogPath == "" {
 		queryLogPath = cfg.QueryLog
@@ -124,7 +129,6 @@ func runTUI(cmd *cobra.Command, args []string) error {
 
 	switch {
 	case connStr != "":
-		// Explicit connection string — connect immediately, ignore config datasources.
 		client, connErr = connectWithPrompt(connectionLabel("", connStr), connStr, db.CredentialSource{}, nil, noAsk, trace)
 		if client != nil {
 			defer func() { _ = client.Close() }()
