@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/polesen/datacow/internal/core/config"
-	"github.com/polesen/datacow/internal/core/db"
 )
 
 func TestSchemaQueryIntervalFor(t *testing.T) {
@@ -30,7 +29,7 @@ func TestSchemaQueryIntervalFor(t *testing.T) {
 			want: 5 * time.Millisecond,
 		},
 		{
-			name: "datasource beats default",
+			name: "datasource applies when flag unset",
 			cfg: Config{
 				Datasources: []config.DatasourceConfig{
 					{Name: "prod", ConnectionString: "sqlite:///tmp/app.db", SchemaQueryInterval: &paced},
@@ -58,9 +57,9 @@ func TestSchemaQueryIntervalFor(t *testing.T) {
 			want: 0,
 		},
 		{
-			name: "unset uses default",
+			name: "unset means no spacing",
 			cfg:  Config{},
-			want: db.DefaultSchemaQueryInterval,
+			want: 0,
 		},
 	}
 	for _, tt := range tests {
