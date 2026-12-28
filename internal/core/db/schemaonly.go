@@ -12,6 +12,7 @@ var ErrSchemaOnly = errors.New("schema-only mode: row data is not available")
 
 var (
 	_ Client              = (*SchemaOnlyClient)(nil)
+	_ Introspector        = (*SchemaOnlyClient)(nil)
 	_ QueryColumnProvider = (*SchemaOnlyClient)(nil)
 	_ StatsProvider       = (*SchemaOnlyClient)(nil)
 	_ TableSizesProvider  = (*SchemaOnlyClient)(nil)
@@ -19,8 +20,8 @@ var (
 )
 
 // SchemaOnlyClient wraps a Client and refuses every row-returning call with
-// ErrSchemaOnly. Catalog calls, TableStats and TableSizes delegate to the
-// wrapped client, so schema, statistics and sizes stay available.
+// ErrSchemaOnly. Catalog calls, IntrospectSchema, TableStats and TableSizes
+// delegate to the wrapped client, so schema, statistics and sizes stay available.
 type SchemaOnlyClient struct {
 	inner Client
 }
@@ -52,6 +53,42 @@ func (c *SchemaOnlyClient) Indexes(ctx context.Context, table string) ([]Index, 
 
 func (c *SchemaOnlyClient) PrimaryKeyColumns(ctx context.Context, table string) ([]string, error) {
 	return c.inner.PrimaryKeyColumns(ctx, table)
+}
+
+func (c *SchemaOnlyClient) IntrospectSchema(ctx context.Context) ([]TableSchema, error) {
+	inner, ok := c.inner.(Introspector)
+	if !ok {
+		return c.introspectPerTable(ctx)
+	}
+	return inner.IntrospectSchema(ctx)
+}
+
+func (c *SchemaOnlyClient) introspectPerTable(ctx context.Context) ([]TableSchema, error) {
+	entries, err := c.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	schemas := make([]TableSchema, 0, len(entries))
+	for _, e := range entries {
+		cols, err := c.Describe(ctx, e.Name)
+		if err != nil {
+			return nil, err
+		}
+		fks, err := c.ForeignKeys(ctx, e.Name)
+		if err != nil {
+			return nil, err
+		}
+		s := TableSchema{Name: e.Name, Kind: e.Kind, Columns: cols, ForeignKeys: fks}
+		if e.Kind != KindView {
+			idxs, err := c.Indexes(ctx, e.Name)
+			if err != nil {
+				return nil, err
+			}
+			s.Indexes = idxs
+		}
+		schemas = append(schemas, s)
+	}
+	return schemas, nil
 }
 
 func (c *SchemaOnlyClient) Query(_ context.Context, _ string, _ ...any) ([]map[string]any, error) {
