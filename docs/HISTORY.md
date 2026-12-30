@@ -63,3 +63,4 @@ Format: `- [<slug>](history/<slug>.md) — <one-sentence outcome>`
 - [000056-export-from-schema-browser](history/000056-export-from-schema-browser.md) — Pressing `x` in the schema browser exports the selected dataset to CSV or Excel without opening the row browser
 - [000057-schema-size-sort](history/000057-schema-size-sort.md) — Pressing `s` in the schema browser sorts tables by on-disk size, largest first, with the size on each row; `s` again returns to name order
 - [000058-db-size-sort](history/000058-db-size-sort.md) — With tables across databases/schemas, pressing `s` also sorts the database groups largest-first by summed size, shows the sum on each group root and the scoped banner, and `s` again restores load order
+- [000059-server-info](history/000059-server-info.md) — Datacow asks the server about itself: a one-line summary in MCP tool descriptions and `datasources describe --connect`, and a full Server Info screen on `I` in the TUI
