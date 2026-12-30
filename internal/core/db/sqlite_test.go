@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/db"
@@ -214,4 +215,75 @@ func TestSQLite_HostileTableName(t *testing.T) {
 		t.Fatalf("ListTables: %v", err)
 	}
 	assertContains(t, tableEntryNames(after), "users")
+}
+
+func TestSQLite_ServerInfo(t *testing.T) {
+	path := writableSQLite(t, "CREATE TABLE dc_info (id INTEGER PRIMARY KEY)")
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	ctx := context.Background()
+
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		t.Fatal("sqliteClient does not implement ServerInfoProvider")
+	}
+	info, err := provider.ServerInfo(ctx)
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	rows, err := client.Query(ctx, "SELECT sqlite_version() AS version")
+	if err != nil {
+		t.Fatalf("sqlite_version: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("sqlite_version rows = %v, want one row", rows)
+	}
+	if want := valueString(rows[0]["version"]); info.Version != want {
+		t.Errorf("Version = %q, want sqlite_version() %q", info.Version, want)
+	}
+	if info.Variant != "SQLite" {
+		t.Errorf("Variant = %q, want SQLite", info.Variant)
+	}
+	if info.Encoding != "UTF-8" {
+		t.Errorf("Encoding = %q, want UTF-8", info.Encoding)
+	}
+	if info.Database == "" {
+		t.Error("Database is empty")
+	}
+	if info.CurrentUser != "" || info.TimeZone != "" || info.SystemTimeZone != "" || info.Collation != "" {
+		t.Errorf("want empty user/timezone/collation, got %+v", info)
+	}
+	foundCompile := false
+	foundEncodingSetting := false
+	for _, setting := range info.Settings {
+		if setting.Scope == db.SettingScopeCompile && setting.Name != "" {
+			foundCompile = true
+		}
+		if setting.Scope == db.SettingScopeDatabase && setting.Name == "encoding" {
+			foundEncodingSetting = true
+			if setting.Value != info.Encoding {
+				t.Errorf("encoding setting = %q, want headline encoding %q", setting.Value, info.Encoding)
+			}
+		}
+	}
+	if !foundCompile {
+		t.Error("Settings missing a compile-scope option")
+	}
+	if !foundEncodingSetting {
+		t.Error("Settings missing the database-scope encoding setting")
+	}
+	if len(info.Extensions) == 0 {
+		t.Error("Extensions is empty, want pragma_module_list entries")
+	}
+	for i, ext := range info.Extensions {
+		if strings.HasPrefix(ext.Name, "pragma_") {
+			t.Errorf("Extensions[%d] = %q, want pragma_* pseudo-modules filtered out", i, ext.Name)
+		}
+		if i > 0 && info.Extensions[i-1].Name > ext.Name {
+			t.Errorf("Extensions not sorted by name: %q before %q", info.Extensions[i-1].Name, ext.Name)
+		}
+	}
 }

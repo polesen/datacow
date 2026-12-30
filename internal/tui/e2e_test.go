@@ -443,6 +443,32 @@ func TestE2E_TableListSortBySize(t *testing.T) {
 	app.send("Q")
 }
 
+func TestE2E_ServerInfo(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40)
+
+	app.waitFor("sv00-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Connecting...")
+	}, 60*time.Second)
+
+	app.send("I")
+	app.waitFor("sv01-server-info", func(s string) bool {
+		return strings.Contains(s, "Server Info") && strings.Contains(s, "Database") && strings.Contains(s, "Settings") && !strings.Contains(s, "loading")
+	}, 20*time.Second)
+
+	app.send("I")
+	app.waitFor("sv02-server-info-closed", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Server Info")
+	}, 10*time.Second)
+
+	app.send("Q")
+}
+
 // TestE2E_VariablesPrompt drives the real binary against a configured SQL
 // dataset whose query has a defaulted `:name` variable. It asserts the prompt
 // opens with the default prefilled, the terminal cursor sits on the focused

@@ -25,7 +25,9 @@ type TableInfoModel struct {
 	spinChar  string
 }
 
-type tableStatsLoadedMsg struct {
+// TableStatsLoadedMsg carries the result of a TableStats load. The App routes
+// it to the model regardless of the current screen.
+type TableStatsLoadedMsg struct {
 	tableName string
 	stats     db.TableStats
 	err       error
@@ -53,18 +55,18 @@ func (m TableInfoModel) Load(client db.Client, table string) tea.Cmd {
 	return func() tea.Msg {
 		sp, ok := client.(db.StatsProvider)
 		if !ok {
-			return tableStatsLoadedMsg{tableName: table, err: fmt.Errorf("statistics not available for this database type")}
+			return TableStatsLoadedMsg{tableName: table, err: fmt.Errorf("statistics not available for this database type")}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		stats, err := sp.TableStats(ctx, table)
-		return tableStatsLoadedMsg{tableName: table, stats: stats, err: err}
+		return TableStatsLoadedMsg{tableName: table, stats: stats, err: err}
 	}
 }
 
 // Update handles incoming messages.
 func (m TableInfoModel) Update(msg tea.Msg) (TableInfoModel, tea.Cmd) {
-	if msg, ok := msg.(tableStatsLoadedMsg); ok {
+	if msg, ok := msg.(TableStatsLoadedMsg); ok {
 		m.tableName = msg.tableName
 		m.loading = false
 		if msg.err != nil {

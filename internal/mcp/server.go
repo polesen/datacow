@@ -45,14 +45,16 @@ func (t *tools) record(e Event) {
 // it states that row data is not available. version is
 // reported as the server version and stamped into the skill. datasource and
 // description state which datasource the tools serve and what it holds, and
-// either may be empty. audit may be nil, which disables audit recording. An
+// either may be empty. serverSummary is stated in the tool descriptions when
+// non-empty; the caller passes only ServerInfo.Summary() output, so settings
+// are never included. audit may be nil, which disables audit recording. An
 // error is returned when the embedded skill fails to load or register.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, schemaOnly bool, audit AuditSink) (*sdkmcp.Server, error) {
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, schemaOnly bool, audit AuditSink, serverSummary string) (*sdkmcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
 	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, description: description, schemaOnly: schemaOnly, audit: audit}
-	identity := identitySentence(datasource, description)
+	identity := identitySentence(datasource, description, serverSummary)
 	prefix := ""
 	if identity != "" {
 		prefix = identity + " "
@@ -118,21 +120,26 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	return server, nil
 }
 
-// identitySentence states which datasource the tools serve. It is empty when
-// neither the datasource name nor a description is known.
-func identitySentence(datasource, description string) string {
+func identitySentence(datasource, description, summary string) string {
 	desc := strings.TrimSpace(description)
 	if desc != "" && !strings.HasSuffix(desc, ".") {
 		desc += "."
 	}
-	if datasource != "" {
-		sentence := fmt.Sprintf("Serves the %q datasource.", datasource)
-		if desc != "" {
-			sentence += " " + desc
+	var sentences []string
+	switch {
+	case datasource != "":
+		sentence := fmt.Sprintf("Serves the %q datasource", datasource)
+		if summary != "" {
+			sentence += fmt.Sprintf(" (%s)", summary)
 		}
-		return sentence
+		sentences = append(sentences, sentence+".")
+	case summary != "":
+		sentences = append(sentences, fmt.Sprintf("Serves %s.", summary))
 	}
-	return desc
+	if desc != "" {
+		sentences = append(sentences, desc)
+	}
+	return strings.Join(sentences, " ")
 }
 
 func readOnlyAnnotations() *sdkmcp.ToolAnnotations {

@@ -19,6 +19,7 @@ var (
 	_ TableSizesProvider  = (*postgresClient)(nil)
 	_ QueryColumnProvider = (*postgresClient)(nil)
 	_ RowStreamer         = (*postgresClient)(nil)
+	_ ServerInfoProvider  = (*postgresClient)(nil)
 )
 
 type postgresClient struct {
@@ -548,4 +549,88 @@ func (c *postgresClient) TableSizes(ctx context.Context) (map[string]int64, erro
 		return nil, fmt.Errorf("table sizes: %w", err)
 	}
 	return sizes, nil
+}
+
+func (c *postgresClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	info := ServerInfo{Variant: "PostgreSQL"}
+
+	row := queryRowContext(ctx, c.db, `
+		SELECT
+			(SELECT setting FROM pg_settings WHERE name = 'server_version'),
+			current_database(),
+			current_user::text,
+			(SELECT setting FROM pg_settings WHERE name = 'TimeZone')
+	`)
+	var version, database, user, timezone sql.NullString
+	if err := row.Scan(&version, &database, &user, &timezone); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info: %w", err)
+	}
+	info.Version = version.String
+	info.Database = database.String
+	info.CurrentUser = user.String
+	info.TimeZone = timezone.String
+
+	encRow := queryRowContext(ctx, c.db, `
+		SELECT pg_encoding_to_char(d.encoding), d.datcollate
+		FROM pg_database d
+		WHERE d.datname = current_database()
+	`)
+	var encoding, collation sql.NullString
+	if err := encRow.Scan(&encoding, &collation); err == nil {
+		info.Encoding = encoding.String
+		info.Collation = collation.String
+	}
+
+	extRows, err := queryContext(ctx, c.db, `
+		SELECT e.extname, e.extversion, coalesce(obj_description(e.oid, 'pg_extension'), '')
+		FROM pg_extension e
+	`)
+	if err == nil {
+		defer func() { _ = extRows.Close() }()
+		var extensions []ServerExtension
+		failed := false
+		for extRows.Next() {
+			var ext ServerExtension
+			if err := extRows.Scan(&ext.Name, &ext.Version, &ext.Description); err != nil {
+				failed = true
+				break
+			}
+			extensions = append(extensions, ext)
+		}
+		if !failed && extRows.Err() != nil {
+			failed = true
+		}
+		_ = extRows.Close()
+		if !failed {
+			sortServerExtensions(extensions)
+			info.Extensions = extensions
+		}
+	}
+
+	setRows, err := queryContext(ctx, c.db, `
+		SELECT name, setting, coalesce(unit, '')
+		FROM pg_settings
+	`)
+	if err == nil {
+		defer func() { _ = setRows.Close() }()
+		var settings []ServerSetting
+		failed := false
+		for setRows.Next() {
+			setting := ServerSetting{Scope: SettingScopeServer}
+			if err := setRows.Scan(&setting.Name, &setting.Value, &setting.Unit); err != nil {
+				failed = true
+				break
+			}
+			settings = append(settings, setting)
+		}
+		if !failed && setRows.Err() != nil {
+			failed = true
+		}
+		_ = setRows.Close()
+		if !failed {
+			sortServerSettings(settings)
+			info.Settings = settings
+		}
+	}
+	return info, nil
 }

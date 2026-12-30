@@ -1,5 +1,5 @@
 field     value
---------  -------------------------------
+--------  ----------------------------------------------------------------------------------------------------------------------------------------
 name      sample
 driver    sqlite
 address
@@ -8,3 +8,4 @@ user
 password  none
 tls       driver default
 connect   ok
+server    SQLite 3.54.1, database datacow_sample.db, encoding UTF-8; extensions: dbstat, fts5, fts5vocab, geopoly, rtree, rtree_i32, sqlite_dbpage

@@ -408,3 +408,55 @@ func TestRateLimitedClient_QueryStreamUnsupported(t *testing.T) {
 		t.Errorf("QueryStream error = %v, want ErrStreamUnsupported", err)
 	}
 }
+
+type rateLimitServerInfoFake struct {
+	*rateLimitFake
+	info  ServerInfo
+	calls int
+}
+
+func (f *rateLimitServerInfoFake) ServerInfo(_ context.Context) (ServerInfo, error) {
+	f.calls++
+	return f.info, nil
+}
+
+func TestRateLimitedClient_ServerInfoForwards(t *testing.T) {
+	fake := &rateLimitServerInfoFake{
+		rateLimitFake: &rateLimitFake{},
+		info:          ServerInfo{Version: "16.4", Variant: "PostgreSQL"},
+	}
+	client := NewRateLimitedClient(fake, 60*time.Millisecond)
+	ctx := context.Background()
+
+	info, err := client.ServerInfo(ctx)
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if info.Version != "16.4" || info.Variant != "PostgreSQL" {
+		t.Errorf("ServerInfo = %+v, want PostgreSQL 16.4", info)
+	}
+	if fake.calls != 1 {
+		t.Errorf("inner ServerInfo calls = %d, want 1", fake.calls)
+	}
+
+	start := time.Now()
+	if _, err := client.ServerInfo(ctx); err != nil {
+		t.Fatalf("second ServerInfo: %v", err)
+	}
+	if second := time.Since(start); second < 50*time.Millisecond {
+		t.Errorf("second ServerInfo took %v, want at least ~50ms after the first", second)
+	}
+}
+
+func TestRateLimitedClient_ServerInfoUnsupported(t *testing.T) {
+	fake := &rateLimitFake{}
+	if _, ok := any(fake).(ServerInfoProvider); ok {
+		t.Fatal("rateLimitFake must not implement ServerInfoProvider; this test depends on it")
+	}
+	client := NewRateLimitedClient(fake, time.Millisecond)
+
+	_, err := client.ServerInfo(context.Background())
+	if !errors.Is(err, ErrServerInfoUnsupported) {
+		t.Errorf("ServerInfo error = %v, want ErrServerInfoUnsupported", err)
+	}
+}

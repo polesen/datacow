@@ -207,6 +207,23 @@ func runClientConformance(t *testing.T, f conformanceFixture) {
 		}
 	})
 
+	t.Run("ServerInfo", func(t *testing.T) {
+		provider, ok := client.(db.ServerInfoProvider)
+		if !ok {
+			t.Fatal("client does not implement ServerInfoProvider")
+		}
+		info, err := provider.ServerInfo(ctx)
+		if err != nil {
+			t.Fatalf("ServerInfo: %v", err)
+		}
+		if info.Version == "" {
+			t.Error("ServerInfo Version is empty")
+		}
+		if info.Database == "" {
+			t.Error("ServerInfo Database is empty")
+		}
+	})
+
 	// LoadTable lives here rather than in the schema package so every driver's
 	// assertion runs against this suite's fixture. A separate fixture in that
 	// package would create and drop tables in the shared test database while
