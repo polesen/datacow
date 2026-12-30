@@ -155,7 +155,9 @@ Configure a stdio MCP client like this.
 ```
 
 Call `list_datasets` first to discover names.
+Entries may carry a per-dataset `description`; choose by it instead of guessing from the name.
 Call `describe_dataset` next to learn columns and keys.
+On a saved SQL dataset, `describe_dataset` also returns its `sql`, so read it to understand its `:variables` and filters before querying.
 Call `query_dataset` last to read one bounded page.
 An MCP page holds at most 200 rows.
 The MCP default page size is 50 rows.

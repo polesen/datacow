@@ -105,17 +105,20 @@ type listDatasetsResult struct {
 	Description string `json:"description"`
 	SchemaOnly  bool   `json:"schemaOnly"`
 	Datasets    []struct {
-		Name  string `json:"name"`
-		Kind  string `json:"kind"`
-		Table string `json:"table"`
+		Name        string `json:"name"`
+		Kind        string `json:"kind"`
+		Table       string `json:"table"`
+		Description string `json:"description"`
 	} `json:"datasets"`
 }
 
 type describeResult struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Table   string `json:"table"`
-	Columns []struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Table       string `json:"table"`
+	Description string `json:"description"`
+	SQL         string `json:"sql"`
+	Columns     []struct {
 		Name     string `json:"name"`
 		Type     string `json:"type"`
 		Nullable *bool  `json:"nullable"`
@@ -356,6 +359,73 @@ func TestDescribeDatasetBooksForeignKeysAndPrimaryKey(t *testing.T) {
 		if col.Nullable == nil {
 			t.Errorf("describe books: column %s nullable is nil, want known for a catalog table", col.Name)
 		}
+	}
+}
+
+func TestListDatasetsCarriesDescriptions(t *testing.T) {
+	session := newMCPClientFull(t, "", "", false, []config.DatasetConfig{
+		{Name: "authors", Table: "authors", Description: "Book authors."},
+		{Name: "published_books", SQL: "-- description: Books with status published.\nSELECT id, title FROM books WHERE status = 'published'"},
+	}, "")
+	out := decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	byName := make(map[string]string, len(out.Datasets))
+	for _, ds := range out.Datasets {
+		byName[ds.Name] = ds.Description
+	}
+	if byName["authors"] != "Book authors." {
+		t.Errorf("list authors description = %q, want the authored config description", byName["authors"])
+	}
+	if byName["published_books"] != "Books with status published." {
+		t.Errorf("list published_books description = %q, want the preamble-derived description", byName["published_books"])
+	}
+}
+
+func TestDescribeSQLDatasetReturnsDescriptionAndSQL(t *testing.T) {
+	sqlText := "-- description: Books with status published.\nSELECT id, title FROM books WHERE status = 'published'"
+	session := newMCPClientFull(t, "", "", false, []config.DatasetConfig{
+		{Name: "published_books", SQL: sqlText},
+	}, "")
+	out := decodeStructured[describeResult](t, callTool(t, session, "describe_dataset", map[string]any{"name": "published_books"}))
+	if out.Description != "Books with status published." {
+		t.Errorf("describe description = %q, want the preamble-derived description", out.Description)
+	}
+	if !strings.Contains(out.SQL, "status = 'published'") {
+		t.Errorf("describe sql = %q, want it to contain the saved SQL filter", out.SQL)
+	}
+	if out.SQL != sqlText {
+		t.Errorf("describe sql = %q, want the saved SQL verbatim %q", out.SQL, sqlText)
+	}
+}
+
+func TestDescribeTableDatasetReturnsDescriptionAndNoSQL(t *testing.T) {
+	session := newMCPClientFull(t, "", "", false, []config.DatasetConfig{
+		{Name: "authors", Table: "authors", Description: "Book authors."},
+	}, "")
+	out := decodeStructured[describeResult](t, callTool(t, session, "describe_dataset", map[string]any{"name": "authors"}))
+	if out.Description != "Book authors." {
+		t.Errorf("describe description = %q, want the authored config description", out.Description)
+	}
+	if out.SQL != "" {
+		t.Errorf("describe sql = %q, want empty for a table dataset", out.SQL)
+	}
+}
+
+func TestSchemaOnlyListCarriesDescription(t *testing.T) {
+	session := newMCPClientSchemaOnly(t, []config.DatasetConfig{
+		{Name: "recent_books", Description: "Recent books.", SQL: "SELECT id, title FROM books"},
+	})
+	out := decodeStructured[listDatasetsResult](t, callTool(t, session, "list_datasets", nil))
+	found := false
+	for _, ds := range out.Datasets {
+		if ds.Name == "recent_books" {
+			found = true
+			if ds.Description != "Recent books." {
+				t.Errorf("schema-only list description = %q, want the authored config description", ds.Description)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("schema-only list is missing recent_books: %v", out.Datasets)
 	}
 }
 
