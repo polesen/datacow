@@ -39,6 +39,7 @@ type Map struct {
 	Refresh         key.Binding
 	RefreshView     key.Binding
 	TableInfo       key.Binding
+	ServerInfo      key.Binding
 	DrillFwd        key.Binding
 	DrillReverse    key.Binding
 	ColumnPicker    key.Binding
@@ -56,6 +57,7 @@ const (
 	ScopeRowBrowser
 	ScopeSQL
 	ScopeTableInfo
+	ScopeServerInfo
 	ScopeQueryLog
 	ScopeGoto
 	ScopeCellViewer
@@ -70,7 +72,7 @@ const (
 // AllScopes lets a test walk every footer.
 func AllScopes() []Scope {
 	return []Scope{
-		ScopeTables, ScopeRowBrowser, ScopeSQL, ScopeTableInfo, ScopeQueryLog,
+		ScopeTables, ScopeRowBrowser, ScopeSQL, ScopeTableInfo, ScopeServerInfo, ScopeQueryLog,
 		ScopeGoto, ScopeCellViewer, ScopeSQLEditor, ScopeDatasourcePicker,
 		ScopeModal, ScopePassword, ScopeError, ScopeHelp,
 	}
@@ -82,13 +84,15 @@ func AllScopes() []Scope {
 func (m Map) Footer(s Scope) []key.Binding {
 	switch s {
 	case ScopeTables:
-		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableListSort, m.TableInfo, m.Export, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
+		return []key.Binding{m.Enter, m.TableListFilter, m.DatabaseScope, m.TableListSort, m.TableInfo, m.ServerInfo, m.Export, m.Up, m.Down, m.FirstPage, m.LastPage, m.SwitchFocus}
 	case ScopeRowBrowser:
 		return []key.Binding{m.QueryFilter, m.Sort, m.Export, m.Up, m.Down, m.Left, m.Right, m.ColumnPicker, m.DrillReverse, m.SavePerspective, m.LocalSearch, m.PrevPage, m.NextPage, m.RefreshView}
 	case ScopeSQL:
 		return []key.Binding{m.Up, m.Down, m.SwitchFocus}
 	case ScopeTableInfo:
 		return []key.Binding{m.Back}
+	case ScopeServerInfo:
+		return []key.Binding{m.Up, m.Down, m.ServerInfo, m.Back}
 	case ScopeQueryLog:
 		return []key.Binding{m.Up, m.Down, m.QueryLogShowAll, m.QueryLog, m.Back}
 	case ScopeGoto:
@@ -133,7 +137,7 @@ func (m Map) Groups() []Group {
 			m.SwitchFocus, m.SwitchFocusBack, m.Pane1, m.Pane2, m.Pane3, m.Maximize, m.Goto,
 		}},
 		{"System", []key.Binding{
-			m.QueryLog, m.QueryLogShowAll, m.Refresh, m.RefreshView, m.TableInfo, m.Help, m.Quit,
+			m.QueryLog, m.QueryLogShowAll, m.Refresh, m.RefreshView, m.TableInfo, m.ServerInfo, m.Help, m.Quit,
 		}},
 	}
 }
@@ -280,6 +284,10 @@ func Default() Map {
 		TableInfo: key.NewBinding(
 			key.WithKeys("i"),
 			key.WithHelp("i", "table info"),
+		),
+		ServerInfo: key.NewBinding(
+			key.WithKeys("I"),
+			key.WithHelp("I", "server info"),
 		),
 		DrillFwd: key.NewBinding(
 			key.WithKeys(">"),

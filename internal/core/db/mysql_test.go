@@ -267,3 +267,35 @@ func TestMySQL_TableSizes(t *testing.T) {
 		t.Errorf("TableSizes includes view dc_size_view = %d, want absent", sizes["dc_size_view"])
 	}
 }
+
+func TestMySQL_ServerInfo(t *testing.T) {
+	client := mysqlClient(t)
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		t.Fatal("mysqlClient does not implement ServerInfoProvider")
+	}
+	info, err := provider.ServerInfo(context.Background())
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if info.Version == "" {
+		t.Error("Version is empty")
+	}
+	if info.Variant != "MySQL" && info.Variant != "MariaDB" {
+		t.Errorf("Variant = %q, want MySQL or MariaDB", info.Variant)
+	}
+	if info.Database == "" {
+		t.Error("Database is empty")
+	}
+	for _, want := range []string{"time_zone", "max_connections"} {
+		found := false
+		for _, setting := range info.Settings {
+			if strings.EqualFold(setting.Name, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("Settings missing %s", want)
+		}
+	}
+}

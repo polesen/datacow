@@ -188,6 +188,13 @@ The MCP server states the description in two places:
 - `list_datasets` returns your text in its `description` field, alongside
   the `datasource` name and the datasets.
 
+The server also appends a one-line summary of the database server itself
+when it can fetch one at startup, covering the server version, database,
+timezone, encoding, and extension names. For a named datasource it reads
+`Serves the "sample" datasource (PostgreSQL 16.4, database app, timezone
+UTC, encoding UTF8; extensions: pgcrypto).` Full server settings are
+never included in a tool description, and neither is the current user.
+
 Write one or two sentences. Name the subject area and the main things the
 database holds. Add a time period when the data covers one, such as
 `description: Shop orders and customers from 2020 onward`.

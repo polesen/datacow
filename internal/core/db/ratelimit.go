@@ -14,6 +14,7 @@ var (
 	_ RowStreamer         = (*RateLimitedClient)(nil)
 	_ StatsProvider       = (*RateLimitedClient)(nil)
 	_ TableSizesProvider  = (*RateLimitedClient)(nil)
+	_ ServerInfoProvider  = (*RateLimitedClient)(nil)
 )
 
 // RateLimitedClient wraps a db.Client and spaces catalog query starts by at
@@ -195,4 +196,15 @@ func (c *RateLimitedClient) TableSizes(ctx context.Context) (map[string]int64, e
 		return nil, err
 	}
 	return sp.TableSizes(ctx)
+}
+
+func (c *RateLimitedClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	provider, ok := c.inner.(ServerInfoProvider)
+	if !ok {
+		return ServerInfo{}, ErrServerInfoUnsupported
+	}
+	if err := c.wait(ctx); err != nil {
+		return ServerInfo{}, err
+	}
+	return provider.ServerInfo(ctx)
 }

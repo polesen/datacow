@@ -17,11 +17,12 @@ var (
 	_ StatsProvider       = (*SchemaOnlyClient)(nil)
 	_ TableSizesProvider  = (*SchemaOnlyClient)(nil)
 	_ RowStreamer         = (*SchemaOnlyClient)(nil)
+	_ ServerInfoProvider  = (*SchemaOnlyClient)(nil)
 )
 
 // SchemaOnlyClient wraps a Client and refuses every row-returning call with
-// ErrSchemaOnly. Catalog calls, IntrospectSchema, TableStats and TableSizes
-// delegate to the wrapped client, so schema, statistics and sizes stay available.
+// ErrSchemaOnly. Catalog calls, IntrospectSchema, TableStats, TableSizes
+// and ServerInfo delegate to the wrapped client, so schema, statistics and sizes stay available.
 type SchemaOnlyClient struct {
 	inner Client
 }
@@ -129,4 +130,12 @@ func (c *SchemaOnlyClient) TableSizes(ctx context.Context) (map[string]int64, er
 		return nil, fmt.Errorf("table sizes not available for this database")
 	}
 	return sp.TableSizes(ctx)
+}
+
+func (c *SchemaOnlyClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	provider, ok := c.inner.(ServerInfoProvider)
+	if !ok {
+		return ServerInfo{}, ErrServerInfoUnsupported
+	}
+	return provider.ServerInfo(ctx)
 }

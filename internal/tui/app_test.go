@@ -2,7 +2,9 @@ package tui_test
 
 import (
 	"context"
+	"database/sql"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1482,6 +1484,48 @@ func TestApp_HelpReachableFromOverlayScreens(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: '?', Text: "?"})
 	tm.waitFor(t, func(screen string) bool {
 		return strings.Contains(screen, "Keybindings")
+	}, 5*time.Second)
+
+	_ = tm.Quit()
+	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+}
+
+func TestApp_ServerInfo_OpensWithShiftI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "serverinfo.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open fixture: %v", err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)`); err != nil {
+		t.Fatalf("create fixture: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close fixture: %v", err)
+	}
+
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	app := tui.New(tui.Config{ConnectionString: "sqlite://" + path, Version: "test"}, client, nil)
+	tm := newAppTest(t, app, 120, 40)
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "users")
+	}, 10*time.Second)
+
+	tm.Send(tea.KeyPressMsg{Code: 'I', Text: "I"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "Server Info") &&
+			strings.Contains(screen, "SQLite") &&
+			strings.Contains(screen, "Extensions") &&
+			strings.Contains(screen, "Settings")
+	}, 10*time.Second)
+
+	tm.Send(tea.KeyPressMsg{Code: 'I', Text: "I"})
+	tm.waitFor(t, func(screen string) bool {
+		return strings.Contains(screen, "1 Tables") && !strings.Contains(screen, "Server Info")
 	}, 5*time.Second)
 
 	_ = tm.Quit()

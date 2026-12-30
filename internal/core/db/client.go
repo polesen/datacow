@@ -103,6 +103,11 @@ type TableSchema struct {
 // wraps does not implement QueryColumnProvider, so callers can fall back.
 var ErrColumnNamesUnsupported = errors.New("query column names not supported")
 
+// ErrServerInfoUnsupported reports that a client cannot report server info.
+// A wrapper returns it when the client it wraps does not implement
+// ServerInfoProvider, so callers can fall back.
+var ErrServerInfoUnsupported = errors.New("server info not available for this database")
+
 // QueryColumnProvider is an optional interface drivers can implement to report
 // the column names a query returns, in order, without reading its rows. Callers
 // must type-assert the Client to QueryColumnProvider before calling.

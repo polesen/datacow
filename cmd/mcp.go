@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/polesen/datacow/internal/core/db"
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
@@ -65,7 +68,10 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink)
+	summaryCtx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
+	summary := serverSummary(summaryCtx, conn.client, os.Stderr)
+	cancel()
+	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink, summary)
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
@@ -80,4 +86,26 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 // command context, as opposed to a server or transport failure.
 func hostStopped(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && ctx.Err() != nil
+}
+
+// serverSummary reads the one-line server summary for ctx. The caller bounds
+// ctx. A failure or an unsupported client warns on warn and returns "", so
+// startup and describe never fail for this. Only Summary leaves here, never
+// the full ServerInfo.
+func serverSummary(ctx context.Context, client db.Client, warn io.Writer) string {
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		if warn != nil {
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", db.ErrServerInfoUnsupported)
+		}
+		return ""
+	}
+	info, err := provider.ServerInfo(ctx)
+	if err != nil {
+		if warn != nil {
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
+		}
+		return ""
+	}
+	return info.Summary()
 }

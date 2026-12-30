@@ -272,6 +272,9 @@ func TestAC_CLI11_Datasources(t *testing.T) {
 		if strings.Contains(stdout, `"connect":`) {
 			t.Errorf("describe connected without --connect:\n%s", stdout)
 		}
+		if strings.Contains(stdout, `"server":`) {
+			t.Errorf("offline describe reported a server summary:\n%s", stdout)
+		}
 		if strings.Contains(stdout, secret) {
 			t.Fatalf("describe printed the password:\n%s", stdout)
 		}
@@ -284,6 +287,9 @@ func TestAC_CLI11_Datasources(t *testing.T) {
 		}
 		if !strings.Contains(stdout, `"connect":"ok"`) {
 			t.Fatalf("describe --connect did not report success:\n%s", stdout)
+		}
+		if !strings.Contains(stdout, `"server":"SQLite `) || !strings.Contains(stdout, "encoding UTF-8") {
+			t.Errorf("describe --connect missing the server summary:\n%s", stdout)
 		}
 	})
 

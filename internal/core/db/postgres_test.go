@@ -269,3 +269,50 @@ func TestPostgres_TableSizes(t *testing.T) {
 		t.Errorf("TableSizes includes view dc_size_view = %d, want absent", sizes["dc_size_view"])
 	}
 }
+
+func TestPostgres_ServerInfo(t *testing.T) {
+	client := postgresClient(t)
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		t.Fatal("postgresClient does not implement ServerInfoProvider")
+	}
+	info, err := provider.ServerInfo(context.Background())
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if info.Version == "" {
+		t.Error("Version is empty")
+	}
+	if info.Variant != "PostgreSQL" {
+		t.Errorf("Variant = %q, want PostgreSQL", info.Variant)
+	}
+	if info.Database == "" {
+		t.Error("Database is empty")
+	}
+	if info.Encoding == "" {
+		t.Error("Encoding is empty")
+	}
+	foundExtension := false
+	for _, ext := range info.Extensions {
+		if ext.Name == "plpgsql" {
+			foundExtension = true
+		}
+	}
+	if !foundExtension {
+		t.Errorf("Extensions missing plpgsql: %+v", info.Extensions)
+	}
+	for _, want := range []string{"server_version", "max_connections"} {
+		found := false
+		for _, setting := range info.Settings {
+			if setting.Name == want && setting.Scope == db.SettingScopeServer {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("Settings missing %s (server scope)", want)
+		}
+	}
+	if got := info.Summary(); got == "" || strings.Contains(got, "user "+info.CurrentUser) {
+		t.Errorf("Summary = %q, want non-empty without the current user", got)
+	}
+}

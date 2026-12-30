@@ -66,6 +66,7 @@ var allScreens = []screen{
 	screenGoto,
 	screenHelp,
 	screenTableInfo,
+	screenServerInfo,
 	screenSQLEditor,
 	screenPassword,
 	screenVariables,
@@ -184,6 +185,14 @@ var screenCursorCases = map[screen][]screenCursorCase{
 		setup: func(t *testing.T, a *App) {
 			a.tableInfoModel = views.NewTableInfoModel(a.theme)
 			a.tableInfoModel.SetSize(a.width, a.contentHeight())
+		},
+	}},
+	screenServerInfo: {{
+		name:    "server info has no cursor",
+		wantNil: true,
+		setup: func(t *testing.T, a *App) {
+			a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
+			a.serverInfoModel.SetSize(a.width, a.contentHeight())
 		},
 	}},
 	screenSQLEditor: {{
