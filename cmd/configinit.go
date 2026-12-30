@@ -33,7 +33,8 @@ func newConfigInitCommand() *cobra.Command {
 		Long: "Write a starter datacow.yaml at --config (default ./datacow.yaml).\n\n" +
 			"After writing, it prints where it wrote the file and the config\n" +
 			"search order: --config <path>, then ./datacow.yaml, then the\n" +
-			"per-user config path for your OS (see the --config flag help).\n" +
+			"canonical per-user config path (see the --config flag help for\n" +
+			"the exact paths; on macOS a Library fallback path follows it).\n" +
 			"On a dry run the template goes to stdout and the would-write\n" +
 			"path plus the same search order go to stderr.\n\n" +
 			"On a terminal it can ask for a first datasource. A password typed\n" +

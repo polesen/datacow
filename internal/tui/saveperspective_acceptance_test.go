@@ -310,18 +310,12 @@ func TestAC_AC05_ZeroConfigFileCreation(t *testing.T) {
 	client, cleanup := connectAndSetupACTable(t, dsn, tableName)
 	defer cleanup()
 
-	// Redirect HOME, XDG_CONFIG_HOME, and APPDATA to temp-based values so the
-	// per-user config path is isolated on every OS.
 	tmpHome := t.TempDir()
 	tmpXDG := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 	t.Setenv("XDG_CONFIG_HOME", tmpXDG)
 	t.Setenv("APPDATA", filepath.Join(tmpHome, "AppData", "Roaming"))
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatalf("UserConfigDir: %v", err)
-	}
-	expectedConfigPath := filepath.Join(configDir, "datacow", "config.yaml")
+	expectedConfigPath := filepath.Join(tmpXDG, "datacow", "config.yaml")
 
 	// Start the app with no ConfigPath (zero-config mode).
 	app := tui.New(tui.Config{ConnectionString: dsn, Version: "test"}, client, nil)

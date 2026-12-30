@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -525,26 +526,61 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// UserConfigPath returns the per-user config file path for the current OS:
-// $XDG_CONFIG_HOME/datacow/config.yaml on Linux (default
-// ~/.config/datacow/config.yaml), ~/Library/Application Support/datacow/config.yaml
-// on macOS, and %APPDATA%/datacow/config.yaml on Windows.
+// UserConfigPath returns the canonical per-user config file path. An
+// absolute XDG_CONFIG_HOME wins on every OS and gives
+// $XDG_CONFIG_HOME/datacow/config.yaml; a relative or empty value is
+// ignored. Without it, Windows uses %APPDATA%/datacow/config.yaml from
+// os.UserConfigDir, and every other OS, including macOS, uses
+// ~/.config/datacow/config.yaml from os.UserHomeDir. This path is the
+// save target for a new per-user config, so it never returns the macOS
+// Library path; that path appears only as a fallback search entry in
+// DefaultPaths.
 func UserConfigPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "datacow", "config.yaml"), nil
+	}
+	if runtime.GOOS == "windows" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, "datacow", "config.yaml"), nil
+	}
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "datacow", "config.yaml"), nil
+	return filepath.Join(home, ".config", "datacow", "config.yaml"), nil
+}
+
+func macOSFallbackPath(goos, userConfigDir string) (string, bool) {
+	if goos != "darwin" || userConfigDir == "" {
+		return "", false
+	}
+	return filepath.Join(userConfigDir, "datacow", "config.yaml"), true
 }
 
 // DefaultPaths returns the search order for config files: ./datacow.yaml in
-// the working directory first, then the per-user config path from
-// UserConfigPath. The user entry is omitted when the OS provides no user
-// config directory.
+// the working directory first, then the canonical per-user path from
+// UserConfigPath. On macOS it then adds the Library path
+// (~/Library/Application Support/datacow/config.yaml) when it differs from
+// the canonical path, so a config already saved there still loads. The
+// Library entry is a read fallback only. UserConfigPath never returns it,
+// so a config with no loaded file saves to the canonical path, while a
+// config loaded from the fallback keeps the loaded path as its save
+// target through the caller. The user entry is omitted when no per-user
+// path can be determined.
 func DefaultPaths() []string {
 	paths := []string{"./datacow.yaml"}
+	canonical := ""
 	if userPath, err := UserConfigPath(); err == nil {
+		canonical = userPath
 		paths = append(paths, userPath)
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		if fallback, ok := macOSFallbackPath(runtime.GOOS, dir); ok && fallback != canonical {
+			paths = append(paths, fallback)
+		}
 	}
 	return paths
 }

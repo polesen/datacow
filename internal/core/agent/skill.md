@@ -93,9 +93,11 @@ Datacow falls back to the single configured datasource when only one exists.
 The precedence is `--connection-string`, then `--datasource`, then
 `DATACOW_DATASOURCE`, then the single configured datasource.
 Pass `--config path` when the config file is not in a default location.
-The default locations are `./datacow.yaml` and the per-user config path for
-your OS (`$XDG_CONFIG_HOME/datacow/config.yaml` on Linux, default
-`~/.config/datacow/config.yaml`).
+The default locations are `./datacow.yaml` and the canonical per-user config
+path (`$XDG_CONFIG_HOME/datacow/config.yaml` when `XDG_CONFIG_HOME` is set to
+an absolute path on any OS, default `~/.config/datacow/config.yaml` on Linux
+and macOS, `%APPDATA%\datacow\config.yaml` on Windows). On macOS the search
+then falls back to `~/Library/Application Support/datacow/config.yaml`.
 
 ## MCP tools
 

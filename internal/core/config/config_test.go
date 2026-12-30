@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -165,25 +166,82 @@ datasources:
 }
 
 func TestDefaultPaths(t *testing.T) {
-	paths := config.DefaultPaths()
-
-	want := []string{"./datacow.yaml"}
-	if dir, err := os.UserConfigDir(); err == nil {
-		want = append(want, filepath.Join(dir, "datacow", "config.yaml"))
+	setupEnv := func(t *testing.T) (home, xdg, appdata string) {
+		t.Helper()
+		root := t.TempDir()
+		home = filepath.Join(root, "home")
+		xdg = filepath.Join(root, "xdg")
+		appdata = filepath.Join(root, "appdata")
+		t.Setenv("HOME", home)
+		t.Setenv("XDG_CONFIG_HOME", xdg)
+		t.Setenv("APPDATA", appdata)
+		return home, xdg, appdata
 	}
-	if !slices.Equal(paths, want) {
-		t.Fatalf("DefaultPaths() = %v, want %v", paths, want)
+
+	wantPaths := func(home, canonical string) []string {
+		want := []string{"./datacow.yaml", canonical}
+		if runtime.GOOS == "darwin" {
+			want = append(want, filepath.Join(home, "Library", "Application Support", "datacow", "config.yaml"))
+		}
+		return want
 	}
 
-	if dir, err := os.UserConfigDir(); err == nil {
+	wantNoXDG := func(home, appdata string) string {
+		if runtime.GOOS == "windows" {
+			return filepath.Join(appdata, "datacow", "config.yaml")
+		}
+		return filepath.Join(home, ".config", "datacow", "config.yaml")
+	}
+
+	t.Run("absolute XDG wins on every OS", func(t *testing.T) {
+		home, xdg, _ := setupEnv(t)
+		wantUser := filepath.Join(xdg, "datacow", "config.yaml")
+
 		userPath, err := config.UserConfigPath()
 		if err != nil {
 			t.Fatalf("UserConfigPath: %v", err)
 		}
-		if wantUser := filepath.Join(dir, "datacow", "config.yaml"); userPath != wantUser {
+		if userPath != wantUser {
 			t.Fatalf("UserConfigPath() = %q, want %q", userPath, wantUser)
 		}
-	}
+		if paths, want := config.DefaultPaths(), wantPaths(home, wantUser); !slices.Equal(paths, want) {
+			t.Fatalf("DefaultPaths() = %v, want %v", paths, want)
+		}
+	})
+
+	t.Run("unset XDG falls back to the OS default", func(t *testing.T) {
+		home, _, appdata := setupEnv(t)
+		t.Setenv("XDG_CONFIG_HOME", "")
+		wantUser := wantNoXDG(home, appdata)
+
+		userPath, err := config.UserConfigPath()
+		if err != nil {
+			t.Fatalf("UserConfigPath: %v", err)
+		}
+		if userPath != wantUser {
+			t.Fatalf("UserConfigPath() = %q, want %q", userPath, wantUser)
+		}
+		if paths, want := config.DefaultPaths(), wantPaths(home, wantUser); !slices.Equal(paths, want) {
+			t.Fatalf("DefaultPaths() = %v, want %v", paths, want)
+		}
+	})
+
+	t.Run("relative XDG is ignored", func(t *testing.T) {
+		home, _, appdata := setupEnv(t)
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join("relative", "xdg"))
+		wantUser := wantNoXDG(home, appdata)
+
+		userPath, err := config.UserConfigPath()
+		if err != nil {
+			t.Fatalf("UserConfigPath: %v", err)
+		}
+		if userPath != wantUser {
+			t.Fatalf("UserConfigPath() = %q, want %q", userPath, wantUser)
+		}
+		if paths, want := config.DefaultPaths(), wantPaths(home, wantUser); !slices.Equal(paths, want) {
+			t.Fatalf("DefaultPaths() = %v, want %v", paths, want)
+		}
+	})
 }
 
 // --- CF01–CF06: perspective config acceptance criteria ---
