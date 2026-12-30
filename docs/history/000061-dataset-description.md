@@ -1,8 +1,7 @@
 # Dataset descriptions for MCP clients
 
-- **slug:** `dataset-description` · **branch:** `story/dataset-description` · **depends on:** none
-- **size:** M — fits one session with the finish gates
-- **touches:** core | docs
+- **Shipped:** 2026-12-30
+- **PR:** [#157](https://github.com/polesen/datacow/pull/157)
 
 > **TL;DR** — A datasource can already carry a `description:` the MCP server shows
 > the model, but an individual dataset cannot say what it holds, and a saved SQL
