@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -98,16 +99,15 @@ datasources:
 
 func TestCheckConfig_DefaultSearchFindsUserConfig(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("HOME", filepath.Join(root, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	home := filepath.Join(root, "home")
+	xdg := filepath.Join(root, "xdg")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Skipf("no user config dir: %v", err)
-	}
-	path := filepath.Join(configDir, "datacow", "config.yaml")
+	// Absolute XDG_CONFIG_HOME is the canonical path on every OS.
+	path := filepath.Join(xdg, "datacow", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -144,19 +144,22 @@ func TestCheckConfig_ConnectionStringReportsNone(t *testing.T) {
 
 func TestCheckConfig_NoFileReportsSearched(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("HOME", filepath.Join(root, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	home := filepath.Join(root, "home")
+	xdg := filepath.Join(root, "xdg")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Skipf("no user config dir: %v", err)
+	// Absolute XDG_CONFIG_HOME is the canonical path on every OS. Darwin
+	// also searches the Library fallback after it.
+	searched := "./datacow.yaml, " + filepath.Join(xdg, "datacow", "config.yaml")
+	if runtime.GOOS == "darwin" {
+		searched += ", " + filepath.Join(home, "Library", "Application Support", "datacow", "config.yaml")
 	}
-	searched := "./datacow.yaml, " + filepath.Join(configDir, "datacow", "config.yaml")
 
 	var out bytes.Buffer
-	err = checkConfig(&out, checkOptions{})
+	err := checkConfig(&out, checkOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no datasources configured") {
 		t.Fatalf("err = %v, want no-datasources error", err)
 	}

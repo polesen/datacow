@@ -83,6 +83,11 @@ func initTestDB(t *testing.T, statements ...string) string {
 }
 
 func TestConfigInit_TemplateOnly(t *testing.T) {
+	root := t.TempDir()
+	xdg := filepath.Join(root, "xdg")
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	path := filepath.Join(t.TempDir(), "datacow.yaml")
 	out, errOut, err := runInitForTest(t, configInitOptions{configPath: path}, nil, false)
 	if err != nil {
@@ -96,10 +101,9 @@ func TestConfigInit_TemplateOnly(t *testing.T) {
 			t.Fatalf("stdout missing %q in placements:\n%s", want, out)
 		}
 	}
-	if dir, err := os.UserConfigDir(); err == nil {
-		if wantUser := filepath.Join(dir, "datacow", "config.yaml"); !strings.Contains(out, wantUser) {
-			t.Fatalf("stdout missing user config path %q:\n%s", wantUser, out)
-		}
+	// Absolute XDG_CONFIG_HOME is the canonical per-user path on every OS.
+	if wantUser := filepath.Join(xdg, "datacow", "config.yaml"); !strings.Contains(out, wantUser) {
+		t.Fatalf("stdout missing user config path %q:\n%s", wantUser, out)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -315,6 +319,11 @@ func TestConfigInit_RefusesOverwriteUnlessForce(t *testing.T) {
 }
 
 func TestConfigInit_DryRunWritesNothing(t *testing.T) {
+	root := t.TempDir()
+	xdg := filepath.Join(root, "xdg")
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	path := filepath.Join(t.TempDir(), "datacow.yaml")
 	out, errOut, err := runInitForTest(t, configInitOptions{configPath: path, dryRun: true}, nil, false)
 	if err != nil {
@@ -334,10 +343,9 @@ func TestConfigInit_DryRunWritesNothing(t *testing.T) {
 			t.Fatalf("stderr missing %q in placements:\n%s", want, errOut)
 		}
 	}
-	if dir, err := os.UserConfigDir(); err == nil {
-		if wantUser := filepath.Join(dir, "datacow", "config.yaml"); !strings.Contains(errOut, wantUser) {
-			t.Fatalf("stderr missing user config path %q:\n%s", wantUser, errOut)
-		}
+	// Absolute XDG_CONFIG_HOME is the canonical per-user path on every OS.
+	if wantUser := filepath.Join(xdg, "datacow", "config.yaml"); !strings.Contains(errOut, wantUser) {
+		t.Fatalf("stderr missing user config path %q:\n%s", wantUser, errOut)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("dry run left a file behind (stat err = %v)", err)
