@@ -294,3 +294,155 @@ func TestTableListSortBySize_SurvivesReload(t *testing.T) {
 		t.Errorf("reload should keep the sort banner, got:\n%s", v)
 	}
 }
+
+// groupedSizeDatasets loads shop first, then blog's tables out of size
+// order, then a view-only vault group with no catalog size.
+func groupedSizeDatasets() []dataset.Dataset {
+	return []dataset.Dataset{
+		{Name: "shop.orders", Table: "shop.orders", Kind: dataset.KindTable},
+		{Name: "blog.comments", Table: "blog.comments", Kind: dataset.KindTable},
+		{Name: "blog.posts", Table: "blog.posts", Kind: dataset.KindTable},
+		{Name: "blog.media", Table: "blog.media", Kind: dataset.KindTable},
+		{Name: "vault.notes", Table: "vault.notes", Kind: dataset.KindView},
+	}
+}
+
+// groupedSizeStub sizes shop singly at 3.0 MB and blog as 2.0 MB + 1.0 MB +
+// 512 KB = 3.5 MB summed, so blog wins on the sum despite having no single
+// table larger than shop's. vault.notes is absent: views have no size.
+func groupedSizeStub() *tableSizesStub {
+	const mb = 1024 * 1024
+	return &tableSizesStub{sizes: map[string]int64{
+		"shop.orders":   3 * mb,
+		"blog.comments": 512 * 1024,
+		"blog.posts":    2 * mb,
+		"blog.media":    mb,
+	}}
+}
+
+// groupRowLine returns the rendered group-root line for name.
+func groupRowLine(t *testing.T, view, name string) string {
+	t.Helper()
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "▶ "+name) || strings.Contains(line, "▼ "+name) {
+			return line
+		}
+	}
+	t.Fatalf("view missing group row for %q, got:\n%s", name, view)
+	return ""
+}
+
+func TestAC_TableListSortBySize_GroupsSortBySummedSize(t *testing.T) {
+	m := loadedTableListWithClient(t, groupedSizeStub(), groupedSizeDatasets())
+
+	// Load order is shop, blog, vault, with no size suffixes on group rows.
+	v := style.Plain(m.View())
+	assertViewOrder(t, v, "shop", "blog", "vault")
+	for _, name := range []string{"shop", "blog", "vault"} {
+		if line := groupRowLine(t, v, name); strings.Contains(line, "MB") || strings.Contains(line, "KB") {
+			t.Errorf("name order group row %q should have no size suffix, got %q", name, line)
+		}
+	}
+
+	// Park the cursor on the blog group root (Down from the shop root the
+	// list opens on) so the toggle must carry it to that same group.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if !m.FocusedGroup() {
+		t.Fatal("Down should land on the blog group root")
+	}
+
+	m, cmd := pressSortKey(m)
+	m = feedCmd(t, m, cmd)
+	v = style.Plain(m.View())
+
+	// Summed sizes put blog (3.5 MB) ahead of shop (3.0 MB); the sizeless
+	// vault group sorts last.
+	assertViewOrder(t, v, "blog", "shop", "vault")
+	if line := groupRowLine(t, v, "blog"); line != "" && !strings.Contains(line, "▶ blog  (3)  3.5 MB") {
+		t.Errorf("blog group row should carry its summed size, got %q", line)
+	}
+	if line := groupRowLine(t, v, "shop"); line != "" && !strings.Contains(line, "▶ shop  (1)  3.0 MB") {
+		t.Errorf("shop group row should carry its summed size, got %q", line)
+	}
+	if line := groupRowLine(t, v, "vault"); strings.Contains(line, "MB") || strings.Contains(line, "KB") {
+		t.Errorf("sizeless group row should have no size suffix, got %q", line)
+	}
+
+	// Groups() stays the load-order lookup list the database picker uses.
+	groups := m.Groups()
+	want := []string{"shop", "blog", "vault"}
+	if len(groups) != len(want) {
+		t.Fatalf("Groups() = %+v, want %v in load order", groups, want)
+	}
+	for i, name := range want {
+		if groups[i].Name != name {
+			t.Errorf("Groups()[%d] = %q, want load order %v", i, groups[i].Name, want)
+		}
+	}
+
+	// The cursor followed blog across the toggle: expanding the focused
+	// group expands blog, whose members stay largest-first.
+	m, _ = pressEnter(m)
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "▼ blog  (3)  3.5 MB") {
+		t.Errorf("focused group after toggle should be blog, got:\n%s", v)
+	}
+	assertViewOrder(t, v, "posts", "media", "comments")
+
+	// Toggling back restores the load group order and drops every suffix.
+	m, cmd = pressSortKey(m)
+	if cmd != nil {
+		t.Error("toggling back to name order should not fire a load")
+	}
+	v = style.Plain(m.View())
+	assertViewOrder(t, v, "shop", "blog", "vault")
+	if strings.Contains(v, "sort: size") {
+		t.Errorf("name order should have no sort banner, got:\n%s", v)
+	}
+	for _, name := range []string{"shop", "blog", "vault"} {
+		if line := groupRowLine(t, v, name); strings.Contains(line, "MB") || strings.Contains(line, "KB") {
+			t.Errorf("name order group row %q should have no size suffix, got %q", name, line)
+		}
+	}
+}
+
+func TestTableListSortBySize_ScopedBannerShowsSummedSize(t *testing.T) {
+	m := loadedTableListWithClient(t, groupedSizeStub(), groupedSizeDatasets())
+	m, cmd := pressSortKey(m)
+	m = feedCmd(t, m, cmd)
+
+	m = m.SetScope("blog")
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "db blog · 3 · 3.5 MB · d change · esc all") {
+		t.Errorf("scoped banner should carry the summed size, got:\n%s", v)
+	}
+	assertViewOrder(t, v, "posts", "media", "comments")
+
+	// On a narrow pane the banner wraps after the size, keeping both parts
+	// from the same text the width check measured.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 32, Height: 12})
+	v = style.Plain(m.View())
+	if strings.Contains(v, "db blog · 3 · 3.5 MB · d change · esc all") {
+		t.Errorf("narrow scoped banner should wrap, got:\n%s", v)
+	}
+	leadLine, tailLine := -1, -1
+	for i, line := range strings.Split(v, "\n") {
+		if strings.Contains(line, "db blog · 3 · 3.5 MB") {
+			leadLine = i
+		}
+		if strings.Contains(line, "d change · esc all") {
+			tailLine = i
+		}
+	}
+	if leadLine < 0 || tailLine < 0 || leadLine == tailLine {
+		t.Errorf("narrow banner should keep lead and tail on separate lines, got:\n%s", v)
+	}
+
+	// A scoped group with no known size shows no size in the banner.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	m = m.SetScope("vault")
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "db vault · 1 · d change · esc all") {
+		t.Errorf("sizeless scoped banner should have no size, got:\n%s", v)
+	}
+}
