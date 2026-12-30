@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -15,21 +16,25 @@ import (
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
-const serverInfoChromeLines = 4
+const serverInfoChromeLines = 5
 
 type ServerInfoModel struct {
-	theme    *style.Theme
-	keys     tkeys.Map
-	info     *db.ServerInfo
-	err      error
-	loading  bool
-	width    int
-	height   int
-	spinChar string
-	offset   int
+	theme     *style.Theme
+	keys      tkeys.Map
+	info      *db.ServerInfo
+	err       error
+	loading   bool
+	width     int
+	height    int
+	spinChar  string
+	offset    int
+	body      []string
+	bodyCount int
 }
 
-type serverInfoLoadedMsg struct {
+// ServerInfoLoadedMsg carries the result of a ServerInfo load. The App routes
+// it to the model regardless of the current screen.
+type ServerInfoLoadedMsg struct {
 	info db.ServerInfo
 	err  error
 }
@@ -41,6 +46,15 @@ func NewServerInfoModel(t *style.Theme, k tkeys.Map) ServerInfoModel {
 func (m *ServerInfoModel) SetSize(w, h int) {
 	m.width = w
 	m.height = h
+	m.recomputeBody()
+}
+
+func (m *ServerInfoModel) recomputeBody() {
+	m.body = m.buildBodyLines()
+	m.bodyCount = len(m.body)
+	if max := m.maxOffset(); m.offset > max {
+		m.offset = max
+	}
 }
 
 func (m *ServerInfoModel) SetSpinChar(s string) {
@@ -51,18 +65,18 @@ func (m ServerInfoModel) Load(client db.Client) tea.Cmd {
 	return func() tea.Msg {
 		provider, ok := client.(db.ServerInfoProvider)
 		if !ok {
-			return serverInfoLoadedMsg{err: db.ErrServerInfoUnsupported}
+			return ServerInfoLoadedMsg{err: db.ErrServerInfoUnsupported}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		info, err := provider.ServerInfo(ctx)
-		return serverInfoLoadedMsg{info: info, err: err}
+		return ServerInfoLoadedMsg{info: info, err: err}
 	}
 }
 
 func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 	switch msg := msg.(type) {
-	case serverInfoLoadedMsg:
+	case ServerInfoLoadedMsg:
 		m.loading = false
 		m.offset = 0
 		if msg.err != nil {
@@ -71,6 +85,7 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 			info := msg.info
 			m.info = &info
 		}
+		m.recomputeBody()
 	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keys.Up):
@@ -80,6 +95,20 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 		case key.Matches(msg, m.keys.Down):
 			if m.offset < m.maxOffset() {
 				m.offset++
+			}
+		case key.Matches(msg, m.keys.FirstPage):
+			m.offset = 0
+		case key.Matches(msg, m.keys.LastPage):
+			m.offset = m.maxOffset()
+		case key.Matches(msg, m.keys.PrevPage):
+			m.offset -= m.visibleBodyLines()
+			if m.offset < 0 {
+				m.offset = 0
+			}
+		case key.Matches(msg, m.keys.NextPage):
+			m.offset += m.visibleBodyLines()
+			if max := m.maxOffset(); m.offset > max {
+				m.offset = max
 			}
 		}
 	}
@@ -108,32 +137,49 @@ func (m ServerInfoModel) View() string {
 		sb.WriteString("\n")
 
 	case m.info != nil:
-		body := m.bodyLines()
 		offset := m.offset
-		if max := m.maxOffsetFor(len(body)); offset > max {
+		if max := m.maxOffset(); offset > max {
 			offset = max
 		}
 		end := offset + m.visibleBodyLines()
-		if end > len(body) {
-			end = len(body)
+		if end > m.bodyCount {
+			end = m.bodyCount
 		}
-		for _, line := range body[offset:end] {
+		for _, line := range m.body[offset:end] {
 			sb.WriteString(line)
 			sb.WriteString("\n")
 		}
 	}
 
 	sb.WriteString("\n")
-	if m.info != nil && m.maxOffset() > 0 {
-		sb.WriteString(m.theme.Muted.Render("  I, ↑/↓ or esc   close"))
-	} else {
-		sb.WriteString(m.theme.Muted.Render("  I or esc   close"))
-	}
+	sb.WriteString(m.theme.Muted.Render(m.closeHint()))
 
 	return lipgloss.NewStyle().
 		Width(m.width).
 		Height(m.height).
 		Render(sb.String())
+}
+
+func (m ServerInfoModel) closeHint() string {
+	server := m.keys.ServerInfo.Help().Key
+	if server == "" {
+		server = "I"
+	}
+	if m.info != nil && m.maxOffset() > 0 {
+		return fmt.Sprintf("  %s, %s or esc   close", server, m.scrollGlyphs())
+	}
+	return fmt.Sprintf("  %s or esc   close", server)
+}
+
+func (m ServerInfoModel) scrollGlyphs() string {
+	up := m.keys.Up.Help().Key
+	down := m.keys.Down.Help().Key
+	if up == "" || down == "" {
+		return "↑/↓"
+	}
+	upRune, _ := utf8.DecodeRuneInString(up)
+	downRune, _ := utf8.DecodeRuneInString(down)
+	return string(upRune) + "/" + string(downRune)
 }
 
 func (m ServerInfoModel) visibleBodyLines() int {
@@ -145,18 +191,14 @@ func (m ServerInfoModel) visibleBodyLines() int {
 }
 
 func (m ServerInfoModel) maxOffset() int {
-	return m.maxOffsetFor(len(m.bodyLines()))
-}
-
-func (m ServerInfoModel) maxOffsetFor(bodyLen int) int {
-	max := bodyLen - m.visibleBodyLines()
+	max := m.bodyCount - m.visibleBodyLines()
 	if max < 0 {
 		return 0
 	}
 	return max
 }
 
-func (m ServerInfoModel) bodyLines() []string {
+func (m ServerInfoModel) buildBodyLines() []string {
 	if m.info == nil {
 		return nil
 	}

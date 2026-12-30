@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/keys"
@@ -115,6 +116,9 @@ func TestServerInfoModel_ScrollsWithDownAndUp(t *testing.T) {
 	}, 80, 10)
 
 	first := style.Plain(m.View())
+	if got := lipgloss.Height(m.View()); got != 10 {
+		t.Errorf("View height = %d, want 10:\n%s", got, first)
+	}
 	if !strings.Contains(first, "setting_00") {
 		t.Fatalf("first view should start at setting_00:\n%s", first)
 	}
@@ -142,5 +146,53 @@ func TestServerInfoModel_ScrollsWithDownAndUp(t *testing.T) {
 	back := style.Plain(m.View())
 	if !strings.Contains(back, "setting_00") {
 		t.Errorf("view should scroll back to setting_00:\n%s", back)
+	}
+}
+
+func TestServerInfoModel_PageKeys(t *testing.T) {
+	var settings []db.ServerSetting
+	for i := 0; i < 40; i++ {
+		settings = append(settings, db.ServerSetting{
+			Name:  fmt.Sprintf("setting_%02d", i),
+			Value: "1",
+			Scope: db.SettingScopeServer,
+		})
+	}
+	m := loadedServerInfoModel(t, db.ServerInfo{
+		Variant:  "PostgreSQL",
+		Version:  "16.4",
+		Database: "app",
+		Settings: settings,
+	}, 80, 10)
+
+	press := func(code rune) {
+		m, _ = m.Update(tea.KeyPressMsg{Code: code, Text: string(code)})
+	}
+
+	press('.') // NextPage: one visible page (5 lines at height 10)
+	v := style.Plain(m.View())
+	if strings.Contains(v, "setting_00") {
+		t.Errorf("next page should scroll past setting_00:\n%s", v)
+	}
+	if !strings.Contains(v, "setting_01") {
+		t.Errorf("next page should start at setting_01:\n%s", v)
+	}
+
+	press('G') // LastPage
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "setting_39") {
+		t.Errorf("last page should reach setting_39:\n%s", v)
+	}
+
+	press(',') // PrevPage
+	v = style.Plain(m.View())
+	if strings.Contains(v, "setting_39") {
+		t.Errorf("prev page should scroll back from setting_39:\n%s", v)
+	}
+
+	press('g') // FirstPage
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "setting_00") {
+		t.Errorf("first page should return to setting_00:\n%s", v)
 	}
 }

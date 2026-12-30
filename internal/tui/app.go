@@ -746,7 +746,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if ds := a.tableList.SelectedDataset(); ds != nil && ds.Kind == dataset.KindTable {
 				a.tableInfoModel = views.NewTableInfoModel(a.theme)
 				a.tableInfoModel.SetSize(a.width, a.contentHeight())
-				a.serverInfoModel.SetSize(a.width, a.contentHeight())
 				a.screenBeforeOverlay = a.screen
 				a.screen = screenTableInfo
 				return a, a.tableInfoModel.Load(a.activeClient, ds.Table)
@@ -1024,6 +1023,17 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.tableList, tableCmd = a.tableList.Update(msg)
 		return a, tableCmd
 
+	// Info overlay loads can land while help or goto has replaced the overlay
+	// on screen. Deliver them to their models regardless of the current
+	// screen, or the overlay would stay in its loading state.
+	case views.ServerInfoLoadedMsg:
+		a.serverInfoModel, _ = a.serverInfoModel.Update(msg)
+		return a, nil
+
+	case views.TableStatsLoadedMsg:
+		a.tableInfoModel, _ = a.tableInfoModel.Update(msg)
+		return a, nil
+
 	case views.PerspectiveSavedMsg:
 		if a.cfg.ConfigPath == "" {
 			a.cfg.ConfigPath = msg.Path
@@ -1097,6 +1107,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.databasePicker, _ = a.databasePicker.Update(tea.WindowSizeMsg{Width: a.width, Height: a.contentHeight()})
 		a.helpView.SetSize(a.width, a.contentHeight())
 		a.tableInfoModel.SetSize(a.width, a.contentHeight())
+		a.serverInfoModel.SetSize(a.width, a.contentHeight())
 		if a.screen == screenSQLEditor {
 			a.sqlEditor = a.sqlEditor.SetSize(a.width, a.contentHeight())
 		}
