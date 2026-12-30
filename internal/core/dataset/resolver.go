@@ -70,14 +70,24 @@ func (r *Resolver) Resolve(ctx context.Context) ([]Dataset, error) {
 					auto[idx].Description = desc
 				}
 				for _, p := range cd.Perspectives {
-					extraPerspectives[idx] = append(extraPerspectives[idx], perspectiveFromConfig(cd, p))
+					persp := perspectiveFromConfig(cd, p)
+					if persp.Description == "" {
+						persp.Description = auto[idx].Description
+					}
+					extraPerspectives[idx] = append(extraPerspectives[idx], persp)
 				}
 				continue
 			}
 		}
 		configEntries = append(configEntries, Dataset{Name: cd.Name, Description: effectiveDescription(cd), Table: cd.Table, SQL: cd.SQL, Kind: k, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
-			configEntries = append(configEntries, perspectiveFromConfig(cd, p))
+			persp := perspectiveFromConfig(cd, p)
+			if persp.Description == "" {
+				if idx, ok := autoIdx[cd.Table]; ok {
+					persp.Description = auto[idx].Description
+				}
+			}
+			configEntries = append(configEntries, persp)
 		}
 	}
 

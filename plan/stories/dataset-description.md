@@ -40,9 +40,10 @@ dataset's own `:variables` and filters correctly instead of guessing.
   file, explicit or `queries_dir`-discovered), used when no YAML description is
   set. The SQL text itself is never rewritten; the executor keeps sending the
   comments, which every supported dialect ignores.
-- Catalog comments (`COMMENT ON` / MySQL table comment) as the description for
-  auto-discovered tables and views that have no config entry. One extra column
-  in the existing `ListTables` queries, no per-table round trips.
+- Catalog comments (`COMMENT ON` / MySQL table comment) as the fallback
+  description whenever neither YAML nor a preamble provides one, including for
+  config table datasets and perspectives. One extra column in the existing
+  `ListTables` queries, no per-table round trips.
 - MCP: `description` per entry in `list_datasets`; `description` and, for SQL
   datasets only, `sql` in `describe_dataset`. Works in schema-only mode for
   `list_datasets` (no probe query needed).
@@ -68,8 +69,9 @@ dataset's own `:variables` and filters correctly instead of guessing.
   discovered via `queries_dir`) shows that text with no YAML entry, and the
   query returns identical rows to the same SQL without the preamble — including
   a `:variable` named inside the preamble not becoming a real variable.
-- A table with a catalog comment and no config entry shows that comment in
-  `list_datasets` on Postgres and MySQL; SQLite reports none.
+- A table with a catalog comment shows that comment in `list_datasets` and
+  `describe_dataset` on Postgres and MySQL when nothing authored overrides it;
+  SQLite reports none.
 - `describe_dataset` on a SQL dataset returns its `sql` verbatim; on a table
   dataset the field is absent. Schema-only mode still lists descriptions and
   still refuses to describe a SQL dataset.

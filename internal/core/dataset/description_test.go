@@ -127,6 +127,38 @@ func TestLookup_TableTierDescription(t *testing.T) {
 	}
 }
 
+func TestLookup_ConfigTableCatalogDescriptionFallback(t *testing.T) {
+	client := &stubClient{tables: []db.TableEntry{
+		{Name: "events", Kind: db.KindTable, Description: "Catalog comment for events."},
+	}}
+	cfg := []config.DatasetConfig{{Name: "events", Table: "events"}}
+	got, err := dataset.Lookup(context.Background(), client, cfg, "", "events")
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if got.Description != "Catalog comment for events." {
+		t.Errorf("description = %q, want the catalog fallback so describe matches list", got.Description)
+	}
+}
+
+func TestLookup_PerspectiveCatalogDescriptionFallback(t *testing.T) {
+	client := &stubClient{tables: []db.TableEntry{
+		{Name: "events", Kind: db.KindTable, Description: "Catalog comment for events."},
+	}}
+	cfg := []config.DatasetConfig{{
+		Name:         "events",
+		Table:        "events",
+		Perspectives: []config.PerspectiveConfig{{Name: "errors_only"}},
+	}}
+	got, err := dataset.Lookup(context.Background(), client, cfg, "", "errors_only")
+	if err != nil {
+		t.Fatalf("Lookup: %v", err)
+	}
+	if got.Kind != dataset.KindPerspective || got.Description != "Catalog comment for events." {
+		t.Errorf("perspective = %+v, want KindPerspective with the parent catalog description", got)
+	}
+}
+
 func TestResolve_Descriptions(t *testing.T) {
 	t.Run("auto entry carries catalog description", func(t *testing.T) {
 		sc := &stubClient{tables: []db.TableEntry{
@@ -180,6 +212,27 @@ func TestResolve_Descriptions(t *testing.T) {
 		}
 		if len(got) != 1 || got[0].Description != "Preamble text." {
 			t.Fatalf("got %+v, want the preamble description", got)
+		}
+	})
+
+	t.Run("perspective inherits catalog description when parent is silent", func(t *testing.T) {
+		sc := &stubClient{tables: []db.TableEntry{
+			{Name: "logs", Kind: db.KindTable, Description: "Catalog comment."},
+		}}
+		cfg := []config.DatasetConfig{{
+			Name:         "logs",
+			Table:        "logs",
+			Perspectives: []config.PerspectiveConfig{{Name: "errors"}},
+		}}
+		got, err := dataset.NewResolver(sc, cfg, "").Resolve(context.Background())
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("got %+v, want parent plus perspective", got)
+		}
+		if got[1].Kind != dataset.KindPerspective || got[1].Description != "Catalog comment." {
+			t.Errorf("perspective = %+v, want KindPerspective with the catalog description", got[1])
 		}
 	})
 
