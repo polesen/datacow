@@ -35,7 +35,7 @@ func newDatasourcesCommand() *cobra.Command {
 		Short: "Describe one datasource without connecting unless asked",
 		Long: "Describe a configured datasource by name, or the --connection-string target when\n" +
 			"no name is given. Prints the driver, address, database, user, password source,\n" +
-			"and TLS mode; never the password. With --connect, also ping it.",
+			"and TLS mode; never the password. With --connect, also ping it and report a one-line server summary.",
 		Args: maxArgs(1),
 		RunE: runDatasourcesDescribe,
 	}
@@ -146,12 +146,16 @@ func runDatasourcesDescribe(cmd *cobra.Command, args []string) error {
 
 	var connectErr error
 	if connect {
-		connectErr = pingTarget(target, trace)
+		var summary string
+		summary, connectErr = pingTarget(target, trace, cmd.ErrOrStderr())
 		result := "ok"
 		if connectErr != nil {
 			result = connectErr.Error()
 		}
 		fields = append(fields, reportField{name: "connect", value: result})
+		if summary != "" {
+			fields = append(fields, reportField{name: "server", value: summary})
+		}
 	}
 
 	if err := writeReportFields(cmd.OutOrStdout(), format, fields); err != nil {
@@ -187,20 +191,37 @@ func describeTarget(name, connStr, configPath string) (connectionTarget, error) 
 }
 
 // pingTarget opens a read-only connection and pings it, never prompting.
-func pingTarget(target connectionTarget, trace func(string)) error {
+// On a successful ping it also returns the one-line server summary when
+// the client can report one. A summary failure warns on warn (when set)
+// and leaves the summary empty.
+func pingTarget(target connectionTarget, trace func(string), warn io.Writer) (string, error) {
 	client, err := db.ConnectWith(target.dsn, db.ConnectOptions{
 		Credential: target.cred,
 		TLS:        target.tls,
 		Trace:      labeledTrace(target.name, trace),
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = client.Close() }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
 	defer cancel()
-	return client.Ping(ctx)
+	if err := client.Ping(ctx); err != nil {
+		return "", err
+	}
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		return "", nil
+	}
+	info, err := provider.ServerInfo(ctx)
+	if err != nil {
+		if warn != nil {
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err) // best-effort warning; a broken writer must not fail describe
+		}
+		return "", nil
+	}
+	return info.Summary(), nil
 }
 
 type reportField struct {
