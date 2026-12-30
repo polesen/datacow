@@ -25,10 +25,13 @@ type Table struct {
 }
 
 // TableDetail is one table's catalog metadata plus its primary key, in key
-// order. PrimaryKey is nil when the table has no primary key.
+// order. PrimaryKey is nil when the table has no primary key. Detail holds
+// static per-table facts (engine, partitioning, ...) when the client
+// implements db.TableDetailProvider; it is the zero value otherwise and for views.
 type TableDetail struct {
 	Table
 	PrimaryKey []string
+	Detail     db.TableDetailInfo
 }
 
 // LoadTable returns the schema for one table through the per-table catalog
@@ -37,8 +40,9 @@ type TableDetail struct {
 // (SQLite keeps a view whose base table was dropped), and the bulk catalog read
 // that Load uses joins over every table, so it would fail on that sibling.
 // ListTables validates the name, then Describe, ForeignKeys, Indexes for a
-// non-view, and PrimaryKeyColumns answer for it alone. Those four calls are the
-// price of isolation; Load keeps the bulk path for the whole database.
+// non-view, and PrimaryKeyColumns answer for it alone, plus TableDetail for a
+// non-view when the client implements db.TableDetailProvider. Those calls are
+// the price of isolation; Load keeps the bulk path for the whole database.
 func LoadTable(ctx context.Context, client db.Client, name string) (TableDetail, error) {
 	entries, err := client.ListTables(ctx)
 	if err != nil {
@@ -66,9 +70,19 @@ func LoadTable(ctx context.Context, client db.Client, name string) (TableDetail,
 		if err != nil {
 			return TableDetail{}, err
 		}
+		var detail db.TableDetailInfo
+		if e.Kind != db.KindView {
+			if provider, ok := client.(db.TableDetailProvider); ok {
+				detail, err = provider.TableDetail(ctx, name)
+				if err != nil {
+					return TableDetail{}, err
+				}
+			}
+		}
 		return TableDetail{
 			Table:      Table{Name: e.Name, Kind: e.Kind, Columns: cols, ForeignKeys: fks, Indexes: indexes},
 			PrimaryKey: pk,
+			Detail:     detail,
 		}, nil
 	}
 	return TableDetail{}, fmt.Errorf("table %q not found in the catalog", name)

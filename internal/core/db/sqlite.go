@@ -262,7 +262,7 @@ func (c *sqliteClient) introspectForeignKeys(ctx context.Context) (map[string][]
 func (c *sqliteClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
 		SELECT m.name AS table_name, il.name AS index_name,
-		       il."unique" AS is_unique, ii.name AS column_name
+		       il."unique" AS is_unique, ii.name AS column_name, il.partial AS is_partial
 		FROM pragma_table_list m
 		JOIN pragma_index_list(m.name) il
 		JOIN pragma_index_info(il.name) ii
@@ -282,10 +282,12 @@ func (c *sqliteClient) introspectIndexes(ctx context.Context) (map[string][]Inde
 		var unique bool
 		// An expression index reports a NULL column name.
 		var column sql.NullString
-		if err := rows.Scan(&table, &name, &unique, &column); err != nil {
+		var isPartial bool
+		if err := rows.Scan(&table, &name, &unique, &column, &isPartial); err != nil {
 			return nil, err
 		}
-		b.add(table, name, unique, column.String)
+		partial := isPartial
+		b.addDetail(table, Index{Name: name, Unique: unique, Partial: &partial}, column.String)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -342,7 +344,7 @@ func (c *sqliteClient) ForeignKeys(ctx context.Context, table string) ([]Foreign
 
 func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT name, "unique"
+		SELECT name, "unique", partial
 		FROM pragma_index_list(?)
 		ORDER BY name
 	`, table)
@@ -351,13 +353,14 @@ func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, erro
 	}
 
 	type partial struct {
-		name   string
-		unique bool
+		name      string
+		unique    bool
+		isPartial bool
 	}
 	var parts []partial
 	for rows.Next() {
 		var p partial
-		if err := rows.Scan(&p.name, &p.unique); err != nil {
+		if err := rows.Scan(&p.name, &p.unique, &p.isPartial); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -375,7 +378,8 @@ func (c *sqliteClient) Indexes(ctx context.Context, table string) ([]Index, erro
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Index{Name: p.name, Columns: cols, Unique: p.unique})
+		isPartial := p.isPartial
+		out = append(out, Index{Name: p.name, Columns: cols, Unique: p.unique, Partial: &isPartial})
 	}
 	return out, nil
 }
