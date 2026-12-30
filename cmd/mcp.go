@@ -96,14 +96,14 @@ func serverSummary(ctx context.Context, client db.Client, warn io.Writer) string
 	provider, ok := client.(db.ServerInfoProvider)
 	if !ok {
 		if warn != nil {
-			fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", db.ErrServerInfoUnsupported)
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", db.ErrServerInfoUnsupported)
 		}
 		return ""
 	}
 	info, err := provider.ServerInfo(ctx)
 	if err != nil {
 		if warn != nil {
-			fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
 		}
 		return ""
 	}
