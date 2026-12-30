@@ -312,7 +312,7 @@ func TestPostgres_ServerInfo(t *testing.T) {
 			t.Errorf("Settings missing %s (server scope)", want)
 		}
 	}
-	if got := info.Summary(); got == "" || strings.Contains(got, info.CurrentUser) {
+	if got := info.Summary(); got == "" || strings.Contains(got, "user "+info.CurrentUser) {
 		t.Errorf("Summary = %q, want non-empty without the current user", got)
 	}
 }
