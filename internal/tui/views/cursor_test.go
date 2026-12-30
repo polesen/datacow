@@ -268,6 +268,20 @@ var inputCursorCases = map[string]func(t *testing.T){
 
 		assertCursorPrefix(t, m.View(), m.InputCursor(), "> *")
 	},
+	"ServerInfoModel": func(t *testing.T) {
+		m := loadedServerInfoModel(t, db.ServerInfo{
+			Variant: "PostgreSQL",
+			Version: "16.4",
+			Settings: []db.ServerSetting{
+				{Name: "max_connections", Value: "100", Scope: db.SettingScopeServer},
+			},
+		}, 80, 24)
+		m, _ = m.Update(pressKey('/'))
+		m, _ = m.Update(pressKey('m'))
+		m, _ = m.Update(pressKey('a'))
+
+		assertCursorPrefix(t, m.View(), m.InputCursor(), "/ma")
+	},
 	"VariablesPromptModel": func(t *testing.T) {
 		m := views.NewVariablesPromptModel(testTheme(),
 			[]dataset.Variable{{Name: "plan"}}, 80, 20)

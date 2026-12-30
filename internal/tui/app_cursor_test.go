@@ -187,14 +187,38 @@ var screenCursorCases = map[screen][]screenCursorCase{
 			a.tableInfoModel.SetSize(a.width, a.contentHeight())
 		},
 	}},
-	screenServerInfo: {{
-		name:    "server info has no cursor",
-		wantNil: true,
-		setup: func(t *testing.T, a *App) {
-			a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
-			a.serverInfoModel.SetSize(a.width, a.contentHeight())
+	screenServerInfo: {
+		{
+			name:    "server info has no cursor",
+			wantNil: true,
+			setup: func(t *testing.T, a *App) {
+				a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
+				a.serverInfoModel.SetSize(a.width, a.contentHeight())
+			},
 		},
-	}},
+		{
+			name: "server info filter bar",
+			setup: func(t *testing.T, a *App) {
+				a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
+				a.serverInfoModel.SetSize(a.width, a.contentHeight())
+				loadCmd := a.serverInfoModel.Load(&serverInfoAppStub{
+					stubClient: &stubClient{},
+					info: db.ServerInfo{
+						Variant: "PostgreSQL",
+						Version: "16.4",
+						Settings: []db.ServerSetting{
+							{Name: "max_connections", Value: "100", Scope: db.SettingScopeServer},
+						},
+					},
+				})
+				a.serverInfoModel, _ = a.serverInfoModel.Update(loadCmd())
+				a.serverInfoModel, _ = a.serverInfoModel.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+				a.serverInfoModel, _ = a.serverInfoModel.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+				a.serverInfoModel, _ = a.serverInfoModel.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+			},
+			want: "/ma",
+		},
+	},
 	screenSQLEditor: {{
 		name: "SQL editor",
 		setup: func(t *testing.T, a *App) {

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -18,18 +19,41 @@ import (
 
 const serverInfoChromeLines = 5
 
+// serverInfoFilterX is the column the filter prompt starts at: the
+// FilterBar's left padding plus the space before the input in View.
+const serverInfoFilterX = 2
+
+type serverInfoLineKind int
+
+const (
+	serverInfoLineRow serverInfoLineKind = iota
+	serverInfoLineHeader
+	serverInfoLineBlank
+)
+
+type serverInfoLine struct {
+	plain    string
+	rendered string
+	kind     serverInfoLineKind
+	section  string
+}
+
 type ServerInfoModel struct {
-	theme     *style.Theme
-	keys      tkeys.Map
-	info      *db.ServerInfo
-	err       error
-	loading   bool
-	width     int
-	height    int
-	spinChar  string
-	offset    int
-	body      []string
-	bodyCount int
+	theme           *style.Theme
+	keys            tkeys.Map
+	info            *db.ServerInfo
+	err             error
+	loading         bool
+	width           int
+	height          int
+	spinChar        string
+	offset          int
+	lines           []serverInfoLine
+	body            []serverInfoLine
+	bodyCount       int
+	filterInput     textinput.Model
+	filterInputOpen bool
+	filterQuery     string
 }
 
 // ServerInfoLoadedMsg carries the result of a ServerInfo load. The App routes
@@ -40,21 +64,75 @@ type ServerInfoLoadedMsg struct {
 }
 
 func NewServerInfoModel(t *style.Theme, k tkeys.Map) ServerInfoModel {
-	return ServerInfoModel{theme: t, keys: k, loading: true}
+	ti := newInput()
+	ti.Prompt = "/"
+	ti.Placeholder = "search…"
+	ti.CharLimit = 100
+	return ServerInfoModel{theme: t, keys: k, loading: true, filterInput: ti}
 }
 
 func (m *ServerInfoModel) SetSize(w, h int) {
 	m.width = w
 	m.height = h
+	m.filterInput.SetWidth(max(1, m.width-2))
 	m.recomputeBody()
 }
 
 func (m *ServerInfoModel) recomputeBody() {
-	m.body = m.buildBodyLines()
+	m.lines = m.buildBodyLines()
+	m.body = m.filteredLines()
 	m.bodyCount = len(m.body)
 	if max := m.maxOffset(); m.offset > max {
 		m.offset = max
 	}
+}
+
+func (m ServerInfoModel) filteredLines() []serverInfoLine {
+	if m.filterQuery == "" {
+		return m.lines
+	}
+	q := strings.ToLower(m.filterQuery)
+	matchedSections := map[string]bool{}
+	for _, line := range m.lines {
+		if line.kind == serverInfoLineRow && strings.Contains(strings.ToLower(line.plain), q) {
+			matchedSections[line.section] = true
+		}
+	}
+	var out []serverInfoLine
+	for _, line := range m.lines {
+		switch line.kind {
+		case serverInfoLineRow:
+			if strings.Contains(strings.ToLower(line.plain), q) {
+				out = append(out, line)
+			}
+		case serverInfoLineHeader:
+			if matchedSections[line.section] {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
+}
+
+func (m ServerInfoModel) matchCounts() (matched, total int) {
+	for _, line := range m.lines {
+		if line.kind != serverInfoLineRow {
+			continue
+		}
+		total++
+		if m.filterQuery != "" && strings.Contains(strings.ToLower(line.plain), strings.ToLower(m.filterQuery)) {
+			matched++
+		}
+	}
+	return matched, total
+}
+
+func (m ServerInfoModel) noMatches() bool {
+	if m.filterQuery == "" {
+		return false
+	}
+	matched, _ := m.matchCounts()
+	return matched == 0
 }
 
 func (m *ServerInfoModel) SetSpinChar(s string) {
@@ -87,7 +165,51 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 		}
 		m.recomputeBody()
 	case tea.KeyPressMsg:
+		if m.filterInputOpen {
+			switch {
+			case key.Matches(msg, m.keys.Back):
+				m.clearFilter()
+				return m, nil
+			case msg.Code == tea.KeyEnter:
+				m.filterQuery = m.filterInput.Value()
+				m.filterInputOpen = false
+				m.filterInput.Blur()
+				return m, nil
+			case msg.Code == tea.KeyUp:
+				if m.offset > 0 {
+					m.offset--
+				}
+				return m, nil
+			case msg.Code == tea.KeyDown:
+				if m.offset < m.maxOffset() {
+					m.offset++
+				}
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.filterInput, cmd = m.filterInput.Update(msg)
+				if newQuery := m.filterInput.Value(); newQuery != m.filterQuery {
+					m.filterQuery = newQuery
+					m.offset = 0
+					m.recomputeBody()
+				}
+				return m, cmd
+			}
+		}
 		switch {
+		case key.Matches(msg, m.keys.LocalSearch):
+			if m.info != nil {
+				m.filterInput.SetValue(m.filterQuery)
+				m.filterInput.CursorEnd()
+				m.filterInputOpen = true
+				cmd := m.filterInput.Focus()
+				return m, cmd
+			}
+		case key.Matches(msg, m.keys.Back):
+			if m.filterQuery != "" {
+				m.clearFilter()
+				return m, nil
+			}
 		case key.Matches(msg, m.keys.Up):
 			if m.offset > 0 {
 				m.offset--
@@ -137,22 +259,28 @@ func (m ServerInfoModel) View() string {
 		sb.WriteString("\n")
 
 	case m.info != nil:
-		offset := m.offset
-		if max := m.maxOffset(); offset > max {
-			offset = max
-		}
-		end := offset + m.visibleBodyLines()
-		if end > m.bodyCount {
-			end = m.bodyCount
-		}
-		for _, line := range m.body[offset:end] {
-			sb.WriteString(line)
+		if m.noMatches() {
+			sb.WriteString(m.theme.Muted.Render(fmt.Sprintf("  no matches for %q", m.filterQuery)))
 			sb.WriteString("\n")
+		} else {
+			for _, line := range m.visibleLines() {
+				sb.WriteString(line.rendered)
+				sb.WriteString("\n")
+			}
 		}
 	}
 
 	sb.WriteString("\n")
-	sb.WriteString(m.theme.Muted.Render(m.closeHint()))
+	switch {
+	case m.filterInputOpen:
+		sb.WriteString(m.theme.FilterBar.Width(m.width).Render(" " + m.filterInput.View()))
+	case m.filterQuery != "":
+		matched, total := m.matchCounts()
+		sb.WriteString(m.theme.FilterBarHeld.Width(m.width).Render(
+			fmt.Sprintf("/ %q  %d/%d  ·  / edit  ·  esc clear", m.filterQuery, matched, total)))
+	default:
+		sb.WriteString(m.theme.Muted.Render(m.closeHint()))
+	}
 
 	return lipgloss.NewStyle().
 		Width(m.width).
@@ -198,21 +326,64 @@ func (m ServerInfoModel) maxOffset() int {
 	return max
 }
 
-func (m ServerInfoModel) buildBodyLines() []string {
+func (m ServerInfoModel) visibleLines() []serverInfoLine {
+	offset := m.offset
+	if max := m.maxOffset(); offset > max {
+		offset = max
+	}
+	end := offset + m.visibleBodyLines()
+	if end > m.bodyCount {
+		end = m.bodyCount
+	}
+	return m.body[offset:end]
+}
+
+func (m *ServerInfoModel) clearFilter() {
+	m.filterQuery = ""
+	m.filterInput.SetValue("")
+	m.filterInput.Blur()
+	m.filterInputOpen = false
+	m.offset = 0
+	m.recomputeBody()
+}
+
+// FilterActive reports whether a filter query is currently set.
+func (m ServerInfoModel) FilterActive() bool { return m.filterQuery != "" }
+
+// FilterInputActive reports whether the filter text input is currently focused.
+func (m ServerInfoModel) FilterInputActive() bool { return m.filterInputOpen }
+
+// InputCursor sits on the filter bar, which replaces the close hint as the
+// last line: its row is the chrome above it plus the rendered body lines.
+func (m ServerInfoModel) InputCursor() *tea.Cursor {
+	if m.width == 0 || !m.filterInputOpen {
+		return nil
+	}
+	n := len(m.visibleLines())
+	if m.noMatches() {
+		n = 1
+	}
+	return OffsetCursor(m.filterInput.Cursor(), serverInfoFilterX, serverInfoChromeLines-1+n)
+}
+
+func (m ServerInfoModel) buildBodyLines() []serverInfoLine {
 	if m.info == nil {
 		return nil
 	}
 	info := m.info
 	const labelW = 18
-	var lines []string
+	var lines []serverInfoLine
 
 	writeRow := func(label, value string) {
 		maxValue := m.width - labelW - 3
 		if maxValue < 0 {
 			maxValue = 0
 		}
-		lines = append(lines,
-			" "+m.theme.StatusKey.Render(fmt.Sprintf("%-*s", labelW, label))+" "+truncate(value, maxValue))
+		plain := fmt.Sprintf(" %-*s %s", labelW, label, value)
+		rendered := " " + m.theme.StatusKey.Render(fmt.Sprintf("%-*s", labelW, label)) + " " + truncate(value, maxValue)
+		lines = append(lines, serverInfoLine{
+			plain: plain, rendered: rendered, kind: serverInfoLineRow, section: "",
+		})
 	}
 
 	if product := strings.TrimSpace(info.Variant + " " + info.Version); product != "" {
@@ -238,8 +409,11 @@ func (m ServerInfoModel) buildBodyLines() []string {
 	}
 
 	if len(info.Extensions) > 0 {
-		lines = append(lines, "")
-		lines = append(lines, " "+m.theme.ColHeader.Render("Extensions"))
+		lines = append(lines, serverInfoLine{kind: serverInfoLineBlank})
+		lines = append(lines, serverInfoLine{
+			plain: " Extensions", rendered: " " + m.theme.ColHeader.Render("Extensions"),
+			kind: serverInfoLineHeader, section: "Extensions",
+		})
 		for _, ext := range info.Extensions {
 			line := "  " + ext.Name
 			if ext.Version != "" {
@@ -248,13 +422,19 @@ func (m ServerInfoModel) buildBodyLines() []string {
 			if ext.Description != "" {
 				line += " — " + ext.Description
 			}
-			lines = append(lines, truncate(line, m.maxLineWidth()))
+			lines = append(lines, serverInfoLine{
+				plain: line, rendered: truncate(line, m.maxLineWidth()),
+				kind: serverInfoLineRow, section: "Extensions",
+			})
 		}
 	}
 
 	if len(info.Settings) > 0 {
-		lines = append(lines, "")
-		lines = append(lines, " "+m.theme.ColHeader.Render("Settings"))
+		lines = append(lines, serverInfoLine{kind: serverInfoLineBlank})
+		lines = append(lines, serverInfoLine{
+			plain: " Settings", rendered: " " + m.theme.ColHeader.Render("Settings"),
+			kind: serverInfoLineHeader, section: "Settings",
+		})
 		for _, setting := range info.Settings {
 			line := "  " + setting.Name
 			if setting.Value != "" {
@@ -266,7 +446,10 @@ func (m ServerInfoModel) buildBodyLines() []string {
 			if setting.Scope != "" {
 				line += " [" + string(setting.Scope) + "]"
 			}
-			lines = append(lines, truncate(line, m.maxLineWidth()))
+			lines = append(lines, serverInfoLine{
+				plain: line, rendered: truncate(line, m.maxLineWidth()),
+				kind: serverInfoLineRow, section: "Settings",
+			})
 		}
 	}
 	return lines
