@@ -998,21 +998,25 @@ func (m TableListModel) groupCount(name string) int {
 	return 0
 }
 
-// groupSize sums the known catalog sizes over the datasets in the named
-// group. The second result is false when no member has a known size.
-func (m TableListModel) groupSize(name string) (int64, bool) {
-	var total int64
-	known := false
+// groupSizes sums the known catalog sizes per group in one pass over the
+// datasets. A group with no known member size is absent from the map.
+func (m TableListModel) groupSizes() map[string]int64 {
+	sizes := make(map[string]int64)
 	for _, ds := range m.datasets {
-		if m.qualifierOf(ds) != name {
-			continue
-		}
-		if size, ok := m.sizeFor(ds); ok {
-			total += size
-			known = true
+		if q := m.qualifierOf(ds); q != "" {
+			if size, ok := m.sizeFor(ds); ok {
+				sizes[q] += size
+			}
 		}
 	}
-	return total, known
+	return sizes
+}
+
+// groupSize returns the summed known size for the named group. The second
+// result is false when no member has a known size.
+func (m TableListModel) groupSize(name string) (int64, bool) {
+	size, ok := m.groupSizes()[name]
+	return size, ok
 }
 
 // orderedGroups returns the groups in display order: load order normally,
@@ -1024,29 +1028,18 @@ func (m TableListModel) orderedGroups() []TableGroup {
 	if m.sortMode != sortBySize || m.sizes == nil {
 		return groups
 	}
-	type sizedGroup struct {
-		group TableGroup
-		size  int64
-		known bool
-	}
-	sized := make([]sizedGroup, len(groups))
-	for i, g := range groups {
-		size, known := m.groupSize(g.Name)
-		sized[i] = sizedGroup{group: g, size: size, known: known}
-	}
-	sort.SliceStable(sized, func(i, j int) bool {
-		a, b := sized[i], sized[j]
-		if a.known != b.known {
-			return a.known
+	sizes := m.groupSizes()
+	sort.SliceStable(groups, func(i, j int) bool {
+		aSize, aKnown := sizes[groups[i].Name]
+		bSize, bKnown := sizes[groups[j].Name]
+		if aKnown != bKnown {
+			return aKnown
 		}
-		if a.known && b.known && a.size != b.size {
-			return a.size > b.size
+		if aKnown && aSize != bSize {
+			return aSize > bSize
 		}
-		return a.group.Name < b.group.Name
+		return groups[i].Name < groups[j].Name
 	})
-	for i, s := range sized {
-		groups[i] = s.group
-	}
 	return groups
 }
 
