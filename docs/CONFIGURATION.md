@@ -14,22 +14,28 @@ datacow looks for, in order:
 
 1. the path given with `--config`
 2. `./datacow.yaml`
-3. the per-user config path for your OS:
-   - Linux: `$XDG_CONFIG_HOME/datacow/config.yaml` (default
-     `~/.config/datacow/config.yaml`)
-   - macOS: `~/Library/Application Support/datacow/config.yaml`
-   - Windows: `%APPDATA%\datacow\config.yaml`
+3. the canonical per-user config path:
+   - any OS, when `XDG_CONFIG_HOME` is set to an absolute path:
+     `$XDG_CONFIG_HOME/datacow/config.yaml`
+   - Linux and macOS, otherwise: `~/.config/datacow/config.yaml`
+   - Windows, otherwise: `%APPDATA%\datacow\config.yaml`
+4. macOS only, after the canonical path:
+   `~/Library/Application Support/datacow/config.yaml`. datacow reads this
+   file only when no earlier path qualifies.
 
-Without `--config`, the first file that contains a datasource or a dataset wins.
-There is no fallback to `~/.datacow/config.yaml`; move a config from there if
-you have one. datacow writes the file with mode `0600`.
+A relative or empty `XDG_CONFIG_HOME` is ignored. Without `--config`, the
+first file that contains a datasource or a dataset wins. There is no fallback
+to `~/.datacow/config.yaml`; move a config from there if you have one. datacow
+writes the file with mode `0600`. A config loaded from the macOS fallback
+keeps saving back to that file, while a save with no loaded config file goes
+to the canonical per-user path.
 
 ## Generating a starter file
 
 `datacow config init` writes `./datacow.yaml` (or the `--config` path) with mode
 `0600`. It refuses to overwrite an existing file unless `--force` is set. After
 writing, it prints `wrote <path>` and the config search order (`--config` path,
-`./datacow.yaml`, then the per-user config path above). With `--dry-run`, stdout
+`./datacow.yaml`, then the per-user paths above). With `--dry-run`, stdout
 is the template only and `dry-run: would write <path>` plus the same search
 order go to stderr; nothing is written.
 

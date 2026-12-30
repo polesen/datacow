@@ -469,6 +469,38 @@ func TestE2E_ServerInfo(t *testing.T) {
 	app.send("Q")
 }
 
+func TestE2E_TableInfoDetail(t *testing.T) {
+	dsn := os.Getenv("DATACOW_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DATACOW_VERIFY_DSN not set; run scripts/verify-tui.sh")
+	}
+
+	bin := buildBinary(t)
+	app := startPtyApp(t, bin, dsn, 120, 40)
+
+	app.waitFor("ti00-table-list", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Connecting...")
+	}, 60*time.Second)
+
+	app.send("i")
+	if strings.Contains(dsn, "postgres://") {
+		app.waitFor("ti01-table-info", func(s string) bool {
+			return strings.Contains(s, "Table Info") && strings.Contains(s, "Access method") && strings.Contains(s, "heap") && !strings.Contains(s, "loading")
+		}, 20*time.Second)
+	} else {
+		app.waitFor("ti01-table-info", func(s string) bool {
+			return strings.Contains(s, "Table Info") && strings.Contains(s, "statistics not available")
+		}, 20*time.Second)
+	}
+
+	app.send("i")
+	app.waitFor("ti02-table-info-closed", func(s string) bool {
+		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Table Info")
+	}, 10*time.Second)
+
+	app.send("Q")
+}
+
 // TestE2E_VariablesPrompt drives the real binary against a configured SQL
 // dataset whose query has a defaulted `:name` variable. It asserts the prompt
 // opens with the default prefilled, the terminal cursor sits on the focused

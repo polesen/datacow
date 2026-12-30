@@ -217,6 +217,65 @@ func TestSQLite_HostileTableName(t *testing.T) {
 	assertContains(t, tableEntryNames(after), "users")
 }
 
+func TestSQLite_PartialIndex(t *testing.T) {
+	path := writableSQLite(t,
+		"CREATE TABLE dc_partial (id INTEGER PRIMARY KEY, n INT, v TEXT)",
+		"CREATE INDEX dc_partial_idx ON dc_partial(n) WHERE n > 0",
+		"CREATE INDEX dc_full_idx ON dc_partial(v)",
+	)
+	client, err := db.Connect("sqlite://" + path)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+	ctx := context.Background()
+
+	if _, ok := client.(db.TableDetailProvider); ok {
+		t.Error("sqliteClient implements TableDetailProvider, want it not to")
+	}
+
+	idxs, err := client.Indexes(ctx, "dc_partial")
+	if err != nil {
+		t.Fatalf("Indexes: %v", err)
+	}
+	byName := map[string]db.Index{}
+	for _, ix := range idxs {
+		byName[ix.Name] = ix
+	}
+	if ix, ok := byName["dc_partial_idx"]; !ok {
+		t.Fatalf("Indexes missing dc_partial_idx: %v", byName)
+	} else if ix.Partial == nil || !*ix.Partial {
+		t.Errorf("dc_partial_idx Partial = %v, want true pointer", ix.Partial)
+	}
+	if ix, ok := byName["dc_full_idx"]; ok && (ix.Partial == nil || *ix.Partial) {
+		t.Errorf("dc_full_idx Partial = %v, want false pointer", ix.Partial)
+	}
+
+	introspector, ok := client.(db.Introspector)
+	if !ok {
+		t.Fatal("sqliteClient does not implement Introspector")
+	}
+	schemas, err := introspector.IntrospectSchema(ctx)
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	found := false
+	for _, s := range schemas {
+		if s.Name != "dc_partial" {
+			continue
+		}
+		found = true
+		for _, ix := range s.Indexes {
+			if ix.Name == "dc_partial_idx" && (ix.Partial == nil || !*ix.Partial) {
+				t.Errorf("bulk dc_partial_idx Partial = %v, want true", ix.Partial)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("IntrospectSchema missing dc_partial")
+	}
+}
+
 func TestSQLite_ServerInfo(t *testing.T) {
 	path := writableSQLite(t, "CREATE TABLE dc_info (id INTEGER PRIMARY KEY)")
 	client, err := db.Connect("sqlite://" + path)

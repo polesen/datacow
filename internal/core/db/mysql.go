@@ -19,6 +19,7 @@ var (
 	_ QueryColumnProvider = (*mysqlClient)(nil)
 	_ RowStreamer         = (*mysqlClient)(nil)
 	_ ServerInfoProvider  = (*mysqlClient)(nil)
+	_ TableDetailProvider = (*mysqlClient)(nil)
 )
 
 type mysqlClient struct {
@@ -275,20 +276,42 @@ func (c *mysqlClient) introspectForeignKeys(ctx context.Context) (map[string][]F
 
 func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
 	query := `
-		SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+		SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, INDEX_TYPE, IS_VISIBLE, EXPRESSION
 		FROM information_schema.STATISTICS
 		WHERE TABLE_SCHEMA = DATABASE()
 		ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
 	`
 	if c.serverOnly {
 		query = `
-			SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, INDEX_TYPE, IS_VISIBLE, EXPRESSION
 			FROM information_schema.STATISTICS
 			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
 			ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
 		`
 	}
 	rows, err := queryContext(ctx, c.db, query)
+	rich := true
+	if err != nil {
+		// Servers without INDEX_TYPE/IS_VISIBLE/EXPRESSION in STATISTICS
+		// (MariaDB, MySQL before 8.0.13) reject the richer select; fall back
+		// to the original four-column query so indexes keep working there.
+		rich = false
+		legacy := `
+			SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA = DATABASE()
+			ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+		`
+		if c.serverOnly {
+			legacy = `
+				SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+				FROM information_schema.STATISTICS
+				WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+				ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+			`
+		}
+		rows, err = queryContext(ctx, c.db, legacy)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("introspect indexes: %w", err)
 	}
@@ -300,14 +323,30 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 		var nonUnique int
 		// A functional index reports a NULL column name.
 		var column sql.NullString
+		var idxType sql.NullString
+		var isVisible sql.NullString
+		var expression sql.NullString
 		if c.serverOnly {
-			if err := rows.Scan(&schema, &table, &name, &nonUnique, &column); err != nil {
+			if rich {
+				if err := rows.Scan(&schema, &table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
+					return nil, err
+				}
+			} else if err := rows.Scan(&schema, &table, &name, &nonUnique, &column); err != nil {
+				return nil, err
+			}
+		} else if rich {
+			if err := rows.Scan(&table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
 				return nil, err
 			}
 		} else if err := rows.Scan(&table, &name, &nonUnique, &column); err != nil {
 			return nil, err
 		}
-		b.add(c.tableKey(schema, table), name, nonUnique == 0, column.String)
+		idx := Index{Name: name, Unique: nonUnique == 0, Type: idxType.String, Expression: expression.String}
+		if isVisible.Valid {
+			visible := isVisible.String == "YES"
+			idx.Visible = &visible
+		}
+		b.addDetail(c.tableKey(schema, table), idx, column.String)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -318,20 +357,33 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error) {
 	schema, tbl := splitTable(table)
 	rows, err := queryContext(ctx, c.db, `
-		SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+		SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME, INDEX_TYPE, IS_VISIBLE, EXPRESSION
 		FROM information_schema.STATISTICS
 		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME   = ?
 		ORDER BY INDEX_NAME, SEQ_IN_INDEX
 	`, schema, tbl)
+	rich := true
+	if err != nil {
+		// See introspectIndexes: old servers and MariaDB lack the richer
+		// STATISTICS columns, so retry with the original select.
+		rich = false
+		rows, err = queryContext(ctx, c.db, `
+			SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
+			  AND TABLE_NAME   = ?
+			ORDER BY INDEX_NAME, SEQ_IN_INDEX
+		`, schema, tbl)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("indexes %s: %w", table, err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	type partial struct {
-		unique bool
-		cols   []string
+		idx  Index
+		cols []string
 	}
 	byName := map[string]*partial{}
 	var order []string
@@ -340,12 +392,24 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 		var nonUnique int
 		// A functional index reports a NULL column name.
 		var col sql.NullString
-		if err := rows.Scan(&name, &nonUnique, &col); err != nil {
+		var idxType sql.NullString
+		var isVisible sql.NullString
+		var expression sql.NullString
+		if rich {
+			if err := rows.Scan(&name, &nonUnique, &col, &idxType, &isVisible, &expression); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&name, &nonUnique, &col); err != nil {
 			return nil, err
 		}
 		p, ok := byName[name]
 		if !ok {
-			p = &partial{unique: nonUnique == 0}
+			idx := Index{Name: name, Unique: nonUnique == 0, Type: idxType.String, Expression: expression.String}
+			if isVisible.Valid {
+				visible := isVisible.String == "YES"
+				idx.Visible = &visible
+			}
+			p = &partial{idx: idx}
 			byName[name] = p
 			order = append(order, name)
 		}
@@ -359,7 +423,8 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 	out := make([]Index, 0, len(order))
 	for _, name := range order {
 		p := byName[name]
-		out = append(out, Index{Name: name, Columns: p.cols, Unique: p.unique})
+		p.idx.Columns = p.cols
+		out = append(out, p.idx)
 	}
 	return out, nil
 }
@@ -489,7 +554,21 @@ func (c *mysqlClient) Close() error {
 	return c.db.Close()
 }
 
-func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats, error) {
+type mysqlTablesRow struct {
+	tableRows  sql.NullInt64
+	dataLen    sql.NullInt64
+	indexLen   sql.NullInt64
+	dataFree   sql.NullInt64
+	comment    sql.NullString
+	createTime sql.NullTime
+	updateTime sql.NullTime
+	engine     sql.NullString
+	autoIncr   sql.NullInt64
+	rowFormat  sql.NullString
+	collation  sql.NullString
+}
+
+func (c *mysqlClient) mysqlTablesRowByName(ctx context.Context, table string) (mysqlTablesRow, error) {
 	schema, tbl := splitTable(table)
 	row := queryRowContext(ctx, c.db, `
 		SELECT
@@ -501,20 +580,25 @@ func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats,
 			CREATE_TIME,
 			UPDATE_TIME,
 			ENGINE,
-			AUTO_INCREMENT
+			AUTO_INCREMENT,
+			ROW_FORMAT,
+			TABLE_COLLATION
 		FROM information_schema.TABLES
 		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
 		  AND TABLE_NAME   = ?
 	`, schema, tbl)
 
-	var tableRows, dataLen, indexLen, dataFree sql.NullInt64
-	var comment sql.NullString
-	var createTime, updateTime sql.NullTime
-	var engine sql.NullString
-	var autoIncr sql.NullInt64
+	var r mysqlTablesRow
+	if err := row.Scan(&r.tableRows, &r.dataLen, &r.indexLen, &r.dataFree,
+		&r.comment, &r.createTime, &r.updateTime, &r.engine, &r.autoIncr, &r.rowFormat, &r.collation); err != nil {
+		return mysqlTablesRow{}, err
+	}
+	return r, nil
+}
 
-	if err := row.Scan(&tableRows, &dataLen, &indexLen, &dataFree,
-		&comment, &createTime, &updateTime, &engine, &autoIncr); err != nil {
+func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats, error) {
+	r, err := c.mysqlTablesRowByName(ctx, table)
+	if err != nil {
 		if err == sql.ErrNoRows {
 			return TableStats{}, fmt.Errorf("table not found: %s", table)
 		}
@@ -523,41 +607,96 @@ func (c *mysqlClient) TableStats(ctx context.Context, table string) (TableStats,
 
 	var stats TableStats
 
-	if tableRows.Valid {
-		v := tableRows.Int64
+	if r.tableRows.Valid {
+		v := r.tableRows.Int64
 		stats.RowEstimate = &v
 	}
-	if dataLen.Valid && indexLen.Valid {
-		total := dataLen.Int64 + indexLen.Int64
+	if r.dataLen.Valid && r.indexLen.Valid {
+		total := r.dataLen.Int64 + r.indexLen.Int64
 		stats.TotalBytes = &total
-		stats.TableBytes = &dataLen.Int64
-		stats.IndexBytes = &indexLen.Int64
-	} else if dataLen.Valid {
-		stats.TableBytes = &dataLen.Int64
-	} else if indexLen.Valid {
-		stats.IndexBytes = &indexLen.Int64
+		stats.TableBytes = &r.dataLen.Int64
+		stats.IndexBytes = &r.indexLen.Int64
+	} else if r.dataLen.Valid {
+		stats.TableBytes = &r.dataLen.Int64
+	} else if r.indexLen.Valid {
+		stats.IndexBytes = &r.indexLen.Int64
 	}
-	if dataFree.Valid {
-		stats.FreeBytes = &dataFree.Int64
+	if r.dataFree.Valid {
+		stats.FreeBytes = &r.dataFree.Int64
 	}
-	if comment.Valid {
-		stats.Description = comment.String
+	if r.comment.Valid {
+		stats.Description = r.comment.String
 	}
-	if createTime.Valid {
-		t := createTime.Time.In(time.UTC)
+	if r.createTime.Valid {
+		t := r.createTime.Time.In(time.UTC)
 		stats.CreatedAt = &t
 	}
-	if updateTime.Valid {
-		t := updateTime.Time.In(time.UTC)
+	if r.updateTime.Valid {
+		t := r.updateTime.Time.In(time.UTC)
 		stats.LastAnalyzed = &t
 	}
-	if engine.Valid {
-		stats.Engine = engine.String
+	if r.engine.Valid {
+		stats.Engine = r.engine.String
 	}
-	if autoIncr.Valid {
-		stats.NextAutoIncr = &autoIncr.Int64
+	if r.autoIncr.Valid {
+		stats.NextAutoIncr = &r.autoIncr.Int64
 	}
 	return stats, nil
+}
+
+func (c *mysqlClient) TableDetail(ctx context.Context, table string) (TableDetailInfo, error) {
+	r, err := c.mysqlTablesRowByName(ctx, table)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return TableDetailInfo{}, fmt.Errorf("table not found: %s", table)
+		}
+		return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+	}
+	info := TableDetailInfo{Engine: r.engine.String, RowFormat: r.rowFormat.String, Collation: r.collation.String}
+
+	schema, tbl := splitTable(table)
+	rows, err := queryContext(ctx, c.db, `
+		SELECT PARTITION_NAME, SUBPARTITION_NAME, PARTITION_METHOD, SUBPARTITION_METHOD,
+		       PARTITION_EXPRESSION, SUBPARTITION_EXPRESSION, PARTITION_DESCRIPTION,
+		       TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH
+		FROM information_schema.PARTITIONS
+		WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
+		  AND TABLE_NAME   = ?
+		ORDER BY PARTITION_ORDINAL_POSITION, SUBPARTITION_ORDINAL_POSITION
+	`, schema, tbl)
+	if err != nil {
+		return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var partitioning *Partitioning
+	for rows.Next() {
+		var name, subName, method, subMethod, expr, subExpr, desc sql.NullString
+		var tableRows, dataLen, indexLen sql.NullInt64
+		if err := rows.Scan(&name, &subName, &method, &subMethod, &expr, &subExpr, &desc, &tableRows, &dataLen, &indexLen); err != nil {
+			return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+		}
+		if partitioning == nil {
+			partitioning = &Partitioning{Method: method.String, Expression: expr.String, SubpartitionMethod: subMethod.String, SubpartitionExpression: subExpr.String}
+		}
+		part := Partition{Name: name.String, Subpartition: subName.String, Description: desc.String}
+		if tableRows.Valid {
+			v := tableRows.Int64
+			part.RowEstimate = &v
+		}
+		if dataLen.Valid && indexLen.Valid {
+			total := dataLen.Int64 + indexLen.Int64
+			part.TotalBytes = &total
+		}
+		partitioning.Partitions = append(partitioning.Partitions, part)
+	}
+	if err := rows.Err(); err != nil {
+		return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+	}
+	if partitioning != nil && partitioning.Method != "" {
+		info.Partitioning = partitioning
+	}
+	return info, nil
 }
 
 // TableSizes returns DATA_LENGTH + INDEX_LENGTH for every base table in one
