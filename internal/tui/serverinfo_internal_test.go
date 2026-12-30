@@ -73,9 +73,6 @@ func TestApp_ServerInfoLoadLandsWhileHelpOpen(t *testing.T) {
 	}
 }
 
-// TestApp_ServerInfoFilterTypingAndEsc proves keys typed into the server-info
-// filter do not close the screen or trigger app shortcuts, Esc clears the
-// filter first, and a second Esc closes the screen.
 func TestApp_ServerInfoFilterTypingAndEsc(t *testing.T) {
 	client := &serverInfoAppStub{
 		stubClient: &stubClient{},
@@ -108,7 +105,6 @@ func TestApp_ServerInfoFilterTypingAndEsc(t *testing.T) {
 	if !a.serverInfoModel.FilterInputActive() {
 		t.Fatal("expected filter input to open on /")
 	}
-	// I is the ServerInfo toggle, but while the filter owns the input it types.
 	_, _ = a.Update(tea.KeyPressMsg{Code: 'I', Text: "I"})
 	if a.screen != screenServerInfo {
 		t.Fatalf("screen = %v after typing I in filter, want screenServerInfo", a.screen)
@@ -118,7 +114,6 @@ func TestApp_ServerInfoFilterTypingAndEsc(t *testing.T) {
 		t.Errorf("filter should show typed I:\n%s", v)
 	}
 
-	// Delete the I just typed, then type a real query.
 	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	for _, r := range "max_conn" {
 		_, _ = a.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
@@ -132,7 +127,6 @@ func TestApp_ServerInfoFilterTypingAndEsc(t *testing.T) {
 		t.Errorf("held filter should narrow lines:\n%s", v)
 	}
 
-	// First Esc clears the held filter; the screen stays open.
 	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if a.screen != screenServerInfo {
 		t.Fatalf("screen = %v after Esc clearing filter, want screenServerInfo", a.screen)
@@ -145,7 +139,6 @@ func TestApp_ServerInfoFilterTypingAndEsc(t *testing.T) {
 		t.Errorf("Esc should restore all lines:\n%s", v)
 	}
 
-	// Second Esc closes the screen.
 	_, _ = a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if a.screen != screenSplit {
 		t.Fatalf("screen = %v after second Esc, want screenSplit", a.screen)

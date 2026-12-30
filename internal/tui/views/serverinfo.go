@@ -19,6 +19,10 @@ import (
 
 const serverInfoChromeLines = 5
 
+// serverInfoFilterX is the column the filter prompt starts at: the
+// FilterBar's left padding plus the space before the input in View.
+const serverInfoFilterX = 2
+
 type serverInfoLineKind int
 
 const (
@@ -331,9 +335,6 @@ func (m ServerInfoModel) visibleLines() []serverInfoLine {
 	if end > m.bodyCount {
 		end = m.bodyCount
 	}
-	if offset > end {
-		offset = end
-	}
 	return m.body[offset:end]
 }
 
@@ -352,10 +353,8 @@ func (m ServerInfoModel) FilterActive() bool { return m.filterQuery != "" }
 // FilterInputActive reports whether the filter text input is currently focused.
 func (m ServerInfoModel) FilterInputActive() bool { return m.filterInputOpen }
 
-// InputCursor sits on the bottom filter bar. The X offset covers the
-// FilterBar padding and the leading space before the input. The Y index is
-// 4 plus the number of rendered body lines (line 0 blank, line 1 title,
-// line 2 blank, then the body, a blank line, and the bar).
+// InputCursor sits on the filter bar, which replaces the close hint as the
+// last line: its row is the chrome above it plus the rendered body lines.
 func (m ServerInfoModel) InputCursor() *tea.Cursor {
 	if m.width == 0 || !m.filterInputOpen {
 		return nil
@@ -364,7 +363,7 @@ func (m ServerInfoModel) InputCursor() *tea.Cursor {
 	if m.noMatches() {
 		n = 1
 	}
-	return OffsetCursor(m.filterInput.Cursor(), 2, 4+n)
+	return OffsetCursor(m.filterInput.Cursor(), serverInfoFilterX, serverInfoChromeLines-1+n)
 }
 
 func (m ServerInfoModel) buildBodyLines() []serverInfoLine {

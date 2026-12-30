@@ -175,7 +175,6 @@ func TestServerInfoModel_FilterEnterHoldsAndEscClears(t *testing.T) {
 		t.Fatal("expected held filter after Enter")
 	}
 	v := style.Plain(m.View())
-	// 7 headline rows + 1 extension + 2 settings = 10 rows, 1 matches.
 	wantHeld := `/ "max_conn"  1/10  ·  / edit  ·  esc clear`
 	if !strings.Contains(v, wantHeld) {
 		t.Errorf("held bar missing %q:\n%s", wantHeld, v)
@@ -229,7 +228,6 @@ func TestServerInfoModel_FilterArrowsScrollWithoutTyping(t *testing.T) {
 	}, 80, 10)
 	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	m = typeRunes(m, "setting_")
-	// Arrow-down codes scroll while the input is open; they must not type.
 	for i := 0; i < 40; i++ {
 		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
@@ -246,7 +244,6 @@ func TestServerInfoModel_FilterArrowsScrollWithoutTyping(t *testing.T) {
 	if strings.Contains(v, "setting_00") {
 		t.Errorf("arrow scrolling should have scrolled past setting_00:\n%s", v)
 	}
-	// j types while the input is open.
 	m = typeRunes(m, "j")
 	v = style.Plain(m.View())
 	if !strings.Contains(v, "/setting_j") {
