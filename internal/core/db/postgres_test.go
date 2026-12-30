@@ -220,6 +220,155 @@ func TestPostgres_TableStats(t *testing.T) {
 	}
 }
 
+func TestPostgres_TableDetailAndIndexes(t *testing.T) {
+	writer := postgresWritableClient(t)
+	ctx := context.Background()
+
+	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS dc_detail_part CASCADE",
+		"DROP TABLE IF EXISTS dc_detail_pg CASCADE",
+		"CREATE TABLE dc_detail_pg (id INT, body TEXT, n INT)",
+		"CREATE INDEX dc_detail_expr_idx ON dc_detail_pg ((lower(body)))",
+		"CREATE INDEX dc_detail_partial_idx ON dc_detail_pg (n) WHERE n > 0",
+		"CREATE INDEX dc_detail_gin_idx ON dc_detail_pg USING gin (to_tsvector('english', body))",
+		"CREATE TABLE dc_detail_part (id INT, d DATE NOT NULL) PARTITION BY RANGE (d)",
+		"CREATE TABLE dc_detail_part_2024 PARTITION OF dc_detail_part FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')",
+		"CREATE TABLE dc_detail_part_rest PARTITION OF dc_detail_part FOR VALUES FROM ('2025-01-01') TO (MAXVALUE)",
+	} {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() {
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_part CASCADE") //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_pg CASCADE")   //nolint:errcheck
+	})
+
+	client := postgresClient(t)
+	provider, ok := client.(db.TableDetailProvider)
+	if !ok {
+		t.Fatal("postgresClient does not implement TableDetailProvider")
+	}
+
+	info, err := provider.TableDetail(ctx, "dc_detail_part")
+	if err != nil {
+		t.Fatalf("TableDetail partitioned: %v", err)
+	}
+	if info.AccessMethod != "" {
+		t.Errorf("AccessMethod = %q, want empty for partitioned parent", info.AccessMethod)
+	}
+	if info.Partitioning == nil {
+		t.Fatal("Partitioning nil, want RANGE partitioning")
+	}
+	if info.Partitioning.Method != "RANGE" {
+		t.Errorf("Method = %q, want RANGE", info.Partitioning.Method)
+	}
+	if info.Partitioning.Expression == "" {
+		t.Error("Partitioning.Expression empty, want key column/expression")
+	}
+	gotParts := map[string]string{}
+	for _, p := range info.Partitioning.Partitions {
+		gotParts[p.Name] = p.Description
+		if p.TotalBytes == nil {
+			t.Errorf("partition %s TotalBytes nil, want non-nil", p.Name)
+		}
+	}
+	if _, ok := gotParts["dc_detail_part_2024"]; !ok {
+		t.Errorf("partitions = %v, want dc_detail_part_2024 present", gotParts)
+	}
+	if _, ok := gotParts["dc_detail_part_rest"]; !ok {
+		t.Errorf("partitions = %v, want dc_detail_part_rest present", gotParts)
+	}
+
+	plain, err := provider.TableDetail(ctx, "dc_detail_pg")
+	if err != nil {
+		t.Fatalf("TableDetail plain: %v", err)
+	}
+	if plain.AccessMethod != "heap" {
+		t.Errorf("AccessMethod = %q, want heap", plain.AccessMethod)
+	}
+	if plain.Partitioning != nil {
+		t.Errorf("Partitioning = %+v, want nil for plain table", plain.Partitioning)
+	}
+
+	sp, ok := client.(db.StatsProvider)
+	if !ok {
+		t.Fatal("postgresClient does not implement StatsProvider")
+	}
+	stats, err := sp.TableStats(ctx, "dc_detail_part")
+	if err != nil {
+		t.Fatalf("TableStats partitioned parent: %v", err)
+	}
+	if stats.TotalBytes == nil {
+		t.Error("partitioned parent TotalBytes nil, want non-nil")
+	}
+
+	idxs, err := client.Indexes(ctx, "dc_detail_pg")
+	if err != nil {
+		t.Fatalf("Indexes: %v", err)
+	}
+	byName := map[string]db.Index{}
+	for _, ix := range idxs {
+		byName[ix.Name] = ix
+	}
+	if ginIx, ok := byName["dc_detail_gin_idx"]; !ok {
+		t.Errorf("Indexes missing gin index: %v", byName)
+	} else if ginIx.Type != "gin" {
+		t.Errorf("gin index Type = %q, want gin", ginIx.Type)
+	}
+	if exprIx, ok := byName["dc_detail_expr_idx"]; !ok {
+		t.Errorf("Indexes missing expression index: %v", byName)
+	} else {
+		if exprIx.Expression == "" {
+			t.Error("expression index Expression empty, want lower(body)")
+		}
+		if len(exprIx.Columns) != 0 {
+			t.Errorf("expression index Columns = %v, want empty", exprIx.Columns)
+		}
+	}
+	if partIx, ok := byName["dc_detail_partial_idx"]; !ok {
+		t.Errorf("Indexes missing partial index: %v", byName)
+	} else {
+		if partIx.Partial == nil || !*partIx.Partial {
+			t.Errorf("partial index Partial = %v, want true pointer", partIx.Partial)
+		}
+		if partIx.Predicate == "" {
+			t.Error("partial index Predicate empty, want n > 0")
+		}
+	}
+
+	// Bulk parity.
+	introspector, ok := client.(db.Introspector)
+	if !ok {
+		t.Fatal("postgresClient does not implement Introspector")
+	}
+	schemas, err := introspector.IntrospectSchema(ctx)
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	found := false
+	for _, s := range schemas {
+		if s.Name != "dc_detail_pg" {
+			continue
+		}
+		found = true
+		for _, ix := range s.Indexes {
+			if ix.Name == "dc_detail_gin_idx" && ix.Type != "gin" {
+				t.Errorf("bulk gin Type = %q, want gin", ix.Type)
+			}
+			if ix.Name == "dc_detail_expr_idx" && ix.Expression == "" {
+				t.Error("bulk expression index Expression empty")
+			}
+			if ix.Name == "dc_detail_partial_idx" && (ix.Partial == nil || !*ix.Partial) {
+				t.Errorf("bulk partial Partial = %v, want true", ix.Partial)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("IntrospectSchema missing dc_detail_pg")
+	}
+}
+
 func TestPostgres_TableSizes(t *testing.T) {
 	writer := postgresWritableClient(t)
 	ctx := context.Background()
