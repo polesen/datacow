@@ -48,10 +48,15 @@ explicit answer before any tool ships:
 
 Decision 5, core shape confirmation. Reconfirm the shipped
 `ServerInfo`/`ServerSetting` shape and the `Scope` semantics per driver
-(global, session, server, compile, database) before exposing them over
+(global, server, compile, database) before exposing them over
 MCP. In particular, check whether MySQL engines and active plugins belong
 in the same `Extensions` list as Postgres extensions, and whether SQLite
 compile options should be exposed at all.
+
+- Whether to split a cheap identity fetch (headline fields only, for the
+  summary) from the full settings fetch remains open for that story.
+  Current shape: one `ServerInfo` method, with per-section degradation so
+  a settings or extensions failure returns an empty section.
 
 ## Out of scope / What NOT to change
 
