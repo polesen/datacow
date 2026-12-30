@@ -150,6 +150,8 @@ datacow mcp --datasource sample
 
 `mcp install` runs the harness's own `mcp add` command once per `--harness` value (`opencode`, `claude`, `codex`, or `pi`). `--dry-run` prints the command or snippet and writes nothing. Project scope refuses `--connection-string`, so a secret is never written into a repo file. Prefer `--datasource` with a named config entry.
 
+Set `description:` on that datasource to tell the model what the database holds. The MCP server puts that text in every tool description and in the `list_datasets` output. See [Tell the model what this datasource holds](docs/MCP.md#tell-the-model-what-this-datasource-holds).
+
 The server exposes four read-only tools. `list_datasets` names every addressable dataset. `describe_dataset` returns columns, keys, indexes, and foreign keys for one name. `query_dataset` reads one bounded page of rows, capped at 200 rows per page. `table_stats` returns catalog sizes and a row estimate for one table. There is no raw SQL tool. An agent works through dataset names, exactly as a person does in the TUI. Add `--audit-log PATH` to record metadata-only session and tool-call events, with no filter values and no row data.
 
 The MCP server also serves the embedded skill through the MCP skills extension, for hosts that support it. [docs/MCP.md](docs/MCP.md) documents the tools, the install scopes, and the security rules in full.
