@@ -79,9 +79,13 @@ Host [localhost]:
 Password: 
 Store password in [env/embed/none] [env]: 
 wrote ./datacow.yaml
+config search order:
+  1. --config <path>
+  2. ./datacow.yaml
+  3. ~/.config/datacow/config.yaml
 ```
 
-On a terminal, init asks for a first datasource and probes it read-only, adding its first three tables as datasets. A password is offered an env-var home by default and is never printed; a failed probe still writes the file with a redacted note. Decline the questions, or run without a terminal, and init writes a commented template with a Postgres, MySQL, and SQLite example instead. With `--connection-string` it writes that datasource directly. Init refuses to overwrite an existing file without `--force`; `--dry-run` prints the file and writes nothing.
+On a terminal, init asks for a first datasource and probes it read-only, adding its first three tables as datasets. After writing, it prints `wrote <path>` and the config search order: the `--config` path, `./datacow.yaml`, then the per-user config path for your OS (`$XDG_CONFIG_HOME/datacow/config.yaml` on Linux, default `~/.config/datacow/config.yaml`). A password is offered an env-var home by default and is never printed; a failed probe still writes the file with a redacted note. Decline the questions, or run without a terminal, and init writes a commented template with a Postgres, MySQL, and SQLite example instead. With `--connection-string` it writes that datasource directly. Init refuses to overwrite an existing file without `--force`; `--dry-run` prints the template to stdout and the would-write path plus the search order to stderr, and writes nothing.
 
 Or write a minimal file by hand. It names datasources and saved datasets:
 
@@ -108,7 +112,7 @@ A `sql:` dataset can reference `:name` variables. The CLI takes `--param name=va
 
 A large query can live in a `.sql` file instead of YAML. Point a dataset's `query_file:` at a file, or set `queries_dir:` at the top level or on a datasource and every `.sql` file in that directory becomes a dataset named after the file (top-level datasets are unscoped, per-datasource ones only appear on that datasource). Relative paths resolve against the config file's directory, a leading `~` expands to your home directory, and editing a file-backed dataset in the TUI saves back to the `.sql` file.
 
-Passwords can come from an environment variable, a `0600` file, the OS keychain, or a credential helper instead of the connection string. TLS is configured in a `tls:` block per datasource. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the reference for every key, the precedence rules, and troubleshooting. Run `datacow config check` to see which credential source and TLS mode each datasource resolves. Neither that command nor `--connect` prints a password.
+Passwords can come from an environment variable, a `0600` file, the OS keychain, or a credential helper instead of the connection string. TLS is configured in a `tls:` block per datasource. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the reference for every key, the precedence rules, and troubleshooting. Run `datacow config check` to see which config file it loaded (the first line of the report) and which credential source and TLS mode each datasource resolves. Neither that command nor `--connect` prints a password.
 
 ### Headless and scripting
 

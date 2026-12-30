@@ -53,7 +53,7 @@ func newRootCommand() *cobra.Command {
 
 	root.PersistentFlags().String("connection-string", "", "Database connection string (e.g. postgres://user:pass@host/db, sqlite:///path/app.db)")
 	root.PersistentFlags().String("datasource", "", "configured datasource to use; falls back to DATACOW_DATASOURCE")
-	root.PersistentFlags().String("config", "", "Config file path (default: ./datacow.yaml or ~/.datacow/config.yaml)")
+	root.PersistentFlags().String("config", "", "Config file path (default: "+strings.Join(config.DefaultPaths(), " or ")+")")
 	root.PersistentFlags().String("query-log", "", "Write the query log as JSON lines to this file (append, 0600)")
 	root.PersistentFlags().Bool("no-ask", false, "Never prompt for a missing password; fail with the sources that were tried")
 	root.PersistentFlags().Bool("schema-only", false, "Expose only the schema and catalog statistics; row data is unavailable")
@@ -221,6 +221,16 @@ func expandHome(path string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, strings.TrimPrefix(path, "~")), nil
+}
+
+func configSearchOrderText() string {
+	var b strings.Builder
+	b.WriteString("config search order:\n")
+	b.WriteString("  1. --config <path>\n")
+	for i, p := range config.DefaultPaths() {
+		fmt.Fprintf(&b, "  %d. %s\n", i+2, p)
+	}
+	return b.String()
 }
 
 // loadConfig loads config from an explicit path or searches the default locations.

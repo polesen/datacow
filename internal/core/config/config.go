@@ -525,11 +525,26 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// DefaultPaths returns the search order for config files.
-func DefaultPaths() []string {
-	home, _ := os.UserHomeDir()
-	return []string{
-		"./datacow.yaml",
-		filepath.Join(home, ".datacow", "config.yaml"),
+// UserConfigPath returns the per-user config file path for the current OS:
+// $XDG_CONFIG_HOME/datacow/config.yaml on Linux (default
+// ~/.config/datacow/config.yaml), ~/Library/Application Support/datacow/config.yaml
+// on macOS, and %APPDATA%/datacow/config.yaml on Windows.
+func UserConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
 	}
+	return filepath.Join(dir, "datacow", "config.yaml"), nil
+}
+
+// DefaultPaths returns the search order for config files: ./datacow.yaml in
+// the working directory first, then the per-user config path from
+// UserConfigPath. The user entry is omitted when the OS provides no user
+// config directory.
+func DefaultPaths() []string {
+	paths := []string{"./datacow.yaml"}
+	if userPath, err := UserConfigPath(); err == nil {
+		paths = append(paths, userPath)
+	}
+	return paths
 }

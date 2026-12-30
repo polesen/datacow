@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/config"
@@ -165,18 +166,23 @@ datasources:
 
 func TestDefaultPaths(t *testing.T) {
 	paths := config.DefaultPaths()
-	if len(paths) < 2 {
-		t.Fatalf("expected at least 2 default paths, got %d", len(paths))
+
+	want := []string{"./datacow.yaml"}
+	if dir, err := os.UserConfigDir(); err == nil {
+		want = append(want, filepath.Join(dir, "datacow", "config.yaml"))
 	}
-	found := false
-	for _, p := range paths {
-		if filepath.Base(p) == "datacow.yaml" {
-			found = true
-			break
+	if !slices.Equal(paths, want) {
+		t.Fatalf("DefaultPaths() = %v, want %v", paths, want)
+	}
+
+	if dir, err := os.UserConfigDir(); err == nil {
+		userPath, err := config.UserConfigPath()
+		if err != nil {
+			t.Fatalf("UserConfigPath: %v", err)
 		}
-	}
-	if !found {
-		t.Error("expected a path ending in datacow.yaml in DefaultPaths")
+		if wantUser := filepath.Join(dir, "datacow", "config.yaml"); userPath != wantUser {
+			t.Fatalf("UserConfigPath() = %q, want %q", userPath, wantUser)
+		}
 	}
 }
 
