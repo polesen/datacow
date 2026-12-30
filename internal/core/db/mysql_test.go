@@ -216,6 +216,158 @@ func TestMySQL_TableStats(t *testing.T) {
 	}
 }
 
+func TestMySQL_TableDetailAndIndexes(t *testing.T) {
+	writer := mysqlWritableClient(t)
+	ctx := context.Background()
+
+	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS dc_detail_part",
+		"DROP TABLE IF EXISTS dc_detail_expr",
+		"DROP TABLE IF EXISTS dc_detail_myisam",
+		"CREATE TABLE dc_detail_myisam (id INT NOT NULL, body VARCHAR(100), n INT, INDEX idx_body (body), INDEX idx_inv (n), FULLTEXT INDEX ft_body (body)) ENGINE=MyISAM",
+		"ALTER TABLE dc_detail_myisam ALTER INDEX idx_inv INVISIBLE",
+		"CREATE TABLE dc_detail_expr (id INT NOT NULL, body VARCHAR(100), INDEX idx_expr ((lower(body)))) ENGINE=InnoDB",
+		"CREATE TABLE dc_detail_part (id INT NOT NULL, d DATE NOT NULL, KEY idx_d (d)) ENGINE=InnoDB PARTITION BY RANGE (YEAR(d)) (PARTITION p0 VALUES LESS THAN (2024), PARTITION p1 VALUES LESS THAN MAXVALUE)",
+	} {
+		if _, err := queryExec(ctx, writer, stmt); err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() {
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_part")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_expr")   //nolint:errcheck
+		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_myisam") //nolint:errcheck
+	})
+
+	client := mysqlClient(t)
+	provider, ok := client.(db.TableDetailProvider)
+	if !ok {
+		t.Fatal("mysqlClient does not implement TableDetailProvider")
+	}
+
+	info, err := provider.TableDetail(ctx, "dc_detail_myisam")
+	if err != nil {
+		t.Fatalf("TableDetail myisam: %v", err)
+	}
+	if info.Engine != "MyISAM" {
+		t.Errorf("Engine = %q, want MyISAM", info.Engine)
+	}
+	if info.RowFormat == "" {
+		t.Error("RowFormat empty, want a value for MyISAM table")
+	}
+	if info.Collation == "" {
+		t.Error("Collation empty, want a value")
+	}
+	if info.Partitioning != nil {
+		t.Errorf("Partitioning = %+v, want nil for unpartitioned table", info.Partitioning)
+	}
+
+	part, err := provider.TableDetail(ctx, "dc_detail_part")
+	if err != nil {
+		t.Fatalf("TableDetail partitioned: %v", err)
+	}
+	if part.Partitioning == nil {
+		t.Fatal("Partitioning nil, want RANGE partitioning")
+	}
+	if part.Partitioning.Method != "RANGE" {
+		t.Errorf("Method = %q, want RANGE", part.Partitioning.Method)
+	}
+	if part.Partitioning.Expression == "" {
+		t.Error("Partitioning.Expression empty, want year(d) expression")
+	}
+	gotParts := map[string]string{}
+	for _, p := range part.Partitioning.Partitions {
+		gotParts[p.Name] = p.Description
+		if p.RowEstimate == nil {
+			t.Errorf("partition %s RowEstimate nil, want non-nil", p.Name)
+		}
+		if p.TotalBytes == nil {
+			t.Errorf("partition %s TotalBytes nil, want non-nil", p.Name)
+		}
+	}
+	if gotParts["p0"] != "2024" || gotParts["p1"] != "MAXVALUE" {
+		t.Errorf("partitions = %v, want p0=2024 p1=MAXVALUE", gotParts)
+	}
+
+	idxs, err := client.Indexes(ctx, "dc_detail_myisam")
+	if err != nil {
+		t.Fatalf("Indexes: %v", err)
+	}
+	byName := map[string]db.Index{}
+	for _, ix := range idxs {
+		byName[ix.Name] = ix
+	}
+	if ft, ok := byName["ft_body"]; !ok {
+		t.Errorf("Indexes missing ft_body: %v", byName)
+	} else if ft.Type != "FULLTEXT" {
+		t.Errorf("ft_body Type = %q, want FULLTEXT", ft.Type)
+	}
+	if inv, ok := byName["idx_inv"]; !ok {
+		t.Errorf("Indexes missing idx_inv: %v", byName)
+	} else if inv.Visible == nil || *inv.Visible {
+		t.Errorf("idx_inv Visible = %v, want false pointer", inv.Visible)
+	}
+	exprIdxs, err := client.Indexes(ctx, "dc_detail_expr")
+	if err != nil {
+		t.Fatalf("Indexes expr: %v", err)
+	}
+	exprFound := false
+	for _, ix := range exprIdxs {
+		if ix.Name == "idx_expr" {
+			exprFound = true
+			if ix.Expression == "" {
+				t.Error("idx_expr Expression empty, want lower(body)")
+			}
+		}
+	}
+	if !exprFound {
+		t.Errorf("Indexes missing idx_expr: %v", exprIdxs)
+	}
+	if btree, ok := byName["idx_body"]; ok && btree.Type == "" {
+		t.Error("idx_body Type empty, want BTREE")
+	}
+	for _, ix := range idxs {
+		if ix.Partial != nil {
+			t.Errorf("index %s Partial = %v, want nil for MySQL", ix.Name, *ix.Partial)
+		}
+	}
+
+	// Bulk parity: IntrospectSchema must carry the same index detail.
+	introspector, ok := client.(db.Introspector)
+	if !ok {
+		t.Fatal("mysqlClient does not implement Introspector")
+	}
+	schemas, err := introspector.IntrospectSchema(ctx)
+	if err != nil {
+		t.Fatalf("IntrospectSchema: %v", err)
+	}
+	foundMyisam, foundExpr := false, false
+	for _, s := range schemas {
+		if s.Name == "dc_detail_myisam" {
+			foundMyisam = true
+			for _, ix := range s.Indexes {
+				if ix.Name == "ft_body" && ix.Type != "FULLTEXT" {
+					t.Errorf("bulk ft_body Type = %q, want FULLTEXT", ix.Type)
+				}
+				if ix.Name == "idx_inv" && (ix.Visible == nil || *ix.Visible) {
+					t.Errorf("bulk idx_inv Visible = %v, want false", ix.Visible)
+				}
+			}
+		}
+		if s.Name == "dc_detail_expr" {
+			foundExpr = true
+			for _, ix := range s.Indexes {
+				if ix.Name == "idx_expr" && ix.Expression == "" {
+					t.Error("bulk idx_expr Expression empty")
+				}
+			}
+		}
+	}
+	if !foundMyisam || !foundExpr {
+		t.Fatalf("IntrospectSchema foundMyisam=%v foundExpr=%v, want both true", foundMyisam, foundExpr)
+	}
+}
+
 func TestMySQL_TableSizes(t *testing.T) {
 	writer := mysqlWritableClient(t)
 	ctx := context.Background()

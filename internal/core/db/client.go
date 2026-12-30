@@ -84,9 +84,14 @@ type ForeignKey struct {
 
 // Index describes a single index on a table.
 type Index struct {
-	Name    string
-	Columns []string
-	Unique  bool
+	Name       string
+	Columns    []string
+	Unique     bool
+	Type       string // index type (btree/gin/fulltext/...); "" = unknown
+	Visible    *bool  // nil = unknown
+	Expression string // functional-index expression; "" = none or unknown
+	Partial    *bool  // nil = unknown; non-nil true = partial index
+	Predicate  string // partial-index predicate; "" = none or unknown
 }
 
 // TableSchema holds the complete catalog metadata for one table or view.
@@ -107,6 +112,11 @@ var ErrColumnNamesUnsupported = errors.New("query column names not supported")
 // A wrapper returns it when the client it wraps does not implement
 // ServerInfoProvider, so callers can fall back.
 var ErrServerInfoUnsupported = errors.New("server info not available for this database")
+
+// ErrTableDetailUnsupported reports that a client cannot report table detail.
+// A wrapper returns it when the client it wraps does not implement
+// TableDetailProvider, so callers can fall back.
+var ErrTableDetailUnsupported = errors.New("table detail not available for this database")
 
 // QueryColumnProvider is an optional interface drivers can implement to report
 // the column names a query returns, in order, without reading its rows. Callers
@@ -146,6 +156,42 @@ type Introspector interface {
 // type-assert the Client to StatsProvider before calling.
 type StatsProvider interface {
 	TableStats(ctx context.Context, table string) (TableStats, error)
+}
+
+// TableDetailProvider is an optional interface drivers can implement to
+// return static per-table schema facts (storage engine, partitioning, ...).
+// Callers must type-assert the Client to TableDetailProvider before calling.
+type TableDetailProvider interface {
+	TableDetail(ctx context.Context, table string) (TableDetailInfo, error)
+}
+
+// TableDetailInfo holds static schema facts for a single table.
+// String fields are "" when unknown or not applicable for the driver.
+type TableDetailInfo struct {
+	Engine       string        // storage engine; "" = unknown (MySQL: InnoDB/MyISAM/...)
+	RowFormat    string        // "" = unknown (MySQL: Dynamic/Fixed/...)
+	Collation    string        // "" = unknown
+	AccessMethod string        // "" = unknown (PostgreSQL: heap/btree-backed am name)
+	Tablespace   string        // "" = unknown/default
+	Partitioning *Partitioning // nil = not partitioned or unknown
+}
+
+// Partitioning describes how a table is partitioned.
+type Partitioning struct {
+	Method                 string
+	Expression             string
+	SubpartitionMethod     string
+	SubpartitionExpression string
+	Partitions             []Partition
+}
+
+// Partition describes one partition (or subpartition row).
+type Partition struct {
+	Name         string
+	Subpartition string
+	Description  string // partition bound expression; "" = none
+	RowEstimate  *int64 // nil = unknown
+	TotalBytes   *int64 // nil = unknown
 }
 
 // TableSizesProvider is an optional interface drivers can implement to return

@@ -34,18 +34,27 @@ type indexKey struct {
 }
 
 type indexPart struct {
-	unique bool
-	cols   []string
+	unique     bool
+	cols       []string
+	typ        string
+	visible    *bool
+	expression string
+	partial    *bool
+	predicate  string
 }
 
 func (b *indexBuilder) add(table, name string, unique bool, column string) {
+	b.addDetail(table, Index{Name: name, Unique: unique}, column)
+}
+
+func (b *indexBuilder) addDetail(table string, idx Index, column string) {
 	if b.parts == nil {
 		b.parts = map[indexKey]*indexPart{}
 	}
-	k := indexKey{table: table, name: name}
+	k := indexKey{table: table, name: idx.Name}
 	p, ok := b.parts[k]
 	if !ok {
-		p = &indexPart{unique: unique}
+		p = &indexPart{unique: idx.Unique, typ: idx.Type, visible: idx.Visible, expression: idx.Expression, partial: idx.Partial, predicate: idx.Predicate}
 		b.parts[k] = p
 		b.order = append(b.order, k)
 	}
@@ -59,7 +68,7 @@ func (b *indexBuilder) byTable() map[string][]Index {
 	out := map[string][]Index{}
 	for _, k := range b.order {
 		p := b.parts[k]
-		out[k.table] = append(out[k.table], Index{Name: k.name, Columns: p.cols, Unique: p.unique})
+		out[k.table] = append(out[k.table], Index{Name: k.name, Columns: p.cols, Unique: p.unique, Type: p.typ, Visible: p.visible, Expression: p.expression, Partial: p.partial, Predicate: p.predicate})
 	}
 	return out
 }
