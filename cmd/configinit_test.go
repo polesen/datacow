@@ -101,7 +101,6 @@ func TestConfigInit_TemplateOnly(t *testing.T) {
 			t.Fatalf("stdout missing %q in placements:\n%s", want, out)
 		}
 	}
-	// Absolute XDG_CONFIG_HOME is the canonical per-user path on every OS.
 	if wantUser := filepath.Join(xdg, "datacow", "config.yaml"); !strings.Contains(out, wantUser) {
 		t.Fatalf("stdout missing user config path %q:\n%s", wantUser, out)
 	}
@@ -343,7 +342,6 @@ func TestConfigInit_DryRunWritesNothing(t *testing.T) {
 			t.Fatalf("stderr missing %q in placements:\n%s", want, errOut)
 		}
 	}
-	// Absolute XDG_CONFIG_HOME is the canonical per-user path on every OS.
 	if wantUser := filepath.Join(xdg, "datacow", "config.yaml"); !strings.Contains(errOut, wantUser) {
 		t.Fatalf("stderr missing user config path %q:\n%s", wantUser, errOut)
 	}

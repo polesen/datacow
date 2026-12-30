@@ -310,10 +310,6 @@ func TestAC_AC05_ZeroConfigFileCreation(t *testing.T) {
 	client, cleanup := connectAndSetupACTable(t, dsn, tableName)
 	defer cleanup()
 
-	// Redirect HOME, XDG_CONFIG_HOME, and APPDATA to temp-based values so the
-	// per-user config path is isolated on every OS. The absolute
-	// XDG_CONFIG_HOME is the canonical path on every OS, so HOME and
-	// APPDATA do not change where a zero-config save goes.
 	tmpHome := t.TempDir()
 	tmpXDG := t.TempDir()
 	t.Setenv("HOME", tmpHome)

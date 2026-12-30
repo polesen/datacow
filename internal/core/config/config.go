@@ -553,14 +553,11 @@ func UserConfigPath() (string, error) {
 	return filepath.Join(home, ".config", "datacow", "config.yaml"), nil
 }
 
-// macOSFallbackPath returns the macOS Library config path for dir, which is
-// the os.UserConfigDir result on darwin, and whether dir is that path at
-// all. It is a pure helper so the darwin branch is testable on any host.
-func macOSFallbackPath(goos, dir string) (string, bool) {
-	if goos != "darwin" || dir == "" {
+func macOSFallbackPath(goos, userConfigDir string) (string, bool) {
+	if goos != "darwin" || userConfigDir == "" {
 		return "", false
 	}
-	return filepath.Join(dir, "datacow", "config.yaml"), true
+	return filepath.Join(userConfigDir, "datacow", "config.yaml"), true
 }
 
 // DefaultPaths returns the search order for config files: ./datacow.yaml in

@@ -106,7 +106,6 @@ func TestCheckConfig_DefaultSearchFindsUserConfig(t *testing.T) {
 	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	// Absolute XDG_CONFIG_HOME is the canonical path on every OS.
 	path := filepath.Join(xdg, "datacow", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -151,8 +150,6 @@ func TestCheckConfig_NoFileReportsSearched(t *testing.T) {
 	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	// Absolute XDG_CONFIG_HOME is the canonical path on every OS. Darwin
-	// also searches the Library fallback after it.
 	searched := "./datacow.yaml, " + filepath.Join(xdg, "datacow", "config.yaml")
 	if runtime.GOOS == "darwin" {
 		searched += ", " + filepath.Join(home, "Library", "Application Support", "datacow", "config.yaml")

@@ -178,8 +178,6 @@ func TestDefaultPaths(t *testing.T) {
 		return home, xdg, appdata
 	}
 
-	// wantPaths is the search order for a canonical per-user path on this
-	// host. Only darwin adds the Library fallback after the canonical path.
 	wantPaths := func(home, canonical string) []string {
 		want := []string{"./datacow.yaml", canonical}
 		if runtime.GOOS == "darwin" {
@@ -188,8 +186,6 @@ func TestDefaultPaths(t *testing.T) {
 		return want
 	}
 
-	// wantNoXDG is the canonical path when XDG_CONFIG_HOME does not apply:
-	// %APPDATA% on Windows, ~/.config everywhere else, including macOS.
 	wantNoXDG := func(home, appdata string) string {
 		if runtime.GOOS == "windows" {
 			return filepath.Join(appdata, "datacow", "config.yaml")
