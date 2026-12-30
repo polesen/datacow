@@ -273,24 +273,90 @@ path and the mode. A leading `~` is expanded.
 password_keyring: datacow/prod
 ```
 
-The format is `service/account`. datacow only reads, so create the item yourself.
+The format is `service/account`.
+For `datacow/prod`, the service is `datacow` and the account is `prod`.
+Datacow only reads the item.
+Create the item yourself with your OS tool.
+Do not type the password as a command argument.
+Each command below prompts for the password instead.
 
-macOS, with Keychain Access or:
+#### macOS
+
+Run:
 
 ```bash
 security add-generic-password -U -s datacow -a prod -w
 ```
 
-Linux, with a Secret Service provider such as GNOME Keyring:
+`-w` last and with no value prompts for the password.
+`-U` updates the item when it already exists.
+
+Or create it in Keychain Access.
+Open the login keychain.
+Add a new Password Item.
+Set name to the service and account to the account.
+For this example, set name to `datacow` and account to `prod`.
+
+Remove the item with:
+
+```bash
+security delete-generic-password -s datacow -a prod
+```
+
+#### Linux
+
+Linux works only with a running, unlocked Secret Service provider in a desktop
+session. GNOME Keyring and KWallet are examples.
+
+Run:
 
 ```bash
 secret-tool store --label='datacow prod' service datacow username prod
-secret-tool lookup service datacow username prod   # verify
 ```
 
-Windows uses the Credential Manager through the same library. The keychain is
-best-effort: a missing backend is reported as unavailable, and the other sources
-still work. Only macOS is covered by the test suite.
+From a tty, `secret-tool` prompts for the password.
+Run the same command again to update the item.
+Remove the item with:
+
+```bash
+secret-tool clear service datacow username prod
+```
+
+On a headless run, use `password_file` or `credential_helper` instead.
+
+#### Windows
+
+Run:
+
+```cmd
+cmdkey /generic:datacow:prod /user:prod
+```
+
+Omit `/pass` so Windows prompts for the password.
+Or create it in Credential Manager.
+Open Credential Manager, then Windows Credentials, then Add a generic
+credential.
+Set Internet or network address to `datacow:prod` and user name to `prod`.
+
+Credential Manager may list the entry as `LegacyGeneric:target=datacow:prod`.
+Remove the item with:
+
+```cmd
+cmdkey /delete:datacow:prod
+```
+
+#### Verify
+
+On every platform, run:
+
+```bash
+datacow config check --connect
+```
+
+It names the password source and never prints the password.
+
+The keychain is best-effort: a missing backend is reported as unavailable, and
+the other sources still work. Only macOS is covered by the test suite.
 
 ### Credential helper
 
@@ -385,8 +451,8 @@ the wrong account. Nothing is written unless the flag is set.
 | `password_env X is empty or not set` | The variable is unset or empty. Export it, or change the key. |
 | `password_file ... has mode 0644, want 0600 or tighter` | Run `chmod 600` on the file. |
 | `password_file ... is empty` | The file has no content, or only a newline. |
-| `no keychain item for service ...` | Create the item, or correct `service/account`. |
-| `keychain unavailable on ...` | No Secret Service session. Use `password_file`, `password_env`, or a helper. |
+| `no keychain item for service ...` | Create the item first (see [Keychain](#keychain) above), or correct `service/account`. |
+| `keychain unavailable on ...` | On Linux, no unlocked Secret Service session is available. Unlock it or run in a desktop session, or use `password_file`, `password_env`, or a helper. |
 | `no password for ... and no terminal to ask on` | A script or headless run. Configure a source, or use `--no-ask` and expect the failure. |
 | `server does not support SSL` | `tls.mode` is `require` or `verify-full` but the server has no TLS. |
 | `failed to verify certificate` | Wrong CA, wrong host, or `server_name`; check `root_cert`. |
