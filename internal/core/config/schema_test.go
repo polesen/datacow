@@ -11,10 +11,10 @@ import (
 )
 
 type schemaDoc struct {
-	Schema     string                          `json:"$schema"`
-	Type       any                             `json:"type"`
-	Properties map[string]json.RawMessage      `json:"properties"`
-	Defs       map[string]schemaDef            `json:"$defs"`
+	Schema     string                     `json:"$schema"`
+	Type       any                        `json:"type"`
+	Properties map[string]json.RawMessage `json:"properties"`
+	Defs       map[string]schemaDef       `json:"$defs"`
 }
 
 type schemaDef struct {

@@ -55,6 +55,28 @@ become active `datasets:` entries. On failure the datasource is still written,
 a redacted note says why no datasets were added, and the command exits 0. The
 written file is checked with the same loader `datacow` uses.
 
+## Schema
+
+A JSON Schema for this file ships embedded in the binary. `datacow skill install`
+writes it as `config.schema.json` beside `SKILL.md` in each harness skills
+directory, and the MCP server serves the same bytes at
+`skill://datacow/config.schema.json`.
+
+Point an editor at the installed file to get completion and checking while
+you write config. In VS Code, with the YAML extension:
+
+```json
+"yaml.schemas": {
+  "/path/to/.agents/skills/datacow/config.schema.json": "datacow.yaml"
+}
+```
+
+The schema is stricter than the runtime loader by design. Unknown keys are an
+error in the editor and ignored at runtime, and a datasource without `name` or
+`connection_string` is flagged in the editor while the loader stays lenient.
+`Load` remains the only validator: a file the editor accepts can still fail to
+load, and a file it rejects can still load.
+
 ## Top level
 
 ```yaml
@@ -132,6 +154,8 @@ itself, for explicit and discovered datasets alike.
 | `description` | no | One or two sentences on what the database holds. The MCP server states it in every tool description and in the `list_datasets` output. See [Tell the model what this datasource holds](MCP.md#tell-the-model-what-this-datasource-holds). |
 | `connection_string` | yes | Driver and endpoint. See the accepted forms below. |
 | `queries_dir` | no | Directory of `.sql` files discovered as datasets scoped to this datasource. Relative paths resolve against the config file's directory. |
+| `schema_only` | no | Schema-only mode for this datasource: schema and catalog statistics only, no row data. |
+| `schema_query_interval` | no | Minimum spacing between schema-read queries, as a Go duration such as `250ms`. Zero or greater only. |
 | `password_env` | no | Name of one environment variable holding the password. |
 | `password_file` | no | Path to a file holding only the password. Mode must be `0600` or tighter. |
 | `password_keyring` | no | `service/account` of an OS keychain item. datacow only reads. |
