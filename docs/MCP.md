@@ -217,10 +217,13 @@ The server also declares the MCP skills extension
 (`io.modelcontextprotocol/skills`) with `directoryRead: true`, and declares
 the `resources` capability the extension depends on. It serves one embedded
 skill, `datacow`, at `skill://datacow/SKILL.md`, plus the `skill://datacow`
-directory resource. The skill is datacow-authored and version-stamped: the
-manifest entry carries the rendered frontmatter verbatim and one resource
-whose SHA-256 digest and size are computed from the rendered bytes at
-startup, so the manifest cannot disagree with the served content. Row data
+directory resource. The skill bundle also carries `config.schema.json`, the
+JSON Schema for `datacow.yaml`, served at
+`skill://datacow/config.schema.json` and listed as a directory child beside
+`SKILL.md`. The skill is datacow-authored and version-stamped: the
+manifest entry carries the rendered frontmatter verbatim and one resource per
+bundle file whose SHA-256 digest and size are computed from the rendered
+bytes at startup, so the manifest cannot disagree with the served content. Row data
 keeps the security rules below unchanged.
 
 The extension methods are `skills/list` (one skill, never paginated),

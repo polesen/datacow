@@ -14,6 +14,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/polesen/datacow/internal/core/agent"
+	"github.com/polesen/datacow/internal/core/config"
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
@@ -150,6 +151,15 @@ func expectedSkill(t *testing.T) agent.Skill {
 	return skill
 }
 
+func skillMarkdownForTest(t *testing.T, skill agent.Skill) string {
+	t.Helper()
+	file, ok := skill.File("SKILL.md")
+	if !ok {
+		t.Fatal("skill bundle has no SKILL.md")
+	}
+	return file.Content
+}
+
 func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 	t.Helper()
 	if entry.URI != "skill://datacow/SKILL.md" {
@@ -161,20 +171,34 @@ func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 	if got, _ := entry.Frontmatter["description"].(string); got == "" {
 		t.Error("frontmatter description is empty")
 	}
-	if len(entry.Resources) != 1 {
-		t.Fatalf("skill resources = %+v, want exactly the SKILL.md entry", entry.Resources)
+	if len(entry.Resources) != len(want.Files) {
+		t.Fatalf("skill resources = %+v, want one entry per bundle file (%d)", entry.Resources, len(want.Files))
 	}
-	resource := entry.Resources[0]
-	sum := sha256.Sum256([]byte(want.Content))
-	wantDigest := "sha256:" + hex.EncodeToString(sum[:])
-	if resource.URI != "skill://datacow/SKILL.md" {
-		t.Errorf("resource uri = %q, want skill://datacow/SKILL.md", resource.URI)
+	for i, file := range want.Files {
+		resource := entry.Resources[i]
+		sum := sha256.Sum256([]byte(file.Content))
+		wantDigest := "sha256:" + hex.EncodeToString(sum[:])
+		wantURI := "skill://datacow/" + file.Name
+		if resource.URI != wantURI {
+			t.Errorf("resource[%d] uri = %q, want %q", i, resource.URI, wantURI)
+		}
+		if resource.Digest != wantDigest {
+			t.Errorf("resource[%d] digest = %q, want %q", i, resource.Digest, wantDigest)
+		}
+		if resource.Size != len(file.Content) {
+			t.Errorf("resource[%d] size = %d, want %d", i, resource.Size, len(file.Content))
+		}
 	}
-	if resource.Digest != wantDigest {
-		t.Errorf("resource digest = %q, want %q", resource.Digest, wantDigest)
+	schema := entry.Resources[1]
+	schemaSum := sha256.Sum256(config.SchemaJSON())
+	if schema.URI != "skill://datacow/config.schema.json" {
+		t.Errorf("schema resource uri = %q, want skill://datacow/config.schema.json", schema.URI)
 	}
-	if resource.Size != len(want.Content) {
-		t.Errorf("resource size = %d, want %d", resource.Size, len(want.Content))
+	if schema.Digest != "sha256:"+hex.EncodeToString(schemaSum[:]) {
+		t.Errorf("schema resource digest = %q, want the SchemaJSON digest", schema.Digest)
+	}
+	if schema.Size != len(config.SchemaJSON()) {
+		t.Errorf("schema resource size = %d, want %d", schema.Size, len(config.SchemaJSON()))
 	}
 }
 
@@ -262,6 +286,10 @@ func TestSkillsGetUnknownURIIsInvalidParams(t *testing.T) {
 	if !strings.Contains(rpcErr.Message, "skill://nope/SKILL.md") {
 		t.Errorf("skills/get error message %q does not name the URI", rpcErr.Message)
 	}
+
+	if _, err := sdkmcp.CallCustomMethod[*getSkillParams, *getSkillResult](context.Background(), session, "skills/get", &getSkillParams{URI: "skill://datacow/config.schema.json"}); err == nil {
+		t.Fatal("skills/get with the schema URI should fail")
+	}
 }
 
 func TestSkillResourcesRead(t *testing.T) {
@@ -276,11 +304,39 @@ func TestSkillResourcesRead(t *testing.T) {
 	if len(result.Contents) != 1 {
 		t.Fatalf("resources/read returned %d contents, want 1", len(result.Contents))
 	}
-	if result.Contents[0].Text != want.Content {
+	if result.Contents[0].Text != skillMarkdownForTest(t, want) {
 		t.Error("resources/read SKILL.md text differs from the rendered skill bytes")
 	}
 	if result.Contents[0].MIMEType != "text/markdown" {
 		t.Errorf("resources/read mimeType = %q, want text/markdown", result.Contents[0].MIMEType)
+	}
+
+	schemaResult, err := session.ReadResource(ctx, &sdkmcp.ReadResourceParams{URI: "skill://datacow/config.schema.json"})
+	if err != nil {
+		t.Fatalf("resources/read config.schema.json: %v", err)
+	}
+	if len(schemaResult.Contents) != 1 {
+		t.Fatalf("resources/read schema returned %d contents, want 1", len(schemaResult.Contents))
+	}
+	if schemaResult.Contents[0].Text != string(config.SchemaJSON()) {
+		t.Error("resources/read config.schema.json text differs from config.SchemaJSON()")
+	}
+	if schemaResult.Contents[0].MIMEType != "application/json" {
+		t.Errorf("resources/read schema mimeType = %q, want application/json", schemaResult.Contents[0].MIMEType)
+	}
+
+	listed, err := session.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatalf("resources/list: %v", err)
+	}
+	listedURIs := make(map[string]bool)
+	for _, resource := range listed.Resources {
+		listedURIs[resource.URI] = true
+	}
+	for _, wantURI := range []string{"skill://datacow/SKILL.md", "skill://datacow/config.schema.json"} {
+		if !listedURIs[wantURI] {
+			t.Errorf("resources/list does not name %s: %v", wantURI, listedURIs)
+		}
 	}
 
 	directory, err := session.ReadResource(ctx, &sdkmcp.ReadResourceParams{URI: "skill://datacow"})
@@ -294,14 +350,21 @@ func TestSkillResourcesRead(t *testing.T) {
 	if err := json.Unmarshal([]byte(directory.Contents[0].Text), &children); err != nil {
 		t.Fatalf("directory read text is not a JSON listing: %v\n%s", err, directory.Contents[0].Text)
 	}
-	found := false
-	for _, child := range children {
-		if child.URI == "skill://datacow/SKILL.md" {
-			found = true
-		}
+	if len(children) != 2 {
+		t.Fatalf("directory listing = %+v, want SKILL.md and config.schema.json", children)
 	}
-	if !found {
+	byURI := make(map[string]directoryResourceJSON)
+	for _, child := range children {
+		byURI[child.URI] = child
+	}
+	if _, ok := byURI["skill://datacow/SKILL.md"]; !ok {
 		t.Errorf("directory listing does not name SKILL.md: %+v", children)
+	}
+	schemaChild, ok := byURI["skill://datacow/config.schema.json"]
+	if !ok {
+		t.Errorf("directory listing does not name config.schema.json: %+v", children)
+	} else if schemaChild.MIMEType != "application/json" || schemaChild.Size != int64(len(config.SchemaJSON())) {
+		t.Errorf("directory schema child = %+v, want application/json with the schema size", schemaChild)
 	}
 }
 
@@ -313,12 +376,16 @@ func TestSkillsDirectoryRead(t *testing.T) {
 		t.Fatalf("resources/directory/read: %v", err)
 	}
 	assertCacheable(t, result.ResultType, result.TTLMs, result.CacheScope)
-	if len(result.Resources) != 1 {
-		t.Fatalf("directory read returned %d resources, want 1: %+v", len(result.Resources), result.Resources)
+	if len(result.Resources) != 2 {
+		t.Fatalf("directory read returned %d resources, want SKILL.md and config.schema.json: %+v", len(result.Resources), result.Resources)
 	}
 	child := result.Resources[0]
 	if child.URI != "skill://datacow/SKILL.md" || child.Name != "datacow" || child.MIMEType != "text/markdown" {
 		t.Errorf("directory child = %+v, want the SKILL.md file resource", child)
+	}
+	schemaChild := result.Resources[1]
+	if schemaChild.URI != "skill://datacow/config.schema.json" || schemaChild.MIMEType != "application/json" || schemaChild.Size != int64(len(config.SchemaJSON())) {
+		t.Errorf("directory schema child = %+v, want the config.schema.json file resource", schemaChild)
 	}
 
 	_, err = sdkmcp.CallCustomMethod[*readDirectoryParams, *readDirectoryResult](context.Background(), session, "resources/directory/read", &readDirectoryParams{URI: "skill://nope"})

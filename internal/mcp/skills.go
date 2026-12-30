@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,24 +26,61 @@ const (
 	skillFileURI        = "skill://datacow/SKILL.md"
 )
 
+func skillFileURIFor(name string) string {
+	return skillDirectoryURI + "/" + name
+}
+
+func mimeTypeFor(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".md"):
+		return "text/markdown"
+	case strings.HasSuffix(name, ".json"):
+		return "application/json"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func fileDisplayName(skill agent.Skill, file agent.File) string {
+	if file.Name == "SKILL.md" {
+		return skill.Name
+	}
+	return file.Name
+}
+
+func fileDescriptionFor(skill agent.Skill, file agent.File) string {
+	switch {
+	case file.Name == "SKILL.md":
+		return skill.Description
+	case strings.HasSuffix(file.Name, ".json"):
+		return "JSON Schema for the datacow.yaml configuration file"
+	default:
+		return skill.Description
+	}
+}
+
 func registerSkills(server *sdkmcp.Server, skill agent.Skill, t *tools) error {
 	entry := skillEntryFor(skill)
-	fileResource := &sdkmcp.Resource{
-		Name:        skill.Name,
-		URI:         skillFileURI,
-		MIMEType:    "text/markdown",
-		Description: skill.Description,
-		Size:        int64(len(skill.Content)),
+	var directoryChildren []*sdkmcp.Resource
+	for _, file := range skill.Files {
+		uri := skillFileURIFor(file.Name)
+		mimeType := mimeTypeFor(file.Name)
+		resource := &sdkmcp.Resource{
+			Name:        fileDisplayName(skill, file),
+			URI:         uri,
+			MIMEType:    mimeType,
+			Description: fileDescriptionFor(skill, file),
+			Size:        int64(len(file.Content)),
+		}
+		directoryChildren = append(directoryChildren, resource)
+		server.AddResource(resource, func(_ context.Context, _ *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
+				URI:      uri,
+				MIMEType: mimeType,
+				Text:     file.Content,
+			}}}, nil
+		})
 	}
-	directoryChildren := []*sdkmcp.Resource{fileResource}
-
-	server.AddResource(fileResource, func(_ context.Context, _ *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
-		return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
-			URI:      skillFileURI,
-			MIMEType: "text/markdown",
-			Text:     skill.Content,
-		}}}, nil
-	})
 	server.AddResource(&sdkmcp.Resource{
 		Name:     skill.Name,
 		URI:      skillDirectoryURI,
@@ -82,15 +120,19 @@ func registerSkills(server *sdkmcp.Server, skill agent.Skill, t *tools) error {
 }
 
 func skillEntryFor(skill agent.Skill) skillEntry {
-	sum := sha256.Sum256([]byte(skill.Content))
+	resources := make([]skillResource, 0, len(skill.Files))
+	for _, file := range skill.Files {
+		sum := sha256.Sum256([]byte(file.Content))
+		resources = append(resources, skillResource{
+			URI:    skillFileURIFor(file.Name),
+			Digest: "sha256:" + hex.EncodeToString(sum[:]),
+			Size:   len(file.Content),
+		})
+	}
 	return skillEntry{
 		URI:         skillFileURI,
 		Frontmatter: skill.Frontmatter,
-		Resources: []skillResource{{
-			URI:    skillFileURI,
-			Digest: "sha256:" + hex.EncodeToString(sum[:]),
-			Size:   len(skill.Content),
-		}},
+		Resources:   resources,
 	}
 }
 

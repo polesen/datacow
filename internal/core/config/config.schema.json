@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "datacow configuration",
+  "description": "Configuration for the datacow database explorer: named datasources and named datasets. An empty or all-comment file is valid.",
+  "type": ["object", "null"],
+  "additionalProperties": false,
+  "properties": {
+    "datasources": {
+      "type": "array",
+      "description": "Named database connections.",
+      "items": { "$ref": "#/$defs/datasource" }
+    },
+    "datasets": {
+      "type": "array",
+      "description": "Named views: a table, inline SQL, or a SQL file.",
+      "items": { "$ref": "#/$defs/dataset" }
+    },
+    "queries_dir": {
+      "type": "string",
+      "description": "Directory of .sql files discovered as datasets available on every datasource. Relative paths resolve against the directory holding the config file; a leading ~ expands to the home directory."
+    },
+    "query_log": {
+      "type": "string",
+      "description": "Path of the JSON-lines query log to append to."
+    }
+  },
+  "$defs": {
+    "datasource": {
+      "type": "object",
+      "description": "A named database connection.",
+      "additionalProperties": false,
+      "required": ["name", "connection_string"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Datasource name, shown in pickers and used as datasets[].datasource."
+        },
+        "description": {
+          "type": "string",
+          "description": "One or two sentences on what the database holds. The MCP server states it in tool descriptions and list_datasets output."
+        },
+        "connection_string": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Driver and endpoint, for example postgres://user@host:5432/db or sqlite:///path/app.db. Prefer password_env, password_file, password_keyring, or credential_helper for the password and never commit secrets to a project config."
+        },
+        "queries_dir": {
+          "type": "string",
+          "description": "Directory of .sql files discovered as datasets scoped to this datasource. Relative paths resolve against the config file's directory."
+        },
+        "schema_only": {
+          "type": "boolean",
+          "description": "When true, expose only schema and catalog statistics for this datasource; row data is unavailable."
+        },
+        "schema_query_interval": {
+          "type": "string",
+          "pattern": "^(0|([0-9]+(\\.[0-9]*)?(ns|us|µs|μs|ms|s|m|h))+)$",
+          "description": "Minimum spacing between schema-read queries for this datasource, as a Go duration such as 250ms. Zero or greater only; negative values are rejected.",
+          "examples": ["250ms"]
+        },
+        "password_env": {
+          "type": "string",
+          "description": "Name of one environment variable holding the password."
+        },
+        "password_file": {
+          "type": "string",
+          "description": "Path to a file holding only the password. A leading ~ expands to the home directory."
+        },
+        "password_keyring": {
+          "type": "string",
+          "pattern": "^[^/]+/.+",
+          "description": "service/account of an OS keychain item holding the password, for example datacow/prod. datacow only reads the item."
+        },
+        "credential_helper": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Argv list of a credential helper command; the first line of its stdout is the password. The first entry must start with a command.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tls": {
+          "$ref": "#/$defs/tls",
+          "description": "Transport policy for this datasource."
+        }
+      },
+      "allOf": [
+        { "not": { "required": ["password_env", "password_file"] } },
+        { "not": { "required": ["password_env", "password_keyring"] } },
+        { "not": { "required": ["password_env", "credential_helper"] } },
+        { "not": { "required": ["password_file", "password_keyring"] } },
+        { "not": { "required": ["password_file", "credential_helper"] } },
+        { "not": { "required": ["password_keyring", "credential_helper"] } }
+      ],
+      "examples": [
+        {
+          "name": "production",
+          "description": "Production application database.",
+          "connection_string": "postgres://datacow@db.internal:5432/app",
+          "password_env": "PROD_DB_PASSWORD"
+        }
+      ]
+    },
+    "tls": {
+      "type": "object",
+      "description": "Transport policy for a datasource. Mode is required when the block is present.",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["disable", "require", "verify-full"],
+          "description": "disable: no TLS. require: encrypted, certificate not verified. verify-full: chain and host name verified."
+        },
+        "root_cert": {
+          "type": "string",
+          "description": "Path to a CA bundle. Only valid with mode verify-full."
+        },
+        "client_cert": {
+          "type": "string",
+          "description": "Path to the client certificate. Set together with client_key."
+        },
+        "client_key": {
+          "type": "string",
+          "description": "Path to the client key. Set together with client_cert."
+        },
+        "server_name": {
+          "type": "string",
+          "description": "Override the host name used for certificate verification."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["root_cert"] },
+          "then": { "properties": { "mode": { "const": "verify-full" } } }
+        },
+        {
+          "if": { "required": ["client_cert"] },
+          "then": { "required": ["client_key"] }
+        },
+        {
+          "if": { "required": ["client_key"] },
+          "then": { "required": ["client_cert"] }
+        }
+      ],
+      "examples": [
+        {
+          "mode": "verify-full",
+          "root_cert": "~/certs/prod-ca.pem",
+          "client_cert": "~/certs/client.pem",
+          "client_key": "~/certs/client-key.pem",
+          "server_name": "db.internal"
+        }
+      ]
+    },
+    "dataset": {
+      "type": "object",
+      "description": "A named view over a datasource. Exactly one of table, sql, or query_file selects its source.",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dataset name used to address it in queries."
+        },
+        "datasource": {
+          "type": "string",
+          "description": "Datasource this dataset belongs to. Omit to make it available on every datasource."
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Physical table name, optionally schema-qualified. Mutually exclusive with sql and query_file."
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Inline SQL for the dataset. Mutually exclusive with table and query_file. Use :name placeholders for variables."
+        },
+        "query_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to a file holding the dataset SQL, read once at load. Mutually exclusive with table and sql. Use :name placeholders for variables."
+        },
+        "variables": {
+          "type": "array",
+          "description": "Named variables for sql and query_file datasets only; not allowed on table datasets.",
+          "items": { "$ref": "#/$defs/variable" }
+        },
+        "perspectives": {
+          "type": "array",
+          "description": "Saved column, filter, and sort presets. Table datasets only; not allowed on sql or query_file datasets.",
+          "items": { "$ref": "#/$defs/perspective" }
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["table"],
+          "properties": { "table": { "minLength": 1 } }
+        },
+        {
+          "required": ["sql"],
+          "properties": { "sql": { "minLength": 1 } }
+        },
+        {
+          "required": ["query_file"],
+          "properties": { "query_file": { "minLength": 1 } }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": ["variables"],
+            "properties": { "variables": { "minItems": 1 } }
+          },
+          "then": {
+            "anyOf": [
+              { "required": ["sql"] },
+              { "required": ["query_file"] }
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": ["perspectives"],
+            "properties": { "perspectives": { "minItems": 1 } }
+          },
+          "then": { "required": ["table"] }
+        }
+      ],
+      "examples": [
+        {
+          "name": "recent_orders",
+          "datasource": "production",
+          "table": "orders"
+        },
+        {
+          "name": "shipped_by_region",
+          "datasource": "production",
+          "sql": "SELECT * FROM orders WHERE region = :region AND shipped_at > now() - interval '7 days'",
+          "variables": [
+            { "name": "region", "default": "eu" }
+          ]
+        },
+        {
+          "name": "recent_orders",
+          "datasource": "production",
+          "table": "orders",
+          "perspectives": [
+            {
+              "name": "paid_recent",
+              "columns": ["id", "total"],
+              "filters": [
+                { "column": "status", "operator": "=", "value": "paid" }
+              ],
+              "sort": [
+                { "column": "total", "desc": true }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "variable": {
+      "type": "object",
+      "description": "A named variable for a sql or query_file dataset, referenced in the SQL as :name.",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "Variable name: a letter or underscore followed by letters, digits, or underscores."
+        },
+        "default": {
+          "description": "Default value used when no value is supplied at query time. Any YAML value is allowed."
+        }
+      }
+    },
+    "perspective": {
+      "type": "object",
+      "description": "A saved preset of columns, filters, and sort for a table dataset.",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Perspective name."
+        },
+        "columns": {
+          "type": "array",
+          "description": "Columns selected by this perspective, in order.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "filters": {
+          "type": "array",
+          "description": "Filters applied by this perspective.",
+          "items": { "$ref": "#/$defs/filter" }
+        },
+        "sort": {
+          "type": "array",
+          "description": "Sort order applied by this perspective.",
+          "items": { "$ref": "#/$defs/sort" }
+        }
+      }
+    },
+    "filter": {
+      "type": "object",
+      "description": "A column comparison applied by a perspective.",
+      "additionalProperties": false,
+      "required": ["column", "operator", "value"],
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Column to compare."
+        },
+        "operator": {
+          "type": "string",
+          "enum": ["=", "like", ">", "<", ">=", "<="],
+          "description": "Comparison operator. like matches text patterns; datacow compares operators case-insensitively, so LIKE is also accepted at runtime."
+        },
+        "value": {
+          "description": "Value the column is compared against. Any YAML value is allowed."
+        }
+      }
+    },
+    "sort": {
+      "type": "object",
+      "description": "A sort key applied by a perspective.",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Column to sort by."
+        },
+        "desc": {
+          "type": "boolean",
+          "description": "Sort descending when true; ascending otherwise."
+        }
+      }
+    }
+  }
+}

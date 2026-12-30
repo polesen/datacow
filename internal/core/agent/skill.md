@@ -1,6 +1,6 @@
 ---
 name: datacow
-description: Explore and query a database through the datacow CLI or its MCP tools without writing SQL. Use when you need to find tables, inspect their columns, or read bounded rows from a connected database.
+description: Explore and query a database through the datacow CLI or its MCP tools without writing SQL, and create or edit datacow.yaml config datasources and datasets when a task needs one.
 metadata:
   version: "__DATACOW_VERSION__"
   content-hash: "__DATACOW_CONTENT_HASH__"
@@ -98,6 +98,47 @@ path (`$XDG_CONFIG_HOME/datacow/config.yaml` when `XDG_CONFIG_HOME` is set to
 an absolute path on any OS, default `~/.config/datacow/config.yaml` on Linux
 and macOS, `%APPDATA%\datacow\config.yaml` on Windows). On macOS the search
 then falls back to `~/Library/Application Support/datacow/config.yaml`.
+
+## Writing datacow.yaml
+
+Before you write config, read `config.schema.json` beside this file in an
+installed skill, or `skill://datacow/config.schema.json` over MCP.
+Use it as the authority for keys and shapes.
+
+```yaml
+datasources:
+  - name: sample
+    connection_string: postgres://datacow@db.internal:5432/app
+    password_env: SAMPLE_DB_PASSWORD
+datasets:
+  - name: orders
+    datasource: sample
+    table: orders
+  - name: recent_orders
+    datasource: sample
+    sql: SELECT * FROM orders WHERE region = :region
+    variables:
+      - name: region
+        default: eu
+```
+
+Each dataset names exactly one of `table:`, `sql:`, or `query_file:`.
+Variables belong on `sql:` and `query_file:` datasets only.
+Perspectives belong on `table:` datasets only.
+Keep passwords out of the config file.
+Prefer `password_env:`, `password_file:`, `password_keyring:`, or
+`credential_helper:` over a password inside `connection_string:`.
+Never print or repeat a full connection string.
+
+Validate the file by loading it without connecting.
+
+```sh
+datacow config check --config ./datacow.yaml
+```
+
+`--config` is a persistent root flag, so it also works after a subcommand,
+for example `datacow datasets list --config ./datacow.yaml`.
+Fix any load error it names before you rely on the config.
 
 ## MCP tools
 

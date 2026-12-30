@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/agent"
+	"github.com/polesen/datacow/internal/core/config"
 )
 
 func stampedHash(t *testing.T, content string) string {
@@ -33,11 +34,41 @@ func mustLoad(t *testing.T, version string) agent.Skill {
 
 func readInstalled(t *testing.T, target agent.Target) string {
 	t.Helper()
-	raw, err := os.ReadFile(target.Path())
+	return readInstalledFile(t, target, "SKILL.md")
+}
+
+func readInstalledFile(t *testing.T, target agent.Target, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(target.FilePath(name))
 	if err != nil {
-		t.Fatalf("read installed: %v", err)
+		t.Fatalf("read installed %s: %v", name, err)
 	}
 	return string(raw)
+}
+
+func skillFile(t *testing.T, skill agent.Skill, name string) agent.File {
+	t.Helper()
+	file, ok := skill.File(name)
+	if !ok {
+		t.Fatalf("skill bundle has no %s file", name)
+	}
+	return file
+}
+
+func skillContent(t *testing.T, skill agent.Skill) string {
+	t.Helper()
+	return skillFile(t, skill, "SKILL.md").Content
+}
+
+func bundleHashForTest(files []agent.File) string {
+	h := sha256.New()
+	for _, f := range files {
+		_, _ = h.Write([]byte(f.Name))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(f.Content))
+		_, _ = h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func TestLoadRendersVersionAndHashRecomputes(t *testing.T) {
@@ -58,14 +89,26 @@ func TestLoadRendersVersionAndHashRecomputes(t *testing.T) {
 	if metadata["version"] != "9.8.7" {
 		t.Errorf("metadata version = %v, want 9.8.7", metadata["version"])
 	}
-	hash := stampedHash(t, skill.Content)
+	if len(skill.Files) != 2 || skill.Files[0].Name != "SKILL.md" || skill.Files[1].Name != "config.schema.json" {
+		t.Fatalf("bundle files = %+v, want SKILL.md then config.schema.json", skill.Files)
+	}
+	if got := skillFile(t, skill, "config.schema.json").Content; got != string(config.SchemaJSON()) {
+		t.Error("bundled config.schema.json differs from config.SchemaJSON()")
+	}
+	content := skillContent(t, skill)
+	hash := stampedHash(t, content)
 	if len(hash) != 64 {
 		t.Fatalf("content-hash = %q, want 64 hex characters", hash)
 	}
-	cleared := strings.Replace(skill.Content, hash, "__DATACOW_CONTENT_HASH__", 1)
-	sum := sha256.Sum256([]byte(cleared))
-	if got := hex.EncodeToString(sum[:]); got != hash {
-		t.Errorf("recomputed hash = %q, want stamped %q", got, hash)
+	cleared := make([]agent.File, len(skill.Files))
+	for i, f := range skill.Files {
+		cleared[i] = f
+		if f.Name == "SKILL.md" {
+			cleared[i].Content = strings.Replace(f.Content, hash, "__DATACOW_CONTENT_HASH__", 1)
+		}
+	}
+	if got := bundleHashForTest(cleared); got != hash {
+		t.Errorf("recomputed bundle hash = %q, want stamped %q", got, hash)
 	}
 }
 
@@ -168,10 +211,16 @@ func testTarget(root string) agent.Target {
 
 func writeSkillFile(t *testing.T, target agent.Target, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(target.Path()), 0o755); err != nil {
+	writeBundleFile(t, target, "SKILL.md", content)
+}
+
+func writeBundleFile(t *testing.T, target agent.Target, name, content string) {
+	t.Helper()
+	path := target.FilePath(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(target.Path(), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
 }
@@ -191,7 +240,7 @@ func TestCheckAndInstallLifecycle(t *testing.T) {
 		t.Fatalf("missing check = %q/%q, want missing with no version", status, stampedVersion)
 	}
 
-	results, err := agent.Install([]agent.Target{target, other}, skill.Content, "1.2.3", false)
+	results, err := agent.Install([]agent.Target{target, other}, skill.Files, "1.2.3", false)
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
@@ -199,11 +248,16 @@ func TestCheckAndInstallLifecycle(t *testing.T) {
 		t.Fatalf("install results = %+v, want both written", results)
 	}
 	for _, tg := range []agent.Target{target, other} {
-		if got := readInstalled(t, tg); got != skill.Content {
+		if got := readInstalled(t, tg); got != skillContent(t, skill) {
 			t.Errorf("installed bytes at %s differ from rendered skill", tg.Path())
 		}
-		if info, err := os.Stat(tg.Path()); err != nil || info.Mode().Perm() != 0o644 {
-			t.Errorf("installed mode at %s = %v, want 0644", tg.Path(), info)
+		if got := readInstalledFile(t, tg, "config.schema.json"); got != string(config.SchemaJSON()) {
+			t.Errorf("installed schema at %s differs from config.SchemaJSON()", tg.FilePath("config.schema.json"))
+		}
+		for _, name := range []string{"SKILL.md", "config.schema.json"} {
+			if info, err := os.Stat(tg.FilePath(name)); err != nil || info.Mode().Perm() != 0o644 {
+				t.Errorf("installed mode at %s = %v, want 0644", tg.FilePath(name), info)
+			}
 		}
 		status, stampedVersion, err := agent.Check(tg, "1.2.3")
 		if err != nil || status != agent.StatusCurrent || stampedVersion != "1.2.3" {
@@ -212,7 +266,7 @@ func TestCheckAndInstallLifecycle(t *testing.T) {
 	}
 
 	before := readInstalled(t, target)
-	results, err = agent.Install([]agent.Target{target}, skill.Content, "1.2.3", false)
+	results, err = agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false)
 	if err != nil {
 		t.Fatalf("reinstall: %v", err)
 	}
@@ -229,7 +283,7 @@ func TestCheckOutdatedAndInstallUpdates(t *testing.T) {
 	target := testTarget(root)
 
 	oldSkill := mustLoad(t, "0.0.1")
-	writeSkillFile(t, target, oldSkill.Content)
+	writeSkillFile(t, target, skillContent(t, oldSkill))
 
 	status, stampedVersion, err := agent.Check(target, "0.0.2")
 	if err != nil {
@@ -240,15 +294,18 @@ func TestCheckOutdatedAndInstallUpdates(t *testing.T) {
 	}
 
 	newSkill := mustLoad(t, "0.0.2")
-	results, err := agent.Install([]agent.Target{target}, newSkill.Content, "0.0.2", false)
+	results, err := agent.Install([]agent.Target{target}, newSkill.Files, "0.0.2", false)
 	if err != nil {
 		t.Fatalf("Install update: %v", err)
 	}
 	if len(results) != 1 || !results[0].Wrote || results[0].Status != agent.StatusOutdated {
 		t.Fatalf("update results = %+v, want one wrote outdated", results)
 	}
-	if got := readInstalled(t, target); got != newSkill.Content {
+	if got := readInstalled(t, target); got != skillContent(t, newSkill) {
 		t.Error("updated bytes differ from the new rendered skill")
+	}
+	if got := readInstalledFile(t, target, "config.schema.json"); got != string(config.SchemaJSON()) {
+		t.Error("updated schema file differs from config.SchemaJSON()")
 	}
 }
 
@@ -257,7 +314,10 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 	target := testTarget(root)
 
 	skill := mustLoad(t, "1.2.3")
-	modified := skill.Content + "hand edit\n"
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false); err != nil {
+		t.Fatalf("Install fixture: %v", err)
+	}
+	modified := skillContent(t, skill) + "hand edit\n"
 	writeSkillFile(t, target, modified)
 
 	status, stampedVersion, err := agent.Check(target, "1.2.3")
@@ -271,7 +331,7 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 	// No target is written while one refuses, so copies never end up
 	// half updated.
 	other := agent.Target{Harness: "claude", Dir: filepath.Join(root, ".claude", "skills")}
-	results, err := agent.Install([]agent.Target{target, other}, skill.Content, "1.2.3", false)
+	results, err := agent.Install([]agent.Target{target, other}, skill.Files, "1.2.3", false)
 	if err == nil {
 		t.Fatal("install should refuse the modified copy")
 	}
@@ -291,14 +351,14 @@ func TestCheckModifiedRefusesWithoutForce(t *testing.T) {
 		t.Error("refused install changed the modified file")
 	}
 
-	results, err = agent.Install([]agent.Target{target}, skill.Content, "1.2.3", true)
+	results, err = agent.Install([]agent.Target{target}, skill.Files, "1.2.3", true)
 	if err != nil {
 		t.Fatalf("force install: %v", err)
 	}
 	if len(results) != 1 || !results[0].Wrote {
 		t.Fatalf("force results = %+v, want one wrote", results)
 	}
-	if got := readInstalled(t, target); got != skill.Content {
+	if got := readInstalled(t, target); got != skillContent(t, skill) {
 		t.Error("force install did not restore the rendered skill")
 	}
 }
@@ -319,7 +379,10 @@ func TestPlanNeverWrites(t *testing.T) {
 		t.Fatalf("Plan created the skill file (stat err = %v)", err)
 	}
 
-	modified := skill.Content + "hand edit\n"
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false); err != nil {
+		t.Fatalf("Install fixture: %v", err)
+	}
+	modified := skillContent(t, skill) + "hand edit\n"
 	writeSkillFile(t, target, modified)
 	if _, err := agent.Plan([]agent.Target{target}, "1.2.3", false); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("Plan modified without force = %v, want a refusal naming --force", err)
@@ -350,7 +413,7 @@ func TestCheckForeignRefusesWithoutForce(t *testing.T) {
 		t.Fatalf("foreign check = %q/%q, want foreign with no version", status, stampedVersion)
 	}
 
-	_, err = agent.Install([]agent.Target{target}, skill.Content, "1.2.3", false)
+	_, err = agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false)
 	if err == nil || !strings.Contains(err.Error(), target.Path()) {
 		t.Fatalf("foreign refusal error = %v, want %s named", err, target.Path())
 	}
@@ -358,10 +421,65 @@ func TestCheckForeignRefusesWithoutForce(t *testing.T) {
 		t.Error("refused install changed the foreign file")
 	}
 
-	if _, err := agent.Install([]agent.Target{target}, skill.Content, "1.2.3", true); err != nil {
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", true); err != nil {
 		t.Fatalf("force install over foreign: %v", err)
 	}
-	if got := readInstalled(t, target); got != skill.Content {
+	if got := readInstalled(t, target); got != skillContent(t, skill) {
 		t.Error("force install did not replace the foreign file")
+	}
+	if got := readInstalledFile(t, target, "config.schema.json"); got != string(config.SchemaJSON()) {
+		t.Error("force install did not restore the schema file")
+	}
+}
+
+func TestCheckSchemaSiblingMissingAndModified(t *testing.T) {
+	root := t.TempDir()
+	target := testTarget(root)
+	skill := mustLoad(t, "1.2.3")
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false); err != nil {
+		t.Fatalf("Install fixture: %v", err)
+	}
+
+	schemaPath := target.FilePath("config.schema.json")
+	if err := os.Remove(schemaPath); err != nil {
+		t.Fatalf("remove schema file: %v", err)
+	}
+	status, stampedVersion, err := agent.Check(target, "1.2.3")
+	if err != nil {
+		t.Fatalf("Check missing schema: %v", err)
+	}
+	if status != agent.StatusOutdated || stampedVersion != "1.2.3" {
+		t.Fatalf("missing schema check = %q/%q, want outdated 1.2.3", status, stampedVersion)
+	}
+	results, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false)
+	if err != nil {
+		t.Fatalf("Install restoring schema: %v", err)
+	}
+	if len(results) != 1 || !results[0].Wrote {
+		t.Fatalf("restore results = %+v, want one wrote", results)
+	}
+	if status, _, err := agent.Check(target, "1.2.3"); err != nil || status != agent.StatusCurrent {
+		t.Fatalf("check after schema restore = %q (%v), want current", status, err)
+	}
+
+	writeBundleFile(t, target, "config.schema.json", readInstalledFile(t, target, "config.schema.json")+"hand edit\n")
+	status, stampedVersion, err = agent.Check(target, "1.2.3")
+	if err != nil {
+		t.Fatalf("Check modified schema: %v", err)
+	}
+	if status != agent.StatusModified || stampedVersion != "1.2.3" {
+		t.Fatalf("modified schema check = %q/%q, want modified 1.2.3", status, stampedVersion)
+	}
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", false); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("install over modified schema = %v, want a refusal naming --force", err)
+	}
+	if _, err := agent.Install([]agent.Target{target}, skill.Files, "1.2.3", true); err != nil {
+		t.Fatalf("force install over modified schema: %v", err)
+	}
+	if got := readInstalledFile(t, target, "config.schema.json"); got != string(config.SchemaJSON()) {
+		t.Error("force install did not restore both files")
+	}
+	if status, _, err := agent.Check(target, "1.2.3"); err != nil || status != agent.StatusCurrent {
+		t.Fatalf("check after force = %q (%v), want current", status, err)
 	}
 }
