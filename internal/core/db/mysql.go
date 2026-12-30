@@ -724,4 +724,3 @@ func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtens
 	}
 	return out, nil
 }
-
