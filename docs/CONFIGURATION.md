@@ -120,7 +120,7 @@ itself, for explicit and discovered datasets alike.
 | Key | Required | Meaning |
 |---|---|---|
 | `name` | yes | Shown in the picker, the header, and `datasets[].datasource`. |
-| `description` | no | What the database holds. The MCP server states it in every tool description and in the `list_datasets` output. |
+| `description` | no | One or two sentences on what the database holds. The MCP server states it in every tool description and in the `list_datasets` output. See [Tell the model what this datasource holds](MCP.md#tell-the-model-what-this-datasource-holds). |
 | `connection_string` | yes | Driver and endpoint. See the accepted forms below. |
 | `queries_dir` | no | Directory of `.sql` files discovered as datasets scoped to this datasource. Relative paths resolve against the config file's directory. |
 | `password_env` | no | Name of one environment variable holding the password. |

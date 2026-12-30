@@ -128,7 +128,7 @@ values, and row data are never recorded. When the flag is absent, no audit
 file is written, and if PATH cannot be opened the server warns on stderr,
 disables the audit log, and keeps serving.
 
-<### Installing into an agent tool
+### Installing into an agent tool
 
 ```
 datacow mcp install --harness claude [--harness opencode] [--scope user|project]
@@ -166,10 +166,12 @@ path its datasource resolved from (omitted only for a project scope
 `datacow.yaml`, which the server finds from the repo root), so the
 server finds its config from any working directory.
 
-The tools state which datasource they serve. Every tool description
-starts with a sentence such as `Serves the "sample" datasource.`, and
-`list_datasets` returns `datasource` and `description` fields alongside
-the datasets. Set the description on the datasource in config:
+### Tell the model what this datasource holds
+
+Set `description:` on the datasource in config. It tells the model what
+the database holds before the model calls any tool. It also helps the
+model tell one datasource from another when you install one MCP entry
+per datasource.
 
 ```yaml
 datasources:
@@ -177,6 +179,31 @@ datasources:
     description: Sample shop orders and customers
     connection_string: postgres://datacow@127.0.0.1:5432/sample
 ```
+
+The MCP server states the description in two places:
+
+- Every tool description starts with a sentence such as
+  `Serves the "sample" datasource.` Your text follows that sentence. The
+  server adds a trailing period when your text does not end with one.
+- `list_datasets` returns your text in its `description` field, alongside
+  the `datasource` name and the datasets.
+
+Write one or two sentences. Name the subject area and the main things the
+database holds. Add a time period when the data covers one, such as
+`description: Shop orders and customers from 2020 onward`.
+
+`description:` is optional. Omit it and the tool descriptions state only
+the datasource name.
+
+The description applies only to a named datasource from config. Point the
+entry at the config with `--datasource`, or run the server with the sole
+configured datasource. A bare `--connection-string` has no name and no
+description. No flag and no environment variable sets one.
+
+Do not put credentials or secrets in `description:`. The server sends the
+text to the MCP client in `tools/list`, so the host and the model can read
+it.
+
 ## Skills extension (Beta)
 
 The server also declares the MCP skills extension
