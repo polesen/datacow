@@ -37,8 +37,9 @@ func newSkillCommand() *cobra.Command {
 	install := &cobra.Command{
 		Use:   "install",
 		Short: "Install the datacow skill into agent harness directories",
-		Long: "Copy the embedded skill into the harness skills directories and print\n" +
-			"one line per target. The defaults are scope project and the agents\n" +
+		Long: "Copy the embedded skill (SKILL.md and config.schema.json) into the\n" +
+			"harness skills directories and print one line per target (naming\n" +
+			"SKILL.md). The defaults are scope project and the agents\n" +
 			"and claude harnesses. Files are copies, never symlinks. Current\n" +
 			"copies are left untouched, outdated copies are updated in place,\n" +
 			"and modified or foreign copies are refused unless --force is set.\n" +
@@ -79,7 +80,11 @@ func runSkillShow(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
-	_, err = io.WriteString(cmd.OutOrStdout(), skill.Content)
+	file, ok := skill.File("SKILL.md")
+	if !ok {
+		return fmt.Errorf("load skill: SKILL.md missing from bundle")
+	}
+	_, err = io.WriteString(cmd.OutOrStdout(), file.Content)
 	return err
 }
 
@@ -116,7 +121,7 @@ func runSkillInstall(cmd *cobra.Command, _ []string) error {
 		return r.err
 	}
 
-	results, err := agent.Install(targets, skill.Content, version, force)
+	results, err := agent.Install(targets, skill.Files, version, force)
 	r := &reportWriter{w: cmd.OutOrStdout()}
 	for _, result := range results {
 		switch {

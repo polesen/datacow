@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/polesen/datacow/internal/core/config"
 )
 
 func skillShowOutput(t *testing.T) string {
@@ -57,6 +59,14 @@ func TestSkillInstallDefaultsAndCheck(t *testing.T) {
 		}
 		if string(raw) != show {
 			t.Errorf("installed %s differs from skill show output", path)
+		}
+		schemaPath := filepath.Join(filepath.Dir(path), "config.schema.json")
+		rawSchema, err := os.ReadFile(schemaPath)
+		if err != nil {
+			t.Fatalf("read installed schema %s: %v", schemaPath, err)
+		}
+		if string(rawSchema) != string(config.SchemaJSON()) {
+			t.Errorf("installed schema %s differs from config.SchemaJSON()", schemaPath)
 		}
 	}
 

@@ -150,6 +150,15 @@ func expectedSkill(t *testing.T) agent.Skill {
 	return skill
 }
 
+func skillMarkdownForTest(t *testing.T, skill agent.Skill) string {
+	t.Helper()
+	file, ok := skill.File("SKILL.md")
+	if !ok {
+		t.Fatal("skill bundle has no SKILL.md")
+	}
+	return file.Content
+}
+
 func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 	t.Helper()
 	if entry.URI != "skill://datacow/SKILL.md" {
@@ -165,7 +174,7 @@ func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 		t.Fatalf("skill resources = %+v, want exactly the SKILL.md entry", entry.Resources)
 	}
 	resource := entry.Resources[0]
-	sum := sha256.Sum256([]byte(want.Content))
+	sum := sha256.Sum256([]byte(skillMarkdownForTest(t, want)))
 	wantDigest := "sha256:" + hex.EncodeToString(sum[:])
 	if resource.URI != "skill://datacow/SKILL.md" {
 		t.Errorf("resource uri = %q, want skill://datacow/SKILL.md", resource.URI)
@@ -173,8 +182,8 @@ func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 	if resource.Digest != wantDigest {
 		t.Errorf("resource digest = %q, want %q", resource.Digest, wantDigest)
 	}
-	if resource.Size != len(want.Content) {
-		t.Errorf("resource size = %d, want %d", resource.Size, len(want.Content))
+	if resource.Size != len(skillMarkdownForTest(t, want)) {
+		t.Errorf("resource size = %d, want %d", resource.Size, len(skillMarkdownForTest(t, want)))
 	}
 }
 
@@ -276,7 +285,7 @@ func TestSkillResourcesRead(t *testing.T) {
 	if len(result.Contents) != 1 {
 		t.Fatalf("resources/read returned %d contents, want 1", len(result.Contents))
 	}
-	if result.Contents[0].Text != want.Content {
+	if result.Contents[0].Text != skillMarkdownForTest(t, want) {
 		t.Error("resources/read SKILL.md text differs from the rendered skill bytes")
 	}
 	if result.Contents[0].MIMEType != "text/markdown" {

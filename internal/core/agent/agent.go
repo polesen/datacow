@@ -16,10 +16,14 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/polesen/datacow/internal/core/config"
 )
 
-// skillFileName is the name of the one file the skill installs in v1.
-const skillFileName = "SKILL.md"
+const (
+	skillFileName  = "SKILL.md"
+	schemaFileName = "config.schema.json"
+)
 
 const (
 	versionToken = "__DATACOW_VERSION__"
@@ -29,13 +33,30 @@ const (
 //go:embed skill.md
 var skillTemplate string
 
+// File is one file in the skill bundle. Name is the base file name.
+type File struct {
+	Name    string
+	Content string
+}
+
 // Skill is the embedded skill rendered for one binary version.
 type Skill struct {
 	Name        string
 	Description string
-	Content     string
+	// Files is the ordered bundle: SKILL.md first, config.schema.json second.
+	Files []File
 	// Frontmatter is the parsed frontmatter, with values verbatim.
 	Frontmatter map[string]any
+}
+
+// File returns the bundle file named name.
+func (s Skill) File(name string) (File, bool) {
+	for _, f := range s.Files {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return File{}, false
 }
 
 func versionOrDev(version string) string {
@@ -45,19 +66,37 @@ func versionOrDev(version string) string {
 	return version
 }
 
-// render renders the embedded template for version. The content hash is
-// the SHA-256 of the rendered file with the hash token still present, so
-// a stamped copy can be verified by clearing the hash value and hashing
-// again.
-func render(version string) string {
+// bundleHash is the SHA-256 over the ordered bundle, framed as
+// name, NUL, content, NUL per file.
+func bundleHash(files []File) string {
+	h := sha256.New()
+	for _, f := range files {
+		_, _ = h.Write([]byte(f.Name))    // hash writes never fail
+		_, _ = h.Write([]byte{0})         // frame separator
+		_, _ = h.Write([]byte(f.Content)) // hash writes never fail
+		_, _ = h.Write([]byte{0})         // frame separator
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// render renders the bundle for version. The content hash stamped into
+// SKILL.md is the bundle hash computed over SKILL.md with the hash token
+// still present, so an installed bundle can be verified by clearing the
+// hash value and hashing again.
+func render(version string) []File {
 	rendered := strings.ReplaceAll(skillTemplate, versionToken, versionOrDev(version))
-	sum := sha256.Sum256([]byte(rendered))
-	return strings.ReplaceAll(rendered, hashToken, hex.EncodeToString(sum[:]))
+	files := []File{
+		{Name: skillFileName, Content: rendered},
+		{Name: schemaFileName, Content: string(config.SchemaJSON())},
+	}
+	files[0].Content = strings.ReplaceAll(rendered, hashToken, bundleHash(files))
+	return files
 }
 
 // Load renders the skill for version and validates its frontmatter.
 func Load(version string) (Skill, error) {
-	content := render(version)
+	files := render(version)
+	content := files[0].Content
 	frontmatter, err := parseFrontmatter(content)
 	if err != nil {
 		return Skill{}, err
@@ -73,7 +112,7 @@ func Load(version string) (Skill, error) {
 	return Skill{
 		Name:        name,
 		Description: description,
-		Content:     content,
+		Files:       files,
 		Frontmatter: frontmatter,
 	}, nil
 }
@@ -121,7 +160,12 @@ type Target struct {
 
 // Path returns the SKILL.md path for the target.
 func (t Target) Path() string {
-	return filepath.Join(t.Dir, "datacow", skillFileName)
+	return t.FilePath(skillFileName)
+}
+
+// FilePath returns the path of bundle file name for the target.
+func (t Target) FilePath(name string) string {
+	return filepath.Join(t.Dir, "datacow", name)
 }
 
 // defaultHarnesses are the harnesses skill install and check use when no
@@ -246,9 +290,20 @@ func Check(t Target, version string) (Status, string, error) {
 	if versionMatch == nil || hashMatch == nil || !hashValueRe.MatchString(hashMatch[1]) {
 		return StatusForeign, stampedVersion, nil
 	}
+	schemaPath := t.FilePath(schemaFileName)
+	schemaContent, err := os.ReadFile(schemaPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return StatusOutdated, stampedVersion, nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read %s: %w", schemaPath, err)
+	}
 	cleared := hashStampRe.ReplaceAllString(text, `  content-hash: "`+hashToken+`"`)
-	sum := sha256.Sum256([]byte(cleared))
-	if hex.EncodeToString(sum[:]) != hashMatch[1] {
+	bundle := []File{
+		{Name: skillFileName, Content: cleared},
+		{Name: schemaFileName, Content: string(schemaContent)},
+	}
+	if bundleHash(bundle) != hashMatch[1] {
 		return StatusModified, stampedVersion, nil
 	}
 	if stampedVersion != version {
@@ -286,11 +341,11 @@ func Plan(targets []Target, version string, force bool) ([]Result, error) {
 	return results, joinFailures(refused, problems)
 }
 
-// Install plans every target first, then writes content to each target
+// Install plans every target first, then writes files to each target
 // that is not current. When the plan refuses any target or cannot read
 // one, nothing is written, so the targets never end up half updated.
 // A current target is left untouched.
-func Install(targets []Target, content, version string, force bool) ([]Result, error) {
+func Install(targets []Target, files []File, version string, force bool) ([]Result, error) {
 	results, err := Plan(targets, version, force)
 	if err != nil {
 		return results, err
@@ -300,9 +355,14 @@ func Install(targets []Target, content, version string, force bool) ([]Result, e
 		if results[i].Status == StatusCurrent {
 			continue
 		}
-		if err := writeFile(results[i].Target, content); err != nil {
-			problems = append(problems, fmt.Sprintf("write %s: %v", results[i].Target.Path(), err))
-		} else {
+		wrote := true
+		for _, file := range files {
+			if err := writeFile(results[i].Target, file); err != nil {
+				problems = append(problems, fmt.Sprintf("write %s: %v", results[i].Target.FilePath(file.Name), err))
+				wrote = false
+			}
+		}
+		if wrote {
 			results[i].Wrote = true
 		}
 	}
@@ -324,19 +384,19 @@ func joinFailures(refused, problems []string) error {
 	return errors.New(strings.Join(failures, "; "))
 }
 
-func writeFile(t Target, content string) error {
-	path := t.Path()
+func writeFile(t Target, file File) error {
+	path := t.FilePath(file.Name)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".SKILL.md.tmp-*")
+	tmp, err := os.CreateTemp(dir, "."+file.Name+".tmp-*")
 	if err != nil {
 		return err
 	}
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }() // already renamed away on success
-	if _, err := tmp.WriteString(content); err != nil {
+	if _, err := tmp.WriteString(file.Content); err != nil {
 		_ = tmp.Close() // best effort; the write error is the failure to report
 		return err
 	}

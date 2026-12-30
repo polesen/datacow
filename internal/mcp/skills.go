@@ -25,14 +25,20 @@ const (
 	skillFileURI        = "skill://datacow/SKILL.md"
 )
 
+func skillMarkdown(skill agent.Skill) string {
+	file, _ := skill.File("SKILL.md")
+	return file.Content
+}
+
 func registerSkills(server *sdkmcp.Server, skill agent.Skill, t *tools) error {
 	entry := skillEntryFor(skill)
+	content := skillMarkdown(skill)
 	fileResource := &sdkmcp.Resource{
 		Name:        skill.Name,
 		URI:         skillFileURI,
 		MIMEType:    "text/markdown",
 		Description: skill.Description,
-		Size:        int64(len(skill.Content)),
+		Size:        int64(len(content)),
 	}
 	directoryChildren := []*sdkmcp.Resource{fileResource}
 
@@ -40,7 +46,7 @@ func registerSkills(server *sdkmcp.Server, skill agent.Skill, t *tools) error {
 		return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{
 			URI:      skillFileURI,
 			MIMEType: "text/markdown",
-			Text:     skill.Content,
+			Text:     content,
 		}}}, nil
 	})
 	server.AddResource(&sdkmcp.Resource{
@@ -82,14 +88,15 @@ func registerSkills(server *sdkmcp.Server, skill agent.Skill, t *tools) error {
 }
 
 func skillEntryFor(skill agent.Skill) skillEntry {
-	sum := sha256.Sum256([]byte(skill.Content))
+	content := skillMarkdown(skill)
+	sum := sha256.Sum256([]byte(content))
 	return skillEntry{
 		URI:         skillFileURI,
 		Frontmatter: skill.Frontmatter,
 		Resources: []skillResource{{
 			URI:    skillFileURI,
 			Digest: "sha256:" + hex.EncodeToString(sum[:]),
-			Size:   len(skill.Content),
+			Size:   len(content),
 		}},
 	}
 }
