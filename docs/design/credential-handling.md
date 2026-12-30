@@ -102,7 +102,7 @@ datasources:
 
     # exactly one of these, all optional
     password_env: PROD_DB_PASSWORD
-    # password_file: ~/.datacow/prod.pw
+    # password_file: ~/.config/datacow/prod.pw
     # password_keyring: datacow/prod
     # credential_helper: ["op", "read", "op://Eng/prod-db/password"]
 

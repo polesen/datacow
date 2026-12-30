@@ -3,9 +3,10 @@
 datacow runs with no config file at all. This page is the reference for when you
 want one, and for working out why a connection is not doing what you expect.
 
-`datacow config check` prints the resolved settings for every datasource without
-connecting, and `datacow config check --connect` also tries the connection. Neither
-ever prints a password.
+`datacow config check` prints the loaded config file first, then the resolved
+settings for every datasource without connecting, and
+`datacow config check --connect` also tries the connection. Neither ever prints
+a password.
 
 ## Where the file lives
 
@@ -13,16 +14,24 @@ datacow looks for, in order:
 
 1. the path given with `--config`
 2. `./datacow.yaml`
-3. `~/.datacow/config.yaml`
+3. the per-user config path for your OS:
+   - Linux: `$XDG_CONFIG_HOME/datacow/config.yaml` (default
+     `~/.config/datacow/config.yaml`)
+   - macOS: `~/Library/Application Support/datacow/config.yaml`
+   - Windows: `%APPDATA%\datacow\config.yaml`
 
 Without `--config`, the first file that contains a datasource or a dataset wins.
-datacow writes the file with mode `0600`.
+There is no fallback to the previous user config location; move a config there
+if you have one. datacow writes the file with mode `0600`.
 
 ## Generating a starter file
 
 `datacow config init` writes `./datacow.yaml` (or the `--config` path) with mode
-`0600`. It refuses to overwrite an existing file unless `--force` is set, and
-`--dry-run` prints the file and writes nothing.
+`0600`. It refuses to overwrite an existing file unless `--force` is set. After
+writing, it prints `wrote <path>` and the config search order (`--config` path,
+`./datacow.yaml`, then the per-user config path above). With `--dry-run`, stdout
+is the template only and `dry-run: would write <path>` plus the same search
+order go to stderr; nothing is written.
 
 - With no connection to add, the file is a commented template: a Postgres, a
   MySQL, and a SQLite datasource example, plus commented dataset, TLS,
@@ -49,7 +58,7 @@ written file is checked with the same loader `datacow` uses.
 ## Top level
 
 ```yaml
-query_log: ~/.datacow/queries.jsonl   # optional
+query_log: ~/.config/datacow/queries.jsonl   # optional
 
 datasources:                          # named connections
   - name: production
@@ -185,7 +194,7 @@ An empty variable counts as unset.
 ### Password file
 
 ```yaml
-password_file: ~/.datacow/prod.pw
+password_file: ~/.config/datacow/prod.pw
 ```
 
 One line, no quotes. A mode looser than `0600` is refused with an error naming the
@@ -263,9 +272,15 @@ datacow config check --connect
 datacow config check --connection-string 'postgres://datacow@db.internal/app'
 ```
 
+The first line names the config file that was loaded (`config: <path>`). With
+`--connection-string` it reads `config: none (--connection-string)`, and when no
+default file qualifies it reads `config: none (searched: ...)` listing the
+default paths it searched.
+
 Example output:
 
 ```
+config: ./datacow.yaml
 production
   driver:   postgres
   address:  db.internal:5432
@@ -283,7 +298,7 @@ step.
 ## Debug log
 
 ```bash
-datacow --debug-log ~/.datacow/debug.log --config ./datacow.yaml
+datacow --debug-log ~/.config/datacow/debug.log --config ./datacow.yaml
 ```
 
 Lines are appended with mode `0600` and name only the source, never a value:
