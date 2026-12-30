@@ -768,7 +768,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.serverInfoModel.Load(a.activeClient)
 		}
 		if a.screen == screenServerInfo && !a.serverInfoModel.FilterInputActive() &&
-			!(a.serverInfoModel.FilterActive() && key.Matches(msg, a.keys.Back)) {
+			(!a.serverInfoModel.FilterActive() || !key.Matches(msg, a.keys.Back)) {
 			if key.Matches(msg, a.keys.ServerInfo) || key.Matches(msg, a.keys.Back) {
 				a.screen = a.screenBeforeOverlay
 				return a, nil
