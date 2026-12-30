@@ -1574,7 +1574,7 @@ func (a *App) textInputActive() bool {
 // screen with a focused text input keeps the key for typing.
 func helpReachable(s screen) bool {
 	switch s {
-	case screenGoto, screenSQLEditor, screenPassword, screenDatasourcePicker, screenVariables, screenDatabasePicker:
+	case screenGoto, screenSQLEditor, screenPassword, screenVariables, screenDatabasePicker:
 		return false
 	}
 	return true
