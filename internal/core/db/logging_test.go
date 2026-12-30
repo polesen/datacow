@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -486,7 +487,7 @@ func TestLoggingClient_ServerInfo(t *testing.T) {
 	}
 
 	unsupported := NewLoggingClient(&stubClient{}, NewQueryLog())
-	if _, err := unsupported.ServerInfo(context.Background()); err == nil || err.Error() != "server info not available for this database" {
-		t.Errorf("ServerInfo unsupported error = %v, want server info not available for this database", err)
+	if _, err := unsupported.ServerInfo(context.Background()); !errors.Is(err, ErrServerInfoUnsupported) {
+		t.Errorf("ServerInfo unsupported error = %v, want ErrServerInfoUnsupported", err)
 	}
 }

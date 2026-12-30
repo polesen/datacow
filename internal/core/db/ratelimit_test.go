@@ -456,7 +456,7 @@ func TestRateLimitedClient_ServerInfoUnsupported(t *testing.T) {
 	client := NewRateLimitedClient(fake, time.Millisecond)
 
 	_, err := client.ServerInfo(context.Background())
-	if err == nil || err.Error() != "server info not available for this database" {
-		t.Errorf("ServerInfo error = %v, want server info not available for this database", err)
+	if !errors.Is(err, ErrServerInfoUnsupported) {
+		t.Errorf("ServerInfo error = %v, want ErrServerInfoUnsupported", err)
 	}
 }

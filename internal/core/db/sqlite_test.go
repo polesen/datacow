@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/polesen/datacow/internal/core/db"
@@ -263,6 +264,9 @@ func TestSQLite_ServerInfo(t *testing.T) {
 		}
 		if setting.Scope == db.SettingScopeDatabase && setting.Name == "encoding" {
 			foundEncodingSetting = true
+			if setting.Value != info.Encoding {
+				t.Errorf("encoding setting = %q, want headline encoding %q", setting.Value, info.Encoding)
+			}
 		}
 	}
 	if !foundCompile {
@@ -273,5 +277,13 @@ func TestSQLite_ServerInfo(t *testing.T) {
 	}
 	if len(info.Extensions) == 0 {
 		t.Error("Extensions is empty, want pragma_module_list entries")
+	}
+	for i, ext := range info.Extensions {
+		if strings.HasPrefix(ext.Name, "pragma_") {
+			t.Errorf("Extensions[%d] = %q, want pragma_* pseudo-modules filtered out", i, ext.Name)
+		}
+		if i > 0 && info.Extensions[i-1].Name > ext.Name {
+			t.Errorf("Extensions not sorted by name: %q before %q", info.Extensions[i-1].Name, ext.Name)
+		}
 	}
 }

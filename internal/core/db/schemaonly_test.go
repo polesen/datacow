@@ -316,7 +316,7 @@ func TestSchemaOnlyClient_ServerInfoDelegates(t *testing.T) {
 
 func TestSchemaOnlyClient_ServerInfoUnsupportedInner(t *testing.T) {
 	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})
-	if _, err := client.ServerInfo(context.Background()); err == nil || err.Error() != "server info not available for this database" {
-		t.Errorf("ServerInfo error = %v, want server info not available for this database", err)
+	if _, err := client.ServerInfo(context.Background()); !errors.Is(err, ErrServerInfoUnsupported) {
+		t.Errorf("ServerInfo error = %v, want ErrServerInfoUnsupported", err)
 	}
 }

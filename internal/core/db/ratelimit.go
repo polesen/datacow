@@ -201,7 +201,7 @@ func (c *RateLimitedClient) TableSizes(ctx context.Context) (map[string]int64, e
 func (c *RateLimitedClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	provider, ok := c.inner.(ServerInfoProvider)
 	if !ok {
-		return ServerInfo{}, fmt.Errorf("server info not available for this database")
+		return ServerInfo{}, ErrServerInfoUnsupported
 	}
 	if err := c.wait(ctx); err != nil {
 		return ServerInfo{}, err

@@ -135,7 +135,7 @@ func (c *SchemaOnlyClient) TableSizes(ctx context.Context) (map[string]int64, er
 func (c *SchemaOnlyClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	provider, ok := c.inner.(ServerInfoProvider)
 	if !ok {
-		return ServerInfo{}, fmt.Errorf("server info not available for this database")
+		return ServerInfo{}, ErrServerInfoUnsupported
 	}
 	return provider.ServerInfo(ctx)
 }

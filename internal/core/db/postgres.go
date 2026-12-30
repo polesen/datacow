@@ -576,51 +576,61 @@ func (c *postgresClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 		WHERE d.datname = current_database()
 	`)
 	var encoding, collation sql.NullString
-	if err := encRow.Scan(&encoding, &collation); err != nil {
-		return ServerInfo{}, fmt.Errorf("server info encoding: %w", err)
+	if err := encRow.Scan(&encoding, &collation); err == nil {
+		info.Encoding = encoding.String
+		info.Collation = collation.String
 	}
-	info.Encoding = encoding.String
-	info.Collation = collation.String
 
 	extRows, err := queryContext(ctx, c.db, `
 		SELECT e.extname, e.extversion, coalesce(obj_description(e.oid, 'pg_extension'), '')
 		FROM pg_extension e
-		ORDER BY e.extname
 	`)
-	if err != nil {
-		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
-	}
-	defer func() { _ = extRows.Close() }()
-	for extRows.Next() {
-		var ext ServerExtension
-		if err := extRows.Scan(&ext.Name, &ext.Version, &ext.Description); err != nil {
-			return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	if err == nil {
+		defer func() { _ = extRows.Close() }()
+		var extensions []ServerExtension
+		failed := false
+		for extRows.Next() {
+			var ext ServerExtension
+			if err := extRows.Scan(&ext.Name, &ext.Version, &ext.Description); err != nil {
+				failed = true
+				break
+			}
+			extensions = append(extensions, ext)
 		}
-		info.Extensions = append(info.Extensions, ext)
+		if !failed && extRows.Err() != nil {
+			failed = true
+		}
+		_ = extRows.Close()
+		if !failed {
+			sortServerExtensions(extensions)
+			info.Extensions = extensions
+		}
 	}
-	if err := extRows.Err(); err != nil {
-		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
-	}
-	_ = extRows.Close()
 
 	setRows, err := queryContext(ctx, c.db, `
 		SELECT name, setting, coalesce(unit, '')
 		FROM pg_settings
-		ORDER BY name
 	`)
-	if err != nil {
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
-	}
-	defer func() { _ = setRows.Close() }()
-	for setRows.Next() {
-		setting := ServerSetting{Scope: SettingScopeServer}
-		if err := setRows.Scan(&setting.Name, &setting.Value, &setting.Unit); err != nil {
-			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	if err == nil {
+		defer func() { _ = setRows.Close() }()
+		var settings []ServerSetting
+		failed := false
+		for setRows.Next() {
+			setting := ServerSetting{Scope: SettingScopeServer}
+			if err := setRows.Scan(&setting.Name, &setting.Value, &setting.Unit); err != nil {
+				failed = true
+				break
+			}
+			settings = append(settings, setting)
 		}
-		info.Settings = append(info.Settings, setting)
-	}
-	if err := setRows.Err(); err != nil {
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+		if !failed && setRows.Err() != nil {
+			failed = true
+		}
+		_ = setRows.Close()
+		if !failed {
+			sortServerSettings(settings)
+			info.Settings = settings
+		}
 	}
 	return info, nil
 }

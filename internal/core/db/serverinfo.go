@@ -19,7 +19,6 @@ type ServerSettingScope string
 
 const (
 	SettingScopeGlobal   ServerSettingScope = "global"
-	SettingScopeSession  ServerSettingScope = "session"
 	SettingScopeServer   ServerSettingScope = "server"
 	SettingScopeCompile  ServerSettingScope = "compile"
 	SettingScopeDatabase ServerSettingScope = "database"
@@ -39,7 +38,9 @@ type ServerSetting struct {
 }
 
 // ServerInfo describes a database server as it reports itself. An empty
-// string field means unknown or not applicable for this driver.
+// string field means unknown or not applicable for this driver. Extensions
+// means installed extensions on PostgreSQL, non-disabled engines and active
+// plugins on MySQL, and virtual-table modules on SQLite.
 type ServerInfo struct {
 	Version        string
 	Variant        string
@@ -62,8 +63,8 @@ type ServerInfo struct {
 func (s ServerInfo) Summary() string {
 	var parts []string
 
-	product := strings.TrimSpace(s.Variant)
-	if v := strings.TrimSpace(s.Version); v != "" {
+	product := summaryField(s.Variant)
+	if v := summaryField(s.Version); v != "" {
 		if product != "" {
 			product += " " + v
 		} else {
@@ -76,12 +77,12 @@ func (s ServerInfo) Summary() string {
 	if dbName := summaryDatabaseName(s.Database); dbName != "" {
 		parts = append(parts, "database "+dbName)
 	}
-	if tz := strings.TrimSpace(s.TimeZone); tz != "" {
+	if tz := summaryField(s.TimeZone); tz != "" && !strings.EqualFold(tz, "SYSTEM") {
 		parts = append(parts, "timezone "+tz)
-	} else if tz := strings.TrimSpace(s.SystemTimeZone); tz != "" {
+	} else if tz := summaryField(s.SystemTimeZone); tz != "" {
 		parts = append(parts, "timezone "+tz)
 	}
-	if enc := strings.TrimSpace(s.Encoding); enc != "" {
+	if enc := summaryField(s.Encoding); enc != "" {
 		parts = append(parts, "encoding "+enc)
 	}
 	head := strings.Join(parts, ", ")
@@ -104,9 +105,15 @@ func summaryDatabaseName(database string) string {
 		if base == "." || base == "/" {
 			return ""
 		}
-		return base
+		return summaryField(base)
 	}
-	return name
+	return summaryField(name)
+}
+
+// summaryField collapses whitespace runs so a server-reported value cannot
+// break the one-line summary.
+func summaryField(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 const summaryExtensionCap = 8
@@ -114,7 +121,7 @@ const summaryExtensionCap = 8
 func summaryExtensions(extensions []ServerExtension) string {
 	names := make([]string, 0, len(extensions))
 	for _, ext := range extensions {
-		if name := strings.TrimSpace(ext.Name); name != "" {
+		if name := summaryField(ext.Name); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -123,6 +130,20 @@ func summaryExtensions(extensions []ServerExtension) string {
 		names = append(names[:summaryExtensionCap], fmt.Sprintf("+%d more", extra))
 	}
 	return strings.Join(names, ", ")
+}
+
+// serverSettingValue renders a driver-reported setting value as a string.
+func serverSettingValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	default:
+		return fmt.Sprint(x)
+	}
 }
 
 func sortServerSettings(settings []ServerSetting) {

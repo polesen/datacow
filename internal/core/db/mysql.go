@@ -629,45 +629,46 @@ func (c *mysqlClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	info.Collation = collation.String
 
 	setRows, err := queryContext(ctx, c.db, `SHOW GLOBAL VARIABLES`)
-	if err != nil {
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
-	}
-	defer func() { _ = setRows.Close() }()
-	for setRows.Next() {
-		var name string
-		var value any
-		if err := setRows.Scan(&name, &value); err != nil {
-			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	if err == nil {
+		defer func() { _ = setRows.Close() }()
+		var settings []ServerSetting
+		failed := false
+		for setRows.Next() {
+			var name string
+			var value any
+			if err := setRows.Scan(&name, &value); err != nil {
+				failed = true
+				break
+			}
+			settings = append(settings, ServerSetting{
+				Name:  name,
+				Value: serverSettingValue(value),
+				Scope: SettingScopeGlobal,
+			})
 		}
-		info.Settings = append(info.Settings, ServerSetting{
-			Name:  name,
-			Value: serverSettingValue(value),
-			Scope: SettingScopeGlobal,
-		})
+		if !failed && setRows.Err() != nil {
+			failed = true
+		}
+		_ = setRows.Close()
+		if !failed {
+			sortServerSettings(settings)
+			info.Settings = settings
+		}
 	}
-	if err := setRows.Err(); err != nil {
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
-	}
-	_ = setRows.Close()
-	sortServerSettings(info.Settings)
 
-	engines, err := c.mysqlEngineExtensions(ctx)
-	if err != nil {
-		return ServerInfo{}, err
-	}
-	plugins, err := c.mysqlPluginExtensions(ctx)
-	if err != nil {
-		return ServerInfo{}, err
-	}
-	seen := map[string]bool{}
-	for _, ext := range append(engines, plugins...) {
-		if seen[ext.Name] {
-			continue
+	engines, enginesErr := c.mysqlEngineExtensions(ctx)
+	plugins, pluginsErr := c.mysqlPluginExtensions(ctx)
+	if enginesErr == nil && pluginsErr == nil {
+		seen := map[string]bool{}
+		for _, ext := range append(engines, plugins...) {
+			if seen[ext.Name] {
+				continue
+			}
+			seen[ext.Name] = true
+			info.Extensions = append(info.Extensions, ext)
 		}
-		seen[ext.Name] = true
-		info.Extensions = append(info.Extensions, ext)
+		sortServerExtensions(info.Extensions)
 	}
-	sortServerExtensions(info.Extensions)
 	return info, nil
 }
 
@@ -676,7 +677,6 @@ func (c *mysqlClient) mysqlEngineExtensions(ctx context.Context) ([]ServerExtens
 		SELECT ENGINE, COMMENT
 		FROM information_schema.ENGINES
 		WHERE SUPPORT <> 'DISABLED'
-		ORDER BY ENGINE
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("server info extensions: %w", err)
@@ -703,7 +703,6 @@ func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtens
 		SELECT PLUGIN_NAME, PLUGIN_VERSION, PLUGIN_DESCRIPTION
 		FROM information_schema.PLUGINS
 		WHERE PLUGIN_STATUS = 'ACTIVE'
-		ORDER BY PLUGIN_NAME
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("server info extensions: %w", err)
@@ -726,15 +725,3 @@ func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtens
 	return out, nil
 }
 
-func serverSettingValue(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	case []byte:
-		return string(x)
-	default:
-		return fmt.Sprint(x)
-	}
-}

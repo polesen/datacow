@@ -230,7 +230,7 @@ func kindFromSQL(sql string) QueryKind {
 func (c *LoggingClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	provider, ok := c.inner.(ServerInfoProvider)
 	if !ok {
-		return ServerInfo{}, fmt.Errorf("server info not available for this database")
+		return ServerInfo{}, ErrServerInfoUnsupported
 	}
 	ctx, id := c.log.begin(ctx, "server info", "", QueryKindSystem)
 	info, err := provider.ServerInfo(ctx)

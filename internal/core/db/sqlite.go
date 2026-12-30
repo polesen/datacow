@@ -536,57 +536,73 @@ func (c *sqliteClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	}
 	info.Encoding = encoding
 
+	var settings []ServerSetting
+	settingsOK := true
 	compileRows, err := queryContext(ctx, c.db, `SELECT compile_options FROM pragma_compile_options`)
 	if err != nil {
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
-	}
-	for compileRows.Next() {
-		var option string
-		if err := compileRows.Scan(&option); err != nil {
-			_ = compileRows.Close()
-			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+		settingsOK = false
+	} else {
+		defer func() { _ = compileRows.Close() }()
+		for compileRows.Next() {
+			var option string
+			if err := compileRows.Scan(&option); err != nil {
+				settingsOK = false
+				break
+			}
+			settings = append(settings, ServerSetting{Name: option, Scope: SettingScopeCompile})
 		}
-		info.Settings = append(info.Settings, ServerSetting{Name: option, Scope: SettingScopeCompile})
-	}
-	if err := compileRows.Err(); err != nil {
+		if settingsOK && compileRows.Err() != nil {
+			settingsOK = false
+		}
 		_ = compileRows.Close()
-		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
 	}
-	_ = compileRows.Close()
 
-	for _, pragma := range []struct {
-		name  string
-		query sqliteReadQuery
-	}{
-		{name: "encoding", query: `PRAGMA encoding`},
-		{name: "page_size", query: `PRAGMA page_size`},
-		{name: "page_count", query: `PRAGMA page_count`},
-		{name: "journal_mode", query: `PRAGMA journal_mode`},
-		{name: "user_version", query: `PRAGMA user_version`},
-		{name: "application_id", query: `PRAGMA application_id`},
-	} {
-		value, err := sqliteScalarPragma(ctx, c.db, pragma.query)
-		if err != nil {
-			return ServerInfo{}, fmt.Errorf("server info setting %s: %w", pragma.name, err)
+	if settingsOK {
+		settings = append(settings, ServerSetting{Name: "encoding", Value: encoding, Scope: SettingScopeDatabase})
+		for _, pragma := range []struct {
+			name  string
+			query sqliteReadQuery
+		}{
+			{name: "page_size", query: `PRAGMA page_size`},
+			{name: "page_count", query: `PRAGMA page_count`},
+			{name: "journal_mode", query: `PRAGMA journal_mode`},
+			{name: "user_version", query: `PRAGMA user_version`},
+			{name: "application_id", query: `PRAGMA application_id`},
+		} {
+			value, err := sqliteScalarPragma(ctx, c.db, pragma.query)
+			if err != nil {
+				settingsOK = false
+				break
+			}
+			settings = append(settings, ServerSetting{Name: pragma.name, Value: value, Scope: SettingScopeDatabase})
 		}
-		info.Settings = append(info.Settings, ServerSetting{Name: pragma.name, Value: value, Scope: SettingScopeDatabase})
 	}
-	sortServerSettings(info.Settings)
+	if settingsOK {
+		sortServerSettings(settings)
+		info.Settings = settings
+	}
 
-	moduleRows, err := queryContext(ctx, c.db, `SELECT name FROM pragma_module_list ORDER BY name`)
-	if err != nil {
-		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
-	}
-	defer func() { _ = moduleRows.Close() }()
-	for moduleRows.Next() {
-		var name string
-		if err := moduleRows.Scan(&name); err != nil {
-			return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	moduleRows, err := queryContext(ctx, c.db, `SELECT name FROM pragma_module_list WHERE name NOT LIKE 'pragma_%'`)
+	if err == nil {
+		defer func() { _ = moduleRows.Close() }()
+		var extensions []ServerExtension
+		failed := false
+		for moduleRows.Next() {
+			var name string
+			if err := moduleRows.Scan(&name); err != nil {
+				failed = true
+				break
+			}
+			extensions = append(extensions, ServerExtension{Name: name})
 		}
-		info.Extensions = append(info.Extensions, ServerExtension{Name: name})
-	}
-	if err := moduleRows.Err(); err != nil {
-		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+		if !failed && moduleRows.Err() != nil {
+			failed = true
+		}
+		_ = moduleRows.Close()
+		if !failed {
+			sortServerExtensions(extensions)
+			info.Extensions = extensions
+		}
 	}
 	return info, nil
 }
@@ -606,14 +622,5 @@ func sqliteScalarPragma(ctx context.Context, db *sql.DB, query sqliteReadQuery) 
 	if err := rows.Scan(&value); err != nil {
 		return "", err
 	}
-	switch v := value.(type) {
-	case nil:
-		return "", nil
-	case string:
-		return v, nil
-	case []byte:
-		return string(v), nil
-	default:
-		return fmt.Sprint(v), nil
-	}
+	return serverSettingValue(value), nil
 }

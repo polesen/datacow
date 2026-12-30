@@ -64,6 +64,26 @@ func TestServerInfoSummary(t *testing.T) {
 			info: db.ServerInfo{Extensions: []db.ServerExtension{{Name: "fts5"}}},
 			want: "extensions: fts5",
 		},
+		{
+			name: "newlines in values collapse to one line",
+			info: db.ServerInfo{
+				Variant:  "PostgreSQL",
+				Version:  "16.4\nbeta",
+				Database: "app\ndb",
+				Encoding: "UTF8",
+			},
+			want: "PostgreSQL 16.4 beta, database app db, encoding UTF8",
+		},
+		{
+			name: "mysql SYSTEM timezone falls back to system timezone",
+			info: db.ServerInfo{Variant: "MySQL", Version: "8.0.36", TimeZone: "SYSTEM", SystemTimeZone: "Etc/UTC"},
+			want: "MySQL 8.0.36, timezone Etc/UTC",
+		},
+		{
+			name: "mysql system timezone falls back case-insensitively",
+			info: db.ServerInfo{Variant: "MySQL", Version: "8.0.36", TimeZone: "system", SystemTimeZone: "Etc/UTC"},
+			want: "MySQL 8.0.36, timezone Etc/UTC",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

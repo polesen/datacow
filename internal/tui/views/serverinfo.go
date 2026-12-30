@@ -51,7 +51,7 @@ func (m ServerInfoModel) Load(client db.Client) tea.Cmd {
 	return func() tea.Msg {
 		provider, ok := client.(db.ServerInfoProvider)
 		if !ok {
-			return serverInfoLoadedMsg{err: fmt.Errorf("server info not available for this database type")}
+			return serverInfoLoadedMsg{err: db.ErrServerInfoUnsupported}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
