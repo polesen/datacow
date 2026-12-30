@@ -290,6 +290,28 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 		`
 	}
 	rows, err := queryContext(ctx, c.db, query)
+	rich := true
+	if err != nil {
+		// Servers without INDEX_TYPE/IS_VISIBLE/EXPRESSION in STATISTICS
+		// (MariaDB, MySQL before 8.0.13) reject the richer select; fall back
+		// to the original four-column query so indexes keep working there.
+		rich = false
+		legacy := `
+			SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA = DATABASE()
+			ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+		`
+		if c.serverOnly {
+			legacy = `
+				SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+				FROM information_schema.STATISTICS
+				WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+				ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
+			`
+		}
+		rows, err = queryContext(ctx, c.db, legacy)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("introspect indexes: %w", err)
 	}
@@ -305,10 +327,18 @@ func (c *mysqlClient) introspectIndexes(ctx context.Context) (map[string][]Index
 		var isVisible sql.NullString
 		var expression sql.NullString
 		if c.serverOnly {
-			if err := rows.Scan(&schema, &table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
+			if rich {
+				if err := rows.Scan(&schema, &table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
+					return nil, err
+				}
+			} else if err := rows.Scan(&schema, &table, &name, &nonUnique, &column); err != nil {
 				return nil, err
 			}
-		} else if err := rows.Scan(&table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
+		} else if rich {
+			if err := rows.Scan(&table, &name, &nonUnique, &column, &idxType, &isVisible, &expression); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&table, &name, &nonUnique, &column); err != nil {
 			return nil, err
 		}
 		idx := Index{Name: name, Unique: nonUnique == 0, Type: idxType.String, Expression: expression.String}
@@ -333,6 +363,19 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 		  AND TABLE_NAME   = ?
 		ORDER BY INDEX_NAME, SEQ_IN_INDEX
 	`, schema, tbl)
+	rich := true
+	if err != nil {
+		// See introspectIndexes: old servers and MariaDB lack the richer
+		// STATISTICS columns, so retry with the original select.
+		rich = false
+		rows, err = queryContext(ctx, c.db, `
+			SELECT INDEX_NAME, NON_UNIQUE, COLUMN_NAME
+			FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE())
+			  AND TABLE_NAME   = ?
+			ORDER BY INDEX_NAME, SEQ_IN_INDEX
+		`, schema, tbl)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("indexes %s: %w", table, err)
 	}
@@ -352,7 +395,11 @@ func (c *mysqlClient) Indexes(ctx context.Context, table string) ([]Index, error
 		var idxType sql.NullString
 		var isVisible sql.NullString
 		var expression sql.NullString
-		if err := rows.Scan(&name, &nonUnique, &col, &idxType, &isVisible, &expression); err != nil {
+		if rich {
+			if err := rows.Scan(&name, &nonUnique, &col, &idxType, &isVisible, &expression); err != nil {
+				return nil, err
+			}
+		} else if err := rows.Scan(&name, &nonUnique, &col); err != nil {
 			return nil, err
 		}
 		p, ok := byName[name]
@@ -640,8 +687,6 @@ func (c *mysqlClient) TableDetail(ctx context.Context, table string) (TableDetai
 		if dataLen.Valid && indexLen.Valid {
 			total := dataLen.Int64 + indexLen.Int64
 			part.TotalBytes = &total
-		} else if dataLen.Valid {
-			part.TotalBytes = &dataLen.Int64
 		}
 		partitioning.Partitions = append(partitioning.Partitions, part)
 	}

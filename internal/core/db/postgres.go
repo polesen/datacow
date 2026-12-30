@@ -588,7 +588,7 @@ func (c *postgresClient) TableDetail(ctx context.Context, table string) (TableDe
 			partitioning := &Partitioning{Method: method, Expression: expr}
 			partRows, err := queryContext(ctx, c.db, `
 				SELECT child.relname,
-				       pg_get_expr(child.relpartbound, child.oid),
+				       coalesce(pg_get_expr(child.relpartbound, child.oid), ''),
 				       child.reltuples,
 				       pg_total_relation_size(child.oid)
 				FROM pg_inherits inh
