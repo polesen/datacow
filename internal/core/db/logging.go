@@ -13,6 +13,7 @@ var (
 	_ TableSizesProvider  = (*LoggingClient)(nil)
 	_ QueryColumnProvider = (*LoggingClient)(nil)
 	_ RowStreamer         = (*LoggingClient)(nil)
+	_ ServerInfoProvider  = (*LoggingClient)(nil)
 )
 
 // LoggingClient wraps a db.Client and logs all calls to a QueryLog.
@@ -224,4 +225,15 @@ func kindFromSQL(sql string) QueryKind {
 		return QueryKindSystem
 	}
 	return QueryKindUser
+}
+
+func (c *LoggingClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	provider, ok := c.inner.(ServerInfoProvider)
+	if !ok {
+		return ServerInfo{}, fmt.Errorf("server info not available for this database")
+	}
+	ctx, id := c.log.begin(ctx, "server info", "", QueryKindSystem)
+	info, err := provider.ServerInfo(ctx)
+	c.log.end(id, 0, err)
+	return info, err
 }

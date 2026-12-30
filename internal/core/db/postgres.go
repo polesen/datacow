@@ -19,6 +19,7 @@ var (
 	_ TableSizesProvider  = (*postgresClient)(nil)
 	_ QueryColumnProvider = (*postgresClient)(nil)
 	_ RowStreamer         = (*postgresClient)(nil)
+	_ ServerInfoProvider  = (*postgresClient)(nil)
 )
 
 type postgresClient struct {
@@ -548,4 +549,80 @@ func (c *postgresClient) TableSizes(ctx context.Context) (map[string]int64, erro
 		return nil, fmt.Errorf("table sizes: %w", err)
 	}
 	return sizes, nil
+}
+
+// ServerInfo reads the server's own catalog rows. Every query is a static
+// string and read-only safe.
+func (c *postgresClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	info := ServerInfo{Variant: "PostgreSQL"}
+
+	row := queryRowContext(ctx, c.db, `
+		SELECT
+			(SELECT setting FROM pg_settings WHERE name = 'server_version'),
+			current_database(),
+			current_user::text,
+			(SELECT setting FROM pg_settings WHERE name = 'TimeZone')
+	`)
+	var version, database, user, timezone sql.NullString
+	if err := row.Scan(&version, &database, &user, &timezone); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info: %w", err)
+	}
+	info.Version = version.String
+	info.Database = database.String
+	info.CurrentUser = user.String
+	info.TimeZone = timezone.String
+
+	encRow := queryRowContext(ctx, c.db, `
+		SELECT pg_encoding_to_char(d.encoding), d.datcollate
+		FROM pg_database d
+		WHERE d.datname = current_database()
+	`)
+	var encoding, collation sql.NullString
+	if err := encRow.Scan(&encoding, &collation); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info encoding: %w", err)
+	}
+	info.Encoding = encoding.String
+	info.Collation = collation.String
+
+	extRows, err := queryContext(ctx, c.db, `
+		SELECT e.extname, e.extversion, coalesce(obj_description(e.oid, 'pg_extension'), '')
+		FROM pg_extension e
+		ORDER BY e.extname
+	`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	}
+	defer func() { _ = extRows.Close() }()
+	for extRows.Next() {
+		var ext ServerExtension
+		if err := extRows.Scan(&ext.Name, &ext.Version, &ext.Description); err != nil {
+			return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+		}
+		info.Extensions = append(info.Extensions, ext)
+	}
+	if err := extRows.Err(); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	}
+	_ = extRows.Close()
+
+	setRows, err := queryContext(ctx, c.db, `
+		SELECT name, setting, coalesce(unit, '')
+		FROM pg_settings
+		ORDER BY name
+	`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	defer func() { _ = setRows.Close() }()
+	for setRows.Next() {
+		setting := ServerSetting{Scope: SettingScopeServer}
+		if err := setRows.Scan(&setting.Name, &setting.Value, &setting.Unit); err != nil {
+			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+		}
+		info.Settings = append(info.Settings, setting)
+	}
+	if err := setRows.Err(); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	return info, nil
 }

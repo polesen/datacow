@@ -15,6 +15,7 @@ type schemaOnlyFake struct {
 	pk      []string
 	stats   TableStats
 	sizes   map[string]int64
+	info    ServerInfo
 	closed  bool
 }
 
@@ -51,6 +52,10 @@ func (f *schemaOnlyFake) TableStats(_ context.Context, _ string) (TableStats, er
 
 func (f *schemaOnlyFake) TableSizes(_ context.Context) (map[string]int64, error) {
 	return f.sizes, nil
+}
+
+func (f *schemaOnlyFake) ServerInfo(_ context.Context) (ServerInfo, error) {
+	return f.info, nil
 }
 
 func TestSchemaOnlyClient_RefusesRowData(t *testing.T) {
@@ -293,5 +298,25 @@ func TestSchemaOnlyClient_ChainThroughLoggingAndRateLimitPacesOnce(t *testing.T)
 	}
 	if elapsed >= 200*time.Millisecond {
 		t.Errorf("chain IntrospectSchema took %v, want well under per-table pacing at 50ms", elapsed)
+	}
+}
+
+func TestSchemaOnlyClient_ServerInfoDelegates(t *testing.T) {
+	inner := &schemaOnlyFake{info: ServerInfo{Version: "16.4", Variant: "PostgreSQL", Database: "app"}}
+	client := NewSchemaOnlyClient(inner)
+
+	info, err := client.ServerInfo(context.Background())
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if info.Version != "16.4" || info.Database != "app" {
+		t.Errorf("ServerInfo = %+v, want PostgreSQL 16.4 database app", info)
+	}
+}
+
+func TestSchemaOnlyClient_ServerInfoUnsupportedInner(t *testing.T) {
+	client := NewSchemaOnlyClient(&bareClient{inner: &schemaOnlyFake{}})
+	if _, err := client.ServerInfo(context.Background()); err == nil || err.Error() != "server info not available for this database" {
+		t.Errorf("ServerInfo error = %v, want server info not available for this database", err)
 	}
 }

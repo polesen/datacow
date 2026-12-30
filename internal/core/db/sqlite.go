@@ -20,6 +20,7 @@ var (
 	_ TableSizesProvider  = (*sqliteClient)(nil)
 	_ QueryColumnProvider = (*sqliteClient)(nil)
 	_ RowStreamer         = (*sqliteClient)(nil)
+	_ ServerInfoProvider  = (*sqliteClient)(nil)
 )
 
 // ErrSQLiteMemory rejects in-memory databases. The driver opens one database
@@ -507,4 +508,110 @@ func (c *sqliteClient) Dialect() Dialect { return DialectSQLite }
 
 func (c *sqliteClient) Close() error {
 	return c.db.Close()
+}
+
+// ServerInfo reads the database file and the compiled-in defaults with
+// read-form pragmas only. Every query is a static string, so nothing here
+// can change pragma state on the read-only connection.
+func (c *sqliteClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	info := ServerInfo{Variant: "SQLite"}
+
+	version, err := sqliteScalarPragma(ctx, c.db, `SELECT sqlite_version()`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info version: %w", err)
+	}
+	info.Version = version
+
+	file, err := sqliteScalarPragma(ctx, c.db, `
+		SELECT file FROM pragma_database_list WHERE name = 'main'
+	`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info database: %w", err)
+	}
+	info.Database = file
+
+	encoding, err := sqliteScalarPragma(ctx, c.db, `PRAGMA encoding`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info encoding: %w", err)
+	}
+	info.Encoding = encoding
+
+	compileRows, err := queryContext(ctx, c.db, `SELECT compile_options FROM pragma_compile_options`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	for compileRows.Next() {
+		var option string
+		if err := compileRows.Scan(&option); err != nil {
+			_ = compileRows.Close()
+			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+		}
+		info.Settings = append(info.Settings, ServerSetting{Name: option, Scope: SettingScopeCompile})
+	}
+	if err := compileRows.Err(); err != nil {
+		_ = compileRows.Close()
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	_ = compileRows.Close()
+
+	for _, pragma := range []struct{ name, query string }{
+		{name: "encoding", query: `PRAGMA encoding`},
+		{name: "page_size", query: `PRAGMA page_size`},
+		{name: "page_count", query: `PRAGMA page_count`},
+		{name: "journal_mode", query: `PRAGMA journal_mode`},
+		{name: "user_version", query: `PRAGMA user_version`},
+		{name: "application_id", query: `PRAGMA application_id`},
+	} {
+		value, err := sqliteScalarPragma(ctx, c.db, pragma.query)
+		if err != nil {
+			return ServerInfo{}, fmt.Errorf("server info setting %s: %w", pragma.name, err)
+		}
+		info.Settings = append(info.Settings, ServerSetting{Name: pragma.name, Value: value, Scope: SettingScopeDatabase})
+	}
+	sortServerSettings(info.Settings)
+
+	moduleRows, err := queryContext(ctx, c.db, `SELECT name FROM pragma_module_list ORDER BY name`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	}
+	defer func() { _ = moduleRows.Close() }()
+	for moduleRows.Next() {
+		var name string
+		if err := moduleRows.Scan(&name); err != nil {
+			return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+		}
+		info.Extensions = append(info.Extensions, ServerExtension{Name: name})
+	}
+	if err := moduleRows.Err(); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info extensions: %w", err)
+	}
+	return info, nil
+}
+
+// sqliteScalarPragma runs one static read-form pragma or scalar query and
+// returns its first column as a string. The query is always a literal at
+// the call site.
+func sqliteScalarPragma(ctx context.Context, db *sql.DB, query string) (string, error) {
+	rows, err := queryContext(ctx, db, query)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return "", rows.Err()
+	}
+	var value any
+	if err := rows.Scan(&value); err != nil {
+		return "", err
+	}
+	switch v := value.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return v, nil
+	case []byte:
+		return string(v), nil
+	default:
+		return fmt.Sprint(v), nil
+	}
 }

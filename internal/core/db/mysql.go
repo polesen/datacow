@@ -18,6 +18,7 @@ var (
 	_ TableSizesProvider  = (*mysqlClient)(nil)
 	_ QueryColumnProvider = (*mysqlClient)(nil)
 	_ RowStreamer         = (*mysqlClient)(nil)
+	_ ServerInfoProvider  = (*mysqlClient)(nil)
 )
 
 type mysqlClient struct {
@@ -602,4 +603,143 @@ func (c *mysqlClient) TableSizes(ctx context.Context) (map[string]int64, error) 
 		return nil, fmt.Errorf("table sizes: %w", err)
 	}
 	return sizes, nil
+}
+
+// ServerInfo reads the server's own variables and catalog rows. Every query
+// is a static string and read-only safe. Extensions map MySQL storage
+// engines (everything not DISABLED) and active plugins onto the one
+// ServerExtension shape; neither catalog reports a per-item version, so
+// Version stays empty for them and the catalog comment or description
+// becomes Description.
+func (c *mysqlClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
+	info := ServerInfo{Variant: "MySQL"}
+
+	row := queryRowContext(ctx, c.db, `
+		SELECT @@global.version, @@global.version_comment, DATABASE(), CURRENT_USER(),
+			@@session.time_zone, @@system_time_zone,
+			@@character_set_database, @@collation_database
+	`)
+	var version, comment, database, user, timezone, systemTimezone, encoding, collation sql.NullString
+	if err := row.Scan(&version, &comment, &database, &user, &timezone, &systemTimezone, &encoding, &collation); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info: %w", err)
+	}
+	info.Version = version.String
+	if strings.Contains(strings.ToLower(comment.String), "mariadb") {
+		info.Variant = "MariaDB"
+	}
+	info.Database = database.String
+	info.CurrentUser = user.String
+	info.TimeZone = timezone.String
+	info.SystemTimeZone = systemTimezone.String
+	info.Encoding = encoding.String
+	info.Collation = collation.String
+
+	setRows, err := queryContext(ctx, c.db, `SHOW GLOBAL VARIABLES`)
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	defer func() { _ = setRows.Close() }()
+	for setRows.Next() {
+		var name string
+		var value any
+		if err := setRows.Scan(&name, &value); err != nil {
+			return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+		}
+		info.Settings = append(info.Settings, ServerSetting{
+			Name:  name,
+			Value: serverSettingValue(value),
+			Scope: SettingScopeGlobal,
+		})
+	}
+	if err := setRows.Err(); err != nil {
+		return ServerInfo{}, fmt.Errorf("server info settings: %w", err)
+	}
+	_ = setRows.Close()
+	sortServerSettings(info.Settings)
+
+	engines, err := c.mysqlEngineExtensions(ctx)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	plugins, err := c.mysqlPluginExtensions(ctx)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	seen := map[string]bool{}
+	for _, ext := range append(engines, plugins...) {
+		if seen[ext.Name] {
+			continue
+		}
+		seen[ext.Name] = true
+		info.Extensions = append(info.Extensions, ext)
+	}
+	sortServerExtensions(info.Extensions)
+	return info, nil
+}
+
+func (c *mysqlClient) mysqlEngineExtensions(ctx context.Context) ([]ServerExtension, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT ENGINE, COMMENT
+		FROM information_schema.ENGINES
+		WHERE SUPPORT <> 'DISABLED'
+		ORDER BY ENGINE
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("server info extensions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ServerExtension
+	for rows.Next() {
+		var ext ServerExtension
+		var comment sql.NullString
+		if err := rows.Scan(&ext.Name, &comment); err != nil {
+			return nil, fmt.Errorf("server info extensions: %w", err)
+		}
+		ext.Description = comment.String
+		out = append(out, ext)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("server info extensions: %w", err)
+	}
+	return out, nil
+}
+
+func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtension, error) {
+	rows, err := queryContext(ctx, c.db, `
+		SELECT PLUGIN_NAME, PLUGIN_DESCRIPTION
+		FROM information_schema.PLUGINS
+		WHERE PLUGIN_STATUS = 'ACTIVE'
+		ORDER BY PLUGIN_NAME
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("server info extensions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ServerExtension
+	for rows.Next() {
+		var ext ServerExtension
+		var description sql.NullString
+		if err := rows.Scan(&ext.Name, &description); err != nil {
+			return nil, fmt.Errorf("server info extensions: %w", err)
+		}
+		ext.Description = description.String
+		out = append(out, ext)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("server info extensions: %w", err)
+	}
+	return out, nil
+}
+
+func serverSettingValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	default:
+		return fmt.Sprint(x)
+	}
 }

@@ -452,3 +452,41 @@ func TestLoggingClient_IntrospectSchemaPerTable(t *testing.T) {
 		t.Errorf("labels: got %v, want %v", labels, want)
 	}
 }
+
+type serverInfoStub struct {
+	*stubClient
+	info ServerInfo
+}
+
+func (s *serverInfoStub) ServerInfo(_ context.Context) (ServerInfo, error) {
+	return s.info, nil
+}
+
+func TestLoggingClient_ServerInfo(t *testing.T) {
+	stub := &serverInfoStub{
+		stubClient: &stubClient{},
+		info:       ServerInfo{Version: "16.4", Variant: "PostgreSQL"},
+	}
+	ql := NewQueryLog()
+	lc := NewLoggingClient(stub, ql)
+
+	info, err := lc.ServerInfo(context.Background())
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if info.Version != "16.4" {
+		t.Errorf("Version = %q, want 16.4", info.Version)
+	}
+	_, history := ql.Snapshot()
+	if len(history) != 1 {
+		t.Fatalf("want 1 history entry, got %d", len(history))
+	}
+	if history[0].Kind != QueryKindSystem || history[0].Label != "server info" {
+		t.Errorf("history entry = %+v, want a system server info entry", history[0])
+	}
+
+	unsupported := NewLoggingClient(&stubClient{}, NewQueryLog())
+	if _, err := unsupported.ServerInfo(context.Background()); err == nil || err.Error() != "server info not available for this database" {
+		t.Errorf("ServerInfo unsupported error = %v, want server info not available for this database", err)
+	}
+}
