@@ -97,13 +97,17 @@ datasources:
 }
 
 func TestCheckConfig_DefaultSearchFindsUserConfig(t *testing.T) {
-	xdgRoot := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", xdgRoot)
-	// The working directory has no ./datacow.yaml, so the user config is the
-	// first default location that qualifies.
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	path := filepath.Join(xdgRoot, "datacow", "config.yaml")
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Skipf("no user config dir: %v", err)
+	}
+	path := filepath.Join(configDir, "datacow", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +143,12 @@ func TestCheckConfig_ConnectionStringReportsNone(t *testing.T) {
 }
 
 func TestCheckConfig_NoFileReportsSearched(t *testing.T) {
-	xdgRoot := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", xdgRoot)
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+	t.Setenv("APPDATA", filepath.Join(root, "appdata"))
 	t.Chdir(t.TempDir())
 
-	// Compute the expected search list from os.UserConfigDir directly. On
-	// Unix-like systems UserConfigDir honours XDG_CONFIG_HOME.
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		t.Skipf("no user config dir: %v", err)

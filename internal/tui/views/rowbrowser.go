@@ -1071,9 +1071,6 @@ func (m RowBrowserModel) savePerspectiveCmd(name string) tea.Cmd {
 	}
 }
 
-// resolveSavePath determines the config file path to write to.
-// It tries configPath first, then the per-user config path from
-// config.UserConfigPath, then ./datacow.yaml.
 func resolveSavePath(configPath string) (string, error) {
 	if configPath != "" {
 		return configPath, nil

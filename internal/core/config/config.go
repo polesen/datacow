@@ -540,8 +540,7 @@ func UserConfigPath() (string, error) {
 // DefaultPaths returns the search order for config files: ./datacow.yaml in
 // the working directory first, then the per-user config path from
 // UserConfigPath. The user entry is omitted when the OS provides no user
-// config directory. The previous home-directory user path is replaced, not
-// kept as a read fallback.
+// config directory.
 func DefaultPaths() []string {
 	paths := []string{"./datacow.yaml"}
 	if userPath, err := UserConfigPath(); err == nil {

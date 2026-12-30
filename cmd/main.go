@@ -223,9 +223,6 @@ func expandHome(path string) (string, error) {
 	return filepath.Join(home, strings.TrimPrefix(path, "~")), nil
 }
 
-// configSearchOrderText renders where a config file can be placed, in search
-// order. The default paths come from config.DefaultPaths so every surface
-// shows the same list.
 func configSearchOrderText() string {
 	var b strings.Builder
 	b.WriteString("config search order:\n")

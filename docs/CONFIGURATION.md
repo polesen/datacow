@@ -21,8 +21,8 @@ datacow looks for, in order:
    - Windows: `%APPDATA%\datacow\config.yaml`
 
 Without `--config`, the first file that contains a datasource or a dataset wins.
-There is no fallback to the previous user config location; move a config there
-if you have one. datacow writes the file with mode `0600`.
+There is no fallback to `~/.datacow/config.yaml`; move a config from there if
+you have one. datacow writes the file with mode `0600`.
 
 ## Generating a starter file
 
