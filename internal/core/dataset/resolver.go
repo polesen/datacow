@@ -44,7 +44,7 @@ func (r *Resolver) Resolve(ctx context.Context) ([]Dataset, error) {
 	auto := make([]Dataset, len(entries))
 	autoIdx := make(map[string]int, len(entries))
 	for i, e := range entries {
-		auto[i] = Dataset{Name: e.Name, Table: e.Name, Kind: kindFromTableKind(e.Kind)}
+		auto[i] = Dataset{Name: e.Name, Description: e.Description, Table: e.Name, Kind: kindFromTableKind(e.Kind)}
 		autoIdx[e.Name] = i
 	}
 
@@ -66,13 +66,16 @@ func (r *Resolver) Resolve(ctx context.Context) ([]Dataset, error) {
 		// Merge its perspectives into the auto-discovered slot; skip the redundant parent.
 		if cd.SQL == "" && cd.Table != "" && cd.Name == cd.Table {
 			if idx, ok := autoIdx[cd.Table]; ok {
+				if desc := effectiveDescription(cd); desc != "" {
+					auto[idx].Description = desc
+				}
 				for _, p := range cd.Perspectives {
 					extraPerspectives[idx] = append(extraPerspectives[idx], perspectiveFromConfig(cd, p))
 				}
 				continue
 			}
 		}
-		configEntries = append(configEntries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: k, Variables: variablesFromConfig(cd.Variables)})
+		configEntries = append(configEntries, Dataset{Name: cd.Name, Description: effectiveDescription(cd), Table: cd.Table, SQL: cd.SQL, Kind: k, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
 			configEntries = append(configEntries, perspectiveFromConfig(cd, p))
 		}
@@ -103,6 +106,7 @@ func perspectiveFromConfig(cd config.DatasetConfig, p config.PerspectiveConfig) 
 	}
 	return Dataset{
 		Name:        p.Name,
+		Description: effectiveDescription(cd),
 		Table:       cd.Table,
 		Kind:        KindPerspective,
 		ParentTable: cd.Table,

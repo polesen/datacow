@@ -15,6 +15,7 @@ const (
 // Dataset represents a named view of data — either a plain table or a saved SQL query.
 type Dataset struct {
 	Name        string
+	Description string // effective description: authored YAML text, then SQL preamble, then catalog comment; "" = none
 	Table       string // set for auto-discovered or named table datasets
 	SQL         string // set for custom SQL query datasets
 	Kind        Kind

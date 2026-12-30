@@ -81,7 +81,7 @@ func Lookup(ctx context.Context, client db.Client, configDatasets []config.Datas
 	var tableMatches []Dataset
 	for _, e := range entries {
 		if e.Name == name {
-			tableMatches = append(tableMatches, Dataset{Name: e.Name, Table: e.Name, Kind: kindFromTableKind(e.Kind)})
+			tableMatches = append(tableMatches, Dataset{Name: e.Name, Description: e.Description, Table: e.Name, Kind: kindFromTableKind(e.Kind)})
 		}
 	}
 	if len(tableMatches) > 0 {
@@ -122,7 +122,7 @@ func scopedEntries(configDatasets []config.DatasetConfig, datasource string) ([]
 		if cd.SQL != "" {
 			kind = KindDataset
 		}
-		entries = append(entries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: kind, Variables: variablesFromConfig(cd.Variables)})
+		entries = append(entries, Dataset{Name: cd.Name, Description: effectiveDescription(cd), Table: cd.Table, SQL: cd.SQL, Kind: kind, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
 			perspectives = append(perspectives, perspectiveFromConfig(cd, p))
 		}
