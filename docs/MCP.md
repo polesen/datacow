@@ -75,8 +75,8 @@ Phase 1 exposes four tools:
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_datasets` | none | Every addressable dataset with its kind and backing table |
-| `describe_dataset` | `name` | Columns, primary key, indexes, outbound foreign keys, and tables that reference this one |
+| `list_datasets` | none | Every addressable dataset with its kind, backing table, and description when one is known |
+| `describe_dataset` | `name` | Description when known, columns, primary key, indexes, outbound foreign keys, and tables that reference this one. A saved SQL dataset also returns its `sql` text |
 | `query_dataset` | `name`, `page`, `pageSize`, `filters`, `sort`, `columns`, `params` | One page of rows plus pagination totals |
 | `table_stats` | `name` | Row estimate, byte sizes, and other catalog statistics for a table-backed dataset |
 
@@ -211,6 +211,52 @@ Do not put credentials or secrets in `description:`. The server sends the
 text to the MCP client in `tools/list`, so the host and the model can read
 it.
 
+### Tell the model what each dataset holds
+
+Set `description:` on a dataset in config, one or two sentences on what the
+dataset contains and when to use it. The server returns it per dataset in
+`list_datasets` and `describe_dataset`, so the model can choose between
+datasets that look alike by name and columns alone.
+
+```yaml
+datasets:
+  - name: shipped_last_week
+    datasource: production
+    description: Orders shipped in the last week, by region.
+    sql: SELECT * FROM orders WHERE shipped_at > now() - interval '7 days'
+```
+
+A SQL dataset may carry the same text as a comment at the top of its SQL
+instead. This is the only place a discovered `queries_dir:` dataset can hold
+one, because it has no YAML entry:
+
+```sql
+-- description: Orders shipped in the last week, by region.
+SELECT * FROM orders WHERE shipped_at > now() - interval '7 days'
+```
+
+Several `-- description:` lines join with one space. The comment stays in
+the SQL that runs. A `:variable` named only inside it is not a query
+variable.
+
+When more than one source offers text, the first one wins:
+
+1. `description:` in YAML.
+2. The `-- description:` preamble.
+3. The catalog comment on the backing table (`COMMENT ON` in Postgres, the
+   table comment in MySQL). SQLite tables carry none.
+
+A perspective carries its parent dataset's description. In schema-only mode
+`list_datasets` still carries descriptions, while describing a saved SQL
+dataset still fails because it needs a probe query.
+
+`describe_dataset` on a saved SQL dataset also returns the dataset's `sql`
+text verbatim. The model can read its `:variables` and filters from the
+text instead of guessing. No tool accepts SQL as input, and nothing the
+server returns is ever executed. The text goes to the MCP client, so keep
+secrets and credentials out of saved SQL and descriptions, as with the
+datasource description above.
+
 ## Skills extension (Beta)
 
 The server also declares the MCP skills extension
@@ -245,7 +291,9 @@ next to it for harnesses that read skills from disk instead.
 1. No raw SQL tool. A `run_sql` tool would bypass the executor whitelist and
    the parameter binding. It would also change the product boundary. Datacow
    users navigate and filter. They do not write SQL. Configured SQL datasets
-   stay available because an owner authored them in config.
+   stay available because an owner authored them in config. `describe_dataset`
+   returns that authored text so the model can read it. Returning text is not
+   executing it, and no tool input accepts SQL.
 2. Tool input schemas are guidance for the model, not validation. The server
    validates at its boundary, then core validates again. Column names must
    exist in the dataset schema. Filter values travel as parameters.
