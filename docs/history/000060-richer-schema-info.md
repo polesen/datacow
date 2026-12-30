@@ -1,10 +1,7 @@
 # Richer per-table schema detail in describe, wherever the catalog has it
 
-- **slug:** `richer-schema-info` · **branch:** `story/richer-schema-info` · **depends on:** none
-- **size:** M — one session. The shape follows the existing optional-provider
-  pattern (`StatsProvider`, `ServerInfoProvider`); the work is one catalog
-  query per driver plus DTO fields on three surfaces.
-- **touches:** core | tui | docs
+- **Shipped:** 2026-12-30
+- **PR:** [#155](https://github.com/polesen/datacow/pull/155)
 
 > **TL;DR** — `datacow schema describe` and the MCP `describe_dataset` tool
 > now also report the static facts a catalog carries about a table: storage
