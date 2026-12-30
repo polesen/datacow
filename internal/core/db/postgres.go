@@ -20,6 +20,7 @@ var (
 	_ QueryColumnProvider = (*postgresClient)(nil)
 	_ RowStreamer         = (*postgresClient)(nil)
 	_ ServerInfoProvider  = (*postgresClient)(nil)
+	_ TableDetailProvider = (*postgresClient)(nil)
 )
 
 type postgresClient struct {
@@ -248,15 +249,20 @@ func (c *postgresClient) introspectForeignKeys(ctx context.Context) (map[string]
 func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]Index, error) {
 	rows, err := queryContext(ctx, c.db, `
 		SELECT n.nspname AS table_schema, t.relname AS table_name, i.relname AS index_name,
-		       ix.indisunique AS is_unique, a.attname AS column_name
+		       ix.indisunique AS is_unique, a.attname AS column_name,
+		       am.amname AS index_type,
+		       pg_get_expr(ix.indexprs, ix.indrelid) AS expression,
+		       pg_get_expr(ix.indpred, ix.indrelid) AS predicate
 		FROM pg_class t
 		JOIN pg_namespace n ON n.oid = t.relnamespace
 		JOIN pg_index ix ON ix.indrelid = t.oid
 		JOIN pg_class i ON i.oid = ix.indexrelid
-		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+		JOIN pg_am am ON am.oid = i.relam
+		JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
 		WHERE n.nspname <> 'information_schema'
 		  AND n.nspname NOT LIKE 'pg_%'
-		ORDER BY n.nspname, t.relname, i.relname, array_position(ix.indkey, a.attnum)
+		ORDER BY n.nspname, t.relname, i.relname, k.ord
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("introspect indexes: %w", err)
@@ -265,12 +271,16 @@ func (c *postgresClient) introspectIndexes(ctx context.Context) (map[string][]In
 
 	b := &indexBuilder{}
 	for rows.Next() {
-		var schema, table, name, column string
+		var schema, table, name string
 		var unique bool
-		if err := rows.Scan(&schema, &table, &name, &unique, &column); err != nil {
+		var column, idxType, expression, predicate sql.NullString
+		if err := rows.Scan(&schema, &table, &name, &unique, &column, &idxType, &expression, &predicate); err != nil {
 			return nil, err
 		}
-		b.add(pgTableKey(schema, table), name, unique, column)
+		idx := Index{Name: name, Unique: unique, Type: idxType.String, Expression: expression.String, Predicate: predicate.String}
+		partial := predicate.Valid && predicate.String != ""
+		idx.Partial = &partial
+		b.addDetail(pgTableKey(schema, table), idx, column.String)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -285,12 +295,17 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 			i.relname                       AS index_name,
 			ix.indisunique                  AS is_unique,
 			a.attname                       AS column_name,
-			array_position(ix.indkey, a.attnum) AS ord
+			am.amname                       AS index_type,
+			pg_get_expr(ix.indexprs, ix.indrelid) AS expression,
+			pg_get_expr(ix.indpred, ix.indrelid) AS predicate,
+			k.ord                           AS ord
 		FROM pg_class t
 		JOIN pg_namespace n  ON n.oid = t.relnamespace
 		JOIN pg_index ix     ON ix.indrelid = t.oid
 		JOIN pg_class i      ON i.oid = ix.indexrelid
-		JOIN pg_attribute a  ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+		JOIN pg_am am        ON am.oid = i.relam
+		JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
 		WHERE n.nspname = $1
 		  AND t.relname = $2
 		ORDER BY i.relname, ord
@@ -301,25 +316,31 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 	defer func() { _ = rows.Close() }()
 
 	type partial struct {
-		unique bool
-		cols   []string
+		idx  Index
+		cols []string
 	}
 	byName := map[string]*partial{}
 	var order []string
 	for rows.Next() {
-		var name, col string
+		var name string
 		var unique bool
+		var col, idxType, expression, predicate sql.NullString
 		var ord int
-		if err := rows.Scan(&name, &unique, &col, &ord); err != nil {
+		if err := rows.Scan(&name, &unique, &col, &idxType, &expression, &predicate, &ord); err != nil {
 			return nil, err
 		}
 		p, ok := byName[name]
 		if !ok {
-			p = &partial{unique: unique}
+			idx := Index{Name: name, Unique: unique, Type: idxType.String, Expression: expression.String, Predicate: predicate.String}
+			isPartial := predicate.Valid && predicate.String != ""
+			idx.Partial = &isPartial
+			p = &partial{idx: idx}
 			byName[name] = p
 			order = append(order, name)
 		}
-		p.cols = append(p.cols, col)
+		if col.Valid {
+			p.cols = append(p.cols, col.String)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -327,7 +348,8 @@ func (c *postgresClient) Indexes(ctx context.Context, table string) ([]Index, er
 	out := make([]Index, 0, len(order))
 	for _, name := range order {
 		p := byName[name]
-		out = append(out, Index{Name: name, Columns: p.cols, Unique: p.unique})
+		p.idx.Columns = p.cols
+		out = append(out, p.idx)
 	}
 	return out, nil
 }
@@ -480,7 +502,7 @@ func (c *postgresClient) TableStats(ctx context.Context, table string) (TableSta
 		LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
 		WHERE n.nspname = $1
 		  AND c.relname = $2
-		  AND c.relkind = 'r'
+		  AND c.relkind IN ('r', 'p')
 	`, schema, tbl)
 
 	var rowEst int64
@@ -516,6 +538,92 @@ func (c *postgresClient) TableStats(ctx context.Context, table string) (TableSta
 		stats.LastAnalyzed = &t
 	}
 	return stats, nil
+}
+
+func (c *postgresClient) TableDetail(ctx context.Context, table string) (TableDetailInfo, error) {
+	schema, tbl := pgSplitTable(table)
+	row := queryRowContext(ctx, c.db, `
+		SELECT coalesce(am.amname, ''), coalesce(ts.spcname, '')
+		FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		LEFT JOIN pg_am am ON am.oid = c.relam
+		LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace
+		WHERE n.nspname = $1
+		  AND c.relname = $2
+		  AND c.relkind IN ('r', 'p')
+	`, schema, tbl)
+	var info TableDetailInfo
+	if err := row.Scan(&info.AccessMethod, &info.Tablespace); err != nil {
+		if err == sql.ErrNoRows {
+			return TableDetailInfo{}, fmt.Errorf("table not found: %s", table)
+		}
+		return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+	}
+
+	partRow := queryRowContext(ctx, c.db, `
+		SELECT pt.partstrat,
+		       coalesce(pg_get_expr(pt.partexprs, pt.partrelid), '') AS expr,
+		       coalesce((
+		           SELECT string_agg(a.attname, ', ' ORDER BY u.ord)
+		           FROM unnest(pt.partattrs) WITH ORDINALITY AS u(attnum, ord)
+		           JOIN pg_attribute a ON a.attrelid = pt.partrelid AND a.attnum = u.attnum
+		       ), '') AS key_columns
+		FROM pg_partitioned_table pt
+		JOIN pg_class c ON c.oid = pt.partrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1
+		  AND c.relname = $2
+	`, schema, tbl)
+	var partstrat, expr, keyColumns string
+	err := partRow.Scan(&partstrat, &expr, &keyColumns)
+	if err != nil && err != sql.ErrNoRows {
+		return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+	}
+	if err == nil {
+		method := map[string]string{"r": "RANGE", "l": "LIST", "h": "HASH"}[partstrat]
+		if method != "" {
+			if expr == "" {
+				expr = keyColumns
+			}
+			partitioning := &Partitioning{Method: method, Expression: expr}
+			partRows, err := queryContext(ctx, c.db, `
+				SELECT child.relname,
+				       coalesce(pg_get_expr(child.relpartbound, child.oid), ''),
+				       child.reltuples,
+				       pg_total_relation_size(child.oid)
+				FROM pg_inherits inh
+				JOIN pg_class child ON child.oid = inh.inhrelid
+				JOIN pg_class parent ON parent.oid = inh.inhparent
+				JOIN pg_namespace n ON n.oid = parent.relnamespace
+				WHERE n.nspname = $1
+				  AND parent.relname = $2
+				ORDER BY child.relname
+			`, schema, tbl)
+			if err != nil {
+				return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+			}
+			defer func() { _ = partRows.Close() }()
+			for partRows.Next() {
+				var name, bound string
+				var reltuples float64
+				var totalBytes int64
+				if err := partRows.Scan(&name, &bound, &reltuples, &totalBytes); err != nil {
+					return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+				}
+				part := Partition{Name: name, Description: bound, TotalBytes: &totalBytes}
+				if reltuples >= 0 {
+					v := int64(reltuples)
+					part.RowEstimate = &v
+				}
+				partitioning.Partitions = append(partitioning.Partitions, part)
+			}
+			if err := partRows.Err(); err != nil {
+				return TableDetailInfo{}, fmt.Errorf("table detail %s: %w", table, err)
+			}
+			info.Partitioning = partitioning
+		}
+	}
+	return info, nil
 }
 
 // TableSizes returns pg_total_relation_size for every table and partitioned

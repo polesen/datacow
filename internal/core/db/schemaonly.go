@@ -18,6 +18,7 @@ var (
 	_ TableSizesProvider  = (*SchemaOnlyClient)(nil)
 	_ RowStreamer         = (*SchemaOnlyClient)(nil)
 	_ ServerInfoProvider  = (*SchemaOnlyClient)(nil)
+	_ TableDetailProvider = (*SchemaOnlyClient)(nil)
 )
 
 // SchemaOnlyClient wraps a Client and refuses every row-returning call with
@@ -130,6 +131,14 @@ func (c *SchemaOnlyClient) TableSizes(ctx context.Context) (map[string]int64, er
 		return nil, fmt.Errorf("table sizes not available for this database")
 	}
 	return sp.TableSizes(ctx)
+}
+
+func (c *SchemaOnlyClient) TableDetail(ctx context.Context, table string) (TableDetailInfo, error) {
+	provider, ok := c.inner.(TableDetailProvider)
+	if !ok {
+		return TableDetailInfo{}, ErrTableDetailUnsupported
+	}
+	return provider.TableDetail(ctx, table)
 }
 
 func (c *SchemaOnlyClient) ServerInfo(ctx context.Context) (ServerInfo, error) {

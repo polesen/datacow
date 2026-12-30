@@ -18,6 +18,7 @@ type TableInfoModel struct {
 	theme     *style.Theme
 	tableName string
 	stats     *db.TableStats // nil = not yet loaded
+	detail    *db.TableDetailInfo
 	err       error
 	loading   bool
 	width     int
@@ -30,6 +31,8 @@ type TableInfoModel struct {
 type TableStatsLoadedMsg struct {
 	tableName string
 	stats     db.TableStats
+	detail    db.TableDetailInfo
+	hasDetail bool
 	err       error
 }
 
@@ -60,8 +63,24 @@ func (m TableInfoModel) Load(client db.Client, table string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		stats, err := sp.TableStats(ctx, table)
-		return TableStatsLoadedMsg{tableName: table, stats: stats, err: err}
+		if err != nil {
+			return TableStatsLoadedMsg{tableName: table, stats: stats, err: err}
+		}
+		msg := TableStatsLoadedMsg{tableName: table, stats: stats}
+		if detail, ok := fetchTableDetail(ctx, client, table); ok {
+			msg.detail = detail
+			msg.hasDetail = true
+		}
+		return msg
 	}
+}
+
+func fetchTableDetail(ctx context.Context, client db.Client, table string) (db.TableDetailInfo, bool) {
+	info, err := db.TableDetailFor(ctx, client, table)
+	if err != nil {
+		return db.TableDetailInfo{}, false
+	}
+	return info, true
 }
 
 // Update handles incoming messages.
@@ -74,6 +93,10 @@ func (m TableInfoModel) Update(msg tea.Msg) (TableInfoModel, tea.Cmd) {
 		} else {
 			s := msg.stats
 			m.stats = &s
+			if msg.hasDetail {
+				d := msg.detail
+				m.detail = &d
+			}
 		}
 	}
 	return m, nil
@@ -158,6 +181,51 @@ func (m TableInfoModel) View() string {
 		}
 		if s.NextAutoIncr != nil {
 			writeRow("Auto-increment", formatCount(*s.NextAutoIncr))
+		}
+
+		if m.detail != nil {
+			d := m.detail
+			shown := false
+			writeDetail := func(label, value string) {
+				if !shown {
+					sb.WriteString("\n")
+					shown = true
+				}
+				writeRow(label, value)
+			}
+			if d.Engine != "" && s.Engine == "" {
+				writeDetail("Engine", d.Engine)
+			}
+			if d.AccessMethod != "" {
+				writeDetail("Access method", d.AccessMethod)
+			}
+			if d.RowFormat != "" {
+				writeDetail("Row format", d.RowFormat)
+			}
+			if d.Collation != "" {
+				writeDetail("Collation", d.Collation)
+			}
+			if d.Tablespace != "" {
+				writeDetail("Tablespace", d.Tablespace)
+			}
+			if d.Partitioning != nil {
+				value := d.Partitioning.Method
+				if d.Partitioning.Expression != "" {
+					value += " (" + d.Partitioning.Expression + ")"
+				}
+				names := make([]string, 0, len(d.Partitioning.Partitions))
+				for _, p := range d.Partitioning.Partitions {
+					name := p.Name
+					if p.Subpartition != "" {
+						name += "/" + p.Subpartition
+					}
+					names = append(names, name)
+				}
+				if len(names) > 0 {
+					value += ": " + strings.Join(names, ", ")
+				}
+				writeDetail("Partitioning", value)
+			}
 		}
 	}
 

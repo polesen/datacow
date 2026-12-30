@@ -229,7 +229,7 @@ var screenVerifications = map[string]screenVerification{
 	"screenError":            {unit: "TestApp_ErrorScreen_NoConnection"},
 	"screenGoto":             {unit: "TestApp_GotoOverlay_OpensWithCtrlP"},
 	"screenHelp":             {e2e: "TestE2E_SmokeFlow"},
-	"screenTableInfo":        {unit: "TestApp_HelpReachableFromOverlayScreens"},
+	"screenTableInfo":        {e2e: "TestE2E_TableInfoDetail", unit: "TestApp_HelpReachableFromOverlayScreens"},
 	"screenServerInfo":       {e2e: "TestE2E_ServerInfo", unit: "TestApp_ServerInfo_OpensWithShiftI"},
 	"screenSQLEditor":        {unit: "TestAC_AC02_OpenFromRowBrowser"},
 	"screenPassword":         {unit: "TestAC_PasswordPrompt_NoCredential"},

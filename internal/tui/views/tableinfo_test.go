@@ -1,9 +1,11 @@
 package views_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/polesen/datacow/internal/core/db"
 	"github.com/polesen/datacow/internal/tui/style"
 	"github.com/polesen/datacow/internal/tui/views"
 )
@@ -81,6 +83,57 @@ func TestTableInfoModel_View_NotAvailable(t *testing.T) {
 	v := style.Plain(m.View())
 	if !strings.Contains(v, "statistics not available") {
 		t.Errorf("expected not-available message in view, got:\n%s", v)
+	}
+}
+
+type tableInfoStubClient struct {
+	*stubClient
+	detail db.TableDetailInfo
+}
+
+func (s *tableInfoStubClient) TableStats(_ context.Context, _ string) (db.TableStats, error) {
+	return db.TableStats{}, nil
+}
+
+func (s *tableInfoStubClient) TableDetail(_ context.Context, _ string) (db.TableDetailInfo, error) {
+	return s.detail, nil
+}
+
+func TestTableInfoModel_View_Detail(t *testing.T) {
+	m := views.NewTableInfoModel(testTheme())
+	m.SetSize(80, 24)
+	stub := &tableInfoStubClient{
+		stubClient: &stubClient{},
+		detail: db.TableDetailInfo{
+			Engine:       "MyISAM",
+			RowFormat:    "Dynamic",
+			Collation:    "utf8mb4_0900_ai_ci",
+			AccessMethod: "heap",
+			Tablespace:   "ts_data",
+			Partitioning: &db.Partitioning{
+				Method:     "RANGE",
+				Expression: "d",
+				Partitions: []db.Partition{{Name: "p2024"}, {Name: "p2025"}},
+			},
+		},
+	}
+	m, _ = m.Update(m.Load(stub, "orders")())
+	v := style.Plain(m.View())
+	for _, want := range []string{"MyISAM", "Dynamic", "utf8mb4_0900_ai_ci", "heap", "ts_data", "RANGE", "p2024", "p2025"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("view missing %q:\n%s", want, v)
+		}
+	}
+
+	empty := views.NewTableInfoModel(testTheme())
+	empty.SetSize(80, 24)
+	emptyStub := &tableInfoStubClient{stubClient: &stubClient{}}
+	empty, _ = empty.Update(empty.Load(emptyStub, "orders")())
+	v = style.Plain(empty.View())
+	for _, unwanted := range []string{"MyISAM", "Partitioning", "Access method", "Row format"} {
+		if strings.Contains(v, unwanted) {
+			t.Errorf("view with empty detail contains %q:\n%s", unwanted, v)
+		}
 	}
 }
 

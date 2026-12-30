@@ -176,12 +176,18 @@ func describeCatalog(ctx context.Context, client db.Client, name, kind, table st
 		catalogKind = kind
 	}
 	report := describeJSON{
-		Name:        name,
-		Kind:        catalogKind,
-		Columns:     columnsJSON(detail.Columns, true),
-		PrimaryKey:  primaryKey,
-		Indexes:     indexesJSON(detail.Indexes),
-		ForeignKeys: foreignKeysJSON(detail.ForeignKeys),
+		Name:         name,
+		Kind:         catalogKind,
+		Engine:       detail.Detail.Engine,
+		RowFormat:    detail.Detail.RowFormat,
+		Collation:    detail.Detail.Collation,
+		AccessMethod: detail.Detail.AccessMethod,
+		Tablespace:   detail.Detail.Tablespace,
+		Partitioning: partitioningJSONFrom(detail.Detail.Partitioning),
+		Columns:      columnsJSON(detail.Columns, true),
+		PrimaryKey:   primaryKey,
+		Indexes:      indexesJSON(detail.Indexes),
+		ForeignKeys:  foreignKeysJSON(detail.ForeignKeys),
 	}
 	if table != name {
 		report.Table = table
@@ -413,9 +419,30 @@ type columnJSON struct {
 }
 
 type indexJSON struct {
-	Name    string   `json:"name"`
-	Unique  bool     `json:"unique"`
-	Columns []string `json:"columns"`
+	Name       string   `json:"name"`
+	Unique     bool     `json:"unique"`
+	Columns    []string `json:"columns"`
+	Type       string   `json:"type,omitempty"`
+	Visible    *bool    `json:"visible,omitempty"`
+	Expression string   `json:"expression,omitempty"`
+	Partial    *bool    `json:"partial,omitempty"`
+	Predicate  string   `json:"predicate,omitempty"`
+}
+
+type partitionJSON struct {
+	Name         string `json:"name"`
+	Subpartition string `json:"subpartition,omitempty"`
+	Description  string `json:"description,omitempty"`
+	RowEstimate  *int64 `json:"row_estimate,omitempty"`
+	TotalBytes   *int64 `json:"total_bytes,omitempty"`
+}
+
+type partitioningJSON struct {
+	Method                 string          `json:"method"`
+	Expression             string          `json:"expression,omitempty"`
+	SubpartitionMethod     string          `json:"subpartition_method,omitempty"`
+	SubpartitionExpression string          `json:"subpartition_expression,omitempty"`
+	Partitions             []partitionJSON `json:"partitions"`
 }
 
 type foreignKeyJSON struct {
@@ -428,13 +455,19 @@ type foreignKeyJSON struct {
 // foreign_keys section means the name is a SQL dataset, where the catalog cannot
 // answer; a catalog-backed table or view that genuinely has none renders [].
 type describeJSON struct {
-	Name        string           `json:"name"`
-	Kind        string           `json:"kind"`
-	Table       string           `json:"table,omitempty"`
-	Columns     []columnJSON     `json:"columns"`
-	PrimaryKey  []string         `json:"primary_key"`
-	Indexes     []indexJSON      `json:"indexes"`
-	ForeignKeys []foreignKeyJSON `json:"foreign_keys"`
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	Table        string            `json:"table,omitempty"`
+	Engine       string            `json:"engine,omitempty"`
+	RowFormat    string            `json:"row_format,omitempty"`
+	Collation    string            `json:"collation,omitempty"`
+	AccessMethod string            `json:"access_method,omitempty"`
+	Tablespace   string            `json:"tablespace,omitempty"`
+	Partitioning *partitioningJSON `json:"partitioning,omitempty"`
+	Columns      []columnJSON      `json:"columns"`
+	PrimaryKey   []string          `json:"primary_key"`
+	Indexes      []indexJSON       `json:"indexes"`
+	ForeignKeys  []foreignKeyJSON  `json:"foreign_keys"`
 }
 
 // statsJSON reports catalog statistics. Every field the driver cannot answer is
@@ -474,7 +507,30 @@ func indexesJSON(indexes []db.Index) []indexJSON {
 		if columns == nil {
 			columns = []string{}
 		}
-		out = append(out, indexJSON{Name: idx.Name, Unique: idx.Unique, Columns: columns})
+		out = append(out, indexJSON{Name: idx.Name, Unique: idx.Unique, Columns: columns, Type: idx.Type, Visible: idx.Visible, Expression: idx.Expression, Partial: idx.Partial, Predicate: idx.Predicate})
+	}
+	return out
+}
+
+func partitioningJSONFrom(p *db.Partitioning) *partitioningJSON {
+	if p == nil {
+		return nil
+	}
+	out := &partitioningJSON{
+		Method:                 p.Method,
+		Expression:             p.Expression,
+		SubpartitionMethod:     p.SubpartitionMethod,
+		SubpartitionExpression: p.SubpartitionExpression,
+		Partitions:             make([]partitionJSON, 0, len(p.Partitions)),
+	}
+	for _, part := range p.Partitions {
+		out.Partitions = append(out.Partitions, partitionJSON{
+			Name:         part.Name,
+			Subpartition: part.Subpartition,
+			Description:  part.Description,
+			RowEstimate:  part.RowEstimate,
+			TotalBytes:   part.TotalBytes,
+		})
 	}
 	return out
 }
@@ -558,6 +614,39 @@ func renderDescribe(w io.Writer, detail describeJSON) error {
 	out.line("kind: " + detail.Kind)
 	if detail.Table != "" {
 		out.line("table: " + detail.Table)
+	}
+	if detail.Engine != "" {
+		out.line("engine: " + detail.Engine)
+	}
+	if detail.RowFormat != "" {
+		out.line("row_format: " + detail.RowFormat)
+	}
+	if detail.Collation != "" {
+		out.line("collation: " + detail.Collation)
+	}
+	if detail.AccessMethod != "" {
+		out.line("access_method: " + detail.AccessMethod)
+	}
+	if detail.Tablespace != "" {
+		out.line("tablespace: " + detail.Tablespace)
+	}
+	if detail.Partitioning != nil {
+		line := "partitioning: " + detail.Partitioning.Method
+		if detail.Partitioning.Expression != "" {
+			line += " (" + detail.Partitioning.Expression + ")"
+		}
+		names := make([]string, 0, len(detail.Partitioning.Partitions))
+		for _, p := range detail.Partitioning.Partitions {
+			name := p.Name
+			if p.Subpartition != "" {
+				name += "/" + p.Subpartition
+			}
+			names = append(names, name)
+		}
+		if len(names) > 0 {
+			line += ": " + strings.Join(names, ", ")
+		}
+		out.line(line)
 	}
 
 	out.line("")

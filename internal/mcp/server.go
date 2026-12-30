@@ -202,9 +202,30 @@ type columnOutput struct {
 }
 
 type indexOutput struct {
-	Name    string   `json:"name" jsonschema:"index name"`
-	Columns []string `json:"columns" jsonschema:"indexed columns in key order"`
-	Unique  bool     `json:"unique" jsonschema:"whether the index is unique"`
+	Name       string   `json:"name" jsonschema:"index name"`
+	Columns    []string `json:"columns" jsonschema:"indexed columns in key order"`
+	Unique     bool     `json:"unique" jsonschema:"whether the index is unique"`
+	Type       string   `json:"type,omitempty" jsonschema:"index type such as btree, gin, or FULLTEXT, omitted when unknown"`
+	Visible    *bool    `json:"visible,omitempty" jsonschema:"whether the index is visible, omitted when unknown"`
+	Expression string   `json:"expression,omitempty" jsonschema:"functional index expression, omitted when none or unknown"`
+	Partial    *bool    `json:"partial,omitempty" jsonschema:"whether the index is partial, omitted when unknown"`
+	Predicate  string   `json:"predicate,omitempty" jsonschema:"partial index predicate, omitted when none or unknown"`
+}
+
+type partitionOutput struct {
+	Name         string `json:"name" jsonschema:"partition name"`
+	Subpartition string `json:"subpartition,omitempty" jsonschema:"subpartition name, omitted when none"`
+	Description  string `json:"description,omitempty" jsonschema:"partition bound, omitted when none"`
+	RowEstimate  *int64 `json:"rowEstimate,omitempty" jsonschema:"estimated rows in the partition, omitted when unknown"`
+	TotalBytes   *int64 `json:"totalBytes,omitempty" jsonschema:"total bytes of the partition, omitted when unknown"`
+}
+
+type partitioningOutput struct {
+	Method                 string            `json:"method" jsonschema:"partitioning method such as RANGE, LIST, or HASH"`
+	Expression             string            `json:"expression,omitempty" jsonschema:"partition key expression or columns, omitted when empty"`
+	SubpartitionMethod     string            `json:"subpartitionMethod,omitempty" jsonschema:"subpartitioning method, omitted when none"`
+	SubpartitionExpression string            `json:"subpartitionExpression,omitempty" jsonschema:"subpartition key expression, omitted when none"`
+	Partitions             []partitionOutput `json:"partitions" jsonschema:"partitions of the table"`
 }
 
 type foreignKeyOutput struct {
@@ -223,6 +244,12 @@ type describeDatasetOutput struct {
 	Name         string               `json:"name" jsonschema:"dataset name"`
 	Kind         string               `json:"kind" jsonschema:"table, view, dataset, or perspective"`
 	Table        string               `json:"table,omitempty" jsonschema:"backing or parent table, omitted when it equals the dataset name"`
+	Engine       string               `json:"engine,omitempty" jsonschema:"storage engine, omitted when unknown"`
+	RowFormat    string               `json:"rowFormat,omitempty" jsonschema:"row format, omitted when unknown"`
+	Collation    string               `json:"collation,omitempty" jsonschema:"table collation, omitted when unknown"`
+	AccessMethod string               `json:"accessMethod,omitempty" jsonschema:"access method, omitted when unknown"`
+	Tablespace   string               `json:"tablespace,omitempty" jsonschema:"tablespace, omitted when unknown or default"`
+	Partitioning *partitioningOutput  `json:"partitioning,omitempty" jsonschema:"partitioning scheme, omitted when not partitioned or unknown"`
 	Columns      []columnOutput       `json:"columns" jsonschema:"columns in schema order"`
 	PrimaryKey   []string             `json:"primaryKey" jsonschema:"primary key columns in key order, empty when none, null for a saved SQL dataset"`
 	Indexes      []indexOutput        `json:"indexes" jsonschema:"indexes on the backing table, null for a saved SQL dataset"`
@@ -274,6 +301,12 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if err != nil {
 		return nil, describeDatasetOutput{}, err
 	}
+	out.Engine = detail.Detail.Engine
+	out.RowFormat = detail.Detail.RowFormat
+	out.Collation = detail.Detail.Collation
+	out.AccessMethod = detail.Detail.AccessMethod
+	out.Tablespace = detail.Detail.Tablespace
+	out.Partitioning = partitioningOutputFrom(detail.Detail.Partitioning)
 	out.Columns = columnsOutput(detail.Columns, true)
 	out.PrimaryKey = detail.PrimaryKey
 	if out.PrimaryKey == nil {
@@ -285,7 +318,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		if columns == nil {
 			columns = []string{}
 		}
-		out.Indexes = append(out.Indexes, indexOutput{Name: idx.Name, Columns: columns, Unique: idx.Unique})
+		out.Indexes = append(out.Indexes, indexOutput{Name: idx.Name, Columns: columns, Unique: idx.Unique, Type: idx.Type, Visible: idx.Visible, Expression: idx.Expression, Partial: idx.Partial, Predicate: idx.Predicate})
 	}
 	out.ForeignKeys = make([]foreignKeyOutput, 0, len(detail.ForeignKeys))
 	for _, fk := range detail.ForeignKeys {
@@ -302,6 +335,29 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		}
 	}
 	return nil, out, nil
+}
+
+func partitioningOutputFrom(p *db.Partitioning) *partitioningOutput {
+	if p == nil {
+		return nil
+	}
+	out := &partitioningOutput{
+		Method:                 p.Method,
+		Expression:             p.Expression,
+		SubpartitionMethod:     p.SubpartitionMethod,
+		SubpartitionExpression: p.SubpartitionExpression,
+		Partitions:             make([]partitionOutput, 0, len(p.Partitions)),
+	}
+	for _, part := range p.Partitions {
+		out.Partitions = append(out.Partitions, partitionOutput{
+			Name:         part.Name,
+			Subpartition: part.Subpartition,
+			Description:  part.Description,
+			RowEstimate:  part.RowEstimate,
+			TotalBytes:   part.TotalBytes,
+		})
+	}
+	return out
 }
 
 type filterInput struct {
