@@ -181,21 +181,28 @@ func (m TableInfoModel) View() string {
 
 		if m.detail != nil {
 			d := m.detail
-			rows := []struct{ label, value string }{}
+			shown := false
+			writeDetail := func(label, value string) {
+				if !shown {
+					sb.WriteString("\n")
+					shown = true
+				}
+				writeRow(label, value)
+			}
 			if d.Engine != "" && s.Engine == "" {
-				rows = append(rows, struct{ label, value string }{"Engine", d.Engine})
+				writeDetail("Engine", d.Engine)
 			}
 			if d.AccessMethod != "" {
-				rows = append(rows, struct{ label, value string }{"Access method", d.AccessMethod})
+				writeDetail("Access method", d.AccessMethod)
 			}
 			if d.RowFormat != "" {
-				rows = append(rows, struct{ label, value string }{"Row format", d.RowFormat})
+				writeDetail("Row format", d.RowFormat)
 			}
 			if d.Collation != "" {
-				rows = append(rows, struct{ label, value string }{"Collation", d.Collation})
+				writeDetail("Collation", d.Collation)
 			}
 			if d.Tablespace != "" {
-				rows = append(rows, struct{ label, value string }{"Tablespace", d.Tablespace})
+				writeDetail("Tablespace", d.Tablespace)
 			}
 			if d.Partitioning != nil {
 				value := d.Partitioning.Method
@@ -213,13 +220,7 @@ func (m TableInfoModel) View() string {
 				if len(names) > 0 {
 					value += ": " + strings.Join(names, ", ")
 				}
-				rows = append(rows, struct{ label, value string }{"Partitioning", value})
-			}
-			if len(rows) > 0 {
-				sb.WriteString("\n")
-				for _, r := range rows {
-					writeRow(r.label, r.value)
-				}
+				writeDetail("Partitioning", value)
 			}
 		}
 	}

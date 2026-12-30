@@ -43,10 +43,6 @@ type indexPart struct {
 	predicate  string
 }
 
-func (b *indexBuilder) add(table, name string, unique bool, column string) {
-	b.addDetail(table, Index{Name: name, Unique: unique}, column)
-}
-
 func (b *indexBuilder) addDetail(table string, idx Index, column string) {
 	if b.parts == nil {
 		b.parts = map[indexKey]*indexPart{}
