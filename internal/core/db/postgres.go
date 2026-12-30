@@ -551,8 +551,6 @@ func (c *postgresClient) TableSizes(ctx context.Context) (map[string]int64, erro
 	return sizes, nil
 }
 
-// ServerInfo reads the server's own catalog rows. Every query is a static
-// string and read-only safe.
 func (c *postgresClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	info := ServerInfo{Variant: "PostgreSQL"}
 

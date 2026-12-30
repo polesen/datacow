@@ -15,7 +15,6 @@ type ServerInfoProvider interface {
 	ServerInfo(ctx context.Context) (ServerInfo, error)
 }
 
-// ServerSettingScope says where a server setting takes effect.
 type ServerSettingScope string
 
 const (
@@ -26,14 +25,12 @@ const (
 	SettingScopeDatabase ServerSettingScope = "database"
 )
 
-// ServerExtension is one extension, engine, or module the server reports.
 type ServerExtension struct {
 	Name        string
 	Version     string
 	Description string
 }
 
-// ServerSetting is one named setting the server reports about itself.
 type ServerSetting struct {
 	Name  string
 	Value string

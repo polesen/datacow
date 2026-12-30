@@ -605,12 +605,6 @@ func (c *mysqlClient) TableSizes(ctx context.Context) (map[string]int64, error) 
 	return sizes, nil
 }
 
-// ServerInfo reads the server's own variables and catalog rows. Every query
-// is a static string and read-only safe. Extensions map MySQL storage
-// engines (everything not DISABLED) and active plugins onto the one
-// ServerExtension shape; neither catalog reports a per-item version, so
-// Version stays empty for them and the catalog comment or description
-// becomes Description.
 func (c *mysqlClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	info := ServerInfo{Variant: "MySQL"}
 
@@ -706,7 +700,7 @@ func (c *mysqlClient) mysqlEngineExtensions(ctx context.Context) ([]ServerExtens
 
 func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtension, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT PLUGIN_NAME, PLUGIN_DESCRIPTION
+		SELECT PLUGIN_NAME, PLUGIN_VERSION, PLUGIN_DESCRIPTION
 		FROM information_schema.PLUGINS
 		WHERE PLUGIN_STATUS = 'ACTIVE'
 		ORDER BY PLUGIN_NAME
@@ -718,10 +712,11 @@ func (c *mysqlClient) mysqlPluginExtensions(ctx context.Context) ([]ServerExtens
 	var out []ServerExtension
 	for rows.Next() {
 		var ext ServerExtension
-		var description sql.NullString
-		if err := rows.Scan(&ext.Name, &description); err != nil {
+		var version, description sql.NullString
+		if err := rows.Scan(&ext.Name, &version, &description); err != nil {
 			return nil, fmt.Errorf("server info extensions: %w", err)
 		}
+		ext.Version = version.String
 		ext.Description = description.String
 		out = append(out, ext)
 	}

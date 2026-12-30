@@ -15,13 +15,12 @@ import (
 	"github.com/polesen/datacow/internal/tui/style"
 )
 
-// ServerInfoModel displays what the database server reports about itself.
-// It mirrors TableInfoModel, but the full settings list is long, so the
-// body scrolls with the Up and Down keys.
+const serverInfoChromeLines = 4
+
 type ServerInfoModel struct {
 	theme    *style.Theme
 	keys     tkeys.Map
-	info     *db.ServerInfo // nil = not yet loaded
+	info     *db.ServerInfo
 	err      error
 	loading  bool
 	width    int
@@ -35,24 +34,19 @@ type serverInfoLoadedMsg struct {
 	err  error
 }
 
-// NewServerInfoModel returns a ServerInfoModel in the loading state.
 func NewServerInfoModel(t *style.Theme, k tkeys.Map) ServerInfoModel {
 	return ServerInfoModel{theme: t, keys: k, loading: true}
 }
 
-// SetSize updates the display dimensions.
 func (m *ServerInfoModel) SetSize(w, h int) {
 	m.width = w
 	m.height = h
 }
 
-// SetSpinChar updates the spinner character shown while loading.
 func (m *ServerInfoModel) SetSpinChar(s string) {
 	m.spinChar = s
 }
 
-// Load fires a tea.Cmd that fetches server info via client. If client does
-// not implement ServerInfoProvider the error is delivered immediately.
 func (m ServerInfoModel) Load(client db.Client) tea.Cmd {
 	return func() tea.Msg {
 		provider, ok := client.(db.ServerInfoProvider)
@@ -66,7 +60,6 @@ func (m ServerInfoModel) Load(client db.Client) tea.Cmd {
 	}
 }
 
-// Update handles the loaded message and Up/Down scrolling.
 func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case serverInfoLoadedMsg:
@@ -93,7 +86,6 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the server info screen.
 func (m ServerInfoModel) View() string {
 	if m.width == 0 {
 		return ""
@@ -144,10 +136,8 @@ func (m ServerInfoModel) View() string {
 		Render(sb.String())
 }
 
-// visibleBodyLines is the number of body lines that fit under the title
-// block (blank, heading, blank) and above the hint line.
 func (m ServerInfoModel) visibleBodyLines() int {
-	visible := m.height - 4
+	visible := m.height - serverInfoChromeLines
 	if visible < 1 {
 		return 1
 	}
@@ -166,9 +156,6 @@ func (m ServerInfoModel) maxOffsetFor(bodyLen int) int {
 	return max
 }
 
-// bodyLines renders the loaded info as one display line per entry.
-// Long values are truncated to the width so the line arithmetic stays one
-// row per entry.
 func (m ServerInfoModel) bodyLines() []string {
 	if m.info == nil {
 		return nil

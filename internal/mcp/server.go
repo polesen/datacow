@@ -124,9 +124,6 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	return server, nil
 }
 
-// identitySentence states which datasource the tools serve. summary is the
-// one-line server summary, empty when unknown. It is empty when the
-// datasource name, a description, and a summary are all unknown.
 func identitySentence(datasource, description, summary string) string {
 	desc := strings.TrimSpace(description)
 	if desc != "" && !strings.HasSuffix(desc, ".") {

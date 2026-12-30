@@ -191,9 +191,6 @@ func describeTarget(name, connStr, configPath string) (connectionTarget, error) 
 }
 
 // pingTarget opens a read-only connection and pings it, never prompting.
-// On a successful ping it also returns the one-line server summary when
-// the client can report one. A summary failure warns on warn (when set)
-// and leaves the summary empty.
 func pingTarget(target connectionTarget, trace func(string), warn io.Writer) (string, error) {
 	client, err := db.ConnectWith(target.dsn, db.ConnectOptions{
 		Credential: target.cred,
@@ -217,7 +214,7 @@ func pingTarget(target connectionTarget, trace func(string), warn io.Writer) (st
 	info, err := provider.ServerInfo(ctx)
 	if err != nil {
 		if warn != nil {
-			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err) // best-effort warning; a broken writer must not fail describe
+			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
 		}
 		return "", nil
 	}

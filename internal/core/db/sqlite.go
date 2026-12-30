@@ -554,7 +554,10 @@ func (c *sqliteClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	}
 	_ = compileRows.Close()
 
-	for _, pragma := range []struct{ name, query string }{
+	for _, pragma := range []struct {
+		name  string
+		query sqliteReadQuery
+	}{
 		{name: "encoding", query: `PRAGMA encoding`},
 		{name: "page_size", query: `PRAGMA page_size`},
 		{name: "page_count", query: `PRAGMA page_count`},
@@ -588,11 +591,10 @@ func (c *sqliteClient) ServerInfo(ctx context.Context) (ServerInfo, error) {
 	return info, nil
 }
 
-// sqliteScalarPragma runs one static read-form pragma or scalar query and
-// returns its first column as a string. The query is always a literal at
-// the call site.
-func sqliteScalarPragma(ctx context.Context, db *sql.DB, query string) (string, error) {
-	rows, err := queryContext(ctx, db, query)
+type sqliteReadQuery string
+
+func sqliteScalarPragma(ctx context.Context, db *sql.DB, query sqliteReadQuery) (string, error) {
+	rows, err := queryContext(ctx, db, string(query))
 	if err != nil {
 		return "", err
 	}

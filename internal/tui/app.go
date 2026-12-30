@@ -34,10 +34,10 @@ const (
 	screenGoto                           // fuzzy goto dialog overlay
 	screenHelp                           // full-screen keybinding reference overlay
 	screenTableInfo                      // table info overlay
-	screenServerInfo                     // server info overlay
-	screenSQLEditor                      // SQL editor overlay for KindDataset
-	screenPassword                       // password prompt for a datasource with no credential
-	screenVariables                      // query-variable prompt for a SQL dataset with unbound variables
+	screenServerInfo
+	screenSQLEditor // SQL editor overlay for KindDataset
+	screenPassword  // password prompt for a datasource with no credential
+	screenVariables // query-variable prompt for a SQL dataset with unbound variables
 	screenDatabasePicker
 )
 
@@ -760,7 +760,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Server info overlay — connection-level, from split view.
 		if a.screen == screenSplit && !inModalInput && key.Matches(msg, a.keys.ServerInfo) && a.activeClient != nil {
 			a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
 			a.serverInfoModel.SetSize(a.width, a.contentHeight())
