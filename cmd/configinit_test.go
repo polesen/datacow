@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -468,6 +469,49 @@ func TestConfigInit_InteractiveMySQLDatabaseRejectsParams(t *testing.T) {
 	}
 	if _, statErr := os.Stat(path); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("rejected run left a file behind (stat err = %v)", statErr)
+	}
+}
+
+func TestKeyringCreateCommand(t *testing.T) {
+	cases := []struct {
+		name    string
+		goos    string
+		service string
+		account string
+		want    string
+	}{
+		{"darwin", "darwin", "datacow", "prod", "security add-generic-password -U -s datacow -a prod -w"},
+		{"windows", "windows", "datacow", "prod", "cmdkey /generic:datacow:prod /user:prod"},
+		{"linux", "linux", "datacow", "prod", "secret-tool store --label='datacow prod' service datacow username prod"},
+		{"other GOOS falls back to secret-tool", "freebsd", "datacow", "prod", "secret-tool store --label='datacow prod' service datacow username prod"},
+		{"darwin with other names", "darwin", "svc", "acct", "security add-generic-password -U -s svc -a acct -w"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := keyringCreateCommand(tc.goos, tc.service, tc.account); got != tc.want {
+				t.Fatalf("keyringCreateCommand(%q, %q, %q) = %q, want %q", tc.goos, tc.service, tc.account, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfigInit_TemplateIncludesKeyringCreateCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "datacow.yaml")
+	_, errOut, err := runInitForTest(t, configInitOptions{
+		configPath:       path,
+		connectionString: "postgres://alice@127.0.0.1:1/appdb",
+		noProbe:          true,
+	}, nil, false)
+	if err != nil {
+		t.Fatalf("init: %v (stderr: %s)", err, errOut)
+	}
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	want := "# Create the item yourself, datacow only reads it: " + keyringCreateCommand(runtime.GOOS, "service", "account")
+	if !strings.Contains(string(text), want) {
+		t.Fatalf("template missing %q:\n%s", want, text)
 	}
 }
 
