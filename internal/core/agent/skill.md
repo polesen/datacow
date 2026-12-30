@@ -128,6 +128,15 @@ Perspectives belong on `table:` datasets only.
 Keep passwords out of the config file.
 Prefer `password_env:`, `password_file:`, `password_keyring:`, or
 `credential_helper:` over a password inside `connection_string:`.
+Datacow only reads `password_keyring:`, so tell the user to create the item
+themselves and type the password at the prompt.
+Never ask the user to paste a password into the chat.
+Use their `service` and `account` values in the command for their platform.
+macOS: `security add-generic-password -U -s service -a account -w`
+Linux: `secret-tool store --label='service account' service service username account`
+Windows: `cmdkey /generic:service:account /user:account`
+Credential Manager may list the Windows target as `LegacyGeneric:target=service:account`.
+Verify with `datacow config check --connect`.
 Never print or repeat a full connection string.
 
 Validate the file by loading it without connecting.
