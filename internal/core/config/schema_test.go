@@ -34,8 +34,6 @@ func loadSchema(t *testing.T) schemaDoc {
 	return doc
 }
 
-// yamlKeys returns the yaml key for every exported field of sample, with any
-// tag options such as omitempty stripped.
 func yamlKeys(sample any) []string {
 	typ := reflect.TypeOf(sample)
 	var keys []string

@@ -49,7 +49,6 @@ type Skill struct {
 	Frontmatter map[string]any
 }
 
-// File returns the bundle file named name.
 func (s Skill) File(name string) (File, bool) {
 	for _, f := range s.Files {
 		if f.Name == name {
@@ -66,29 +65,27 @@ func versionOrDev(version string) string {
 	return version
 }
 
-// bundleHash is the SHA-256 over the ordered bundle, framed as
-// name, NUL, content, NUL per file.
+func bundleFiles(skillMD, schemaJSON string) []File {
+	return []File{
+		{Name: skillFileName, Content: skillMD},
+		{Name: schemaFileName, Content: schemaJSON},
+	}
+}
+
 func bundleHash(files []File) string {
 	h := sha256.New()
 	for _, f := range files {
-		_, _ = h.Write([]byte(f.Name))    // hash writes never fail
-		_, _ = h.Write([]byte{0})         // frame separator
+		_, _ = h.Write([]byte(f.Name)) // hash writes never fail
+		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(f.Content)) // hash writes never fail
-		_, _ = h.Write([]byte{0})         // frame separator
+		_, _ = h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// render renders the bundle for version. The content hash stamped into
-// SKILL.md is the bundle hash computed over SKILL.md with the hash token
-// still present, so an installed bundle can be verified by clearing the
-// hash value and hashing again.
 func render(version string) []File {
 	rendered := strings.ReplaceAll(skillTemplate, versionToken, versionOrDev(version))
-	files := []File{
-		{Name: skillFileName, Content: rendered},
-		{Name: schemaFileName, Content: string(config.SchemaJSON())},
-	}
+	files := bundleFiles(rendered, string(config.SchemaJSON()))
 	files[0].Content = strings.ReplaceAll(rendered, hashToken, bundleHash(files))
 	return files
 }
@@ -163,7 +160,6 @@ func (t Target) Path() string {
 	return t.FilePath(skillFileName)
 }
 
-// FilePath returns the path of bundle file name for the target.
 func (t Target) FilePath(name string) string {
 	return filepath.Join(t.Dir, "datacow", name)
 }
@@ -299,11 +295,7 @@ func Check(t Target, version string) (Status, string, error) {
 		return "", "", fmt.Errorf("read %s: %w", schemaPath, err)
 	}
 	cleared := hashStampRe.ReplaceAllString(text, `  content-hash: "`+hashToken+`"`)
-	bundle := []File{
-		{Name: skillFileName, Content: cleared},
-		{Name: schemaFileName, Content: string(schemaContent)},
-	}
-	if bundleHash(bundle) != hashMatch[1] {
+	if bundleHash(bundleFiles(cleared, string(schemaContent))) != hashMatch[1] {
 		return StatusModified, stampedVersion, nil
 	}
 	if stampedVersion != version {

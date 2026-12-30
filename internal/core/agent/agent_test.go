@@ -60,7 +60,6 @@ func skillContent(t *testing.T, skill agent.Skill) string {
 	return skillFile(t, skill, "SKILL.md").Content
 }
 
-// bundleHashForTest frames each file as name, NUL, content, NUL in order.
 func bundleHashForTest(files []agent.File) string {
 	h := sha256.New()
 	for _, f := range files {

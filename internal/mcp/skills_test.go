@@ -189,7 +189,6 @@ func assertSkillEntry(t *testing.T, entry skillEntryJSON, want agent.Skill) {
 			t.Errorf("resource[%d] size = %d, want %d", i, resource.Size, len(file.Content))
 		}
 	}
-	// The schema entry alone must match the embedded schema bytes.
 	schema := entry.Resources[1]
 	schemaSum := sha256.Sum256(config.SchemaJSON())
 	if schema.URI != "skill://datacow/config.schema.json" {
@@ -288,7 +287,6 @@ func TestSkillsGetUnknownURIIsInvalidParams(t *testing.T) {
 		t.Errorf("skills/get error message %q does not name the URI", rpcErr.Message)
 	}
 
-	// Only the entry URI is accepted; the schema child is a plain resource.
 	if _, err := sdkmcp.CallCustomMethod[*getSkillParams, *getSkillResult](context.Background(), session, "skills/get", &getSkillParams{URI: "skill://datacow/config.schema.json"}); err == nil {
 		t.Fatal("skills/get with the schema URI should fail")
 	}
