@@ -1,7 +1,7 @@
 # Sort database groups by summed size in the schema browser
 
 - **Shipped:** 2026-12-30
-- **PR:** <number TBD after PR creation>
+- **PR:** [#151](https://github.com/polesen/datacow/pull/151)
 
 > **TL;DR** — In a grouped schema browser, pressing `s` now also sorts the
 > database/schema groups themselves largest-first by their summed table
