@@ -92,7 +92,7 @@ func (m Map) Footer(s Scope) []key.Binding {
 	case ScopeTableInfo:
 		return []key.Binding{m.Back}
 	case ScopeServerInfo:
-		return []key.Binding{m.Up, m.Down, m.ServerInfo, m.Back}
+		return []key.Binding{m.Up, m.Down, m.LocalSearch, m.ServerInfo, m.Back}
 	case ScopeQueryLog:
 		return []key.Binding{m.Up, m.Down, m.QueryLogShowAll, m.QueryLog, m.Back}
 	case ScopeGoto:

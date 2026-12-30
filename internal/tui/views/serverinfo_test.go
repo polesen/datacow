@@ -99,6 +99,161 @@ func TestServerInfoModel_View_HeadlineExtensionsAndSettings(t *testing.T) {
 	}
 }
 
+func serverInfoFilterFixture(t *testing.T) views.ServerInfoModel {
+	t.Helper()
+	return loadedServerInfoModel(t, db.ServerInfo{
+		Variant:        "PostgreSQL",
+		Version:        "16.4",
+		Database:       "app",
+		CurrentUser:    "alice",
+		Encoding:       "UTF8",
+		Collation:      "en_US.utf8",
+		TimeZone:       "UTC",
+		SystemTimeZone: "Etc/UTC",
+		Extensions: []db.ServerExtension{
+			{Name: "pgcrypto", Version: "1.3", Description: "cryptographic functions"},
+		},
+		Settings: []db.ServerSetting{
+			{Name: "max_connections", Value: "100", Scope: db.SettingScopeServer},
+			{Name: "page_size", Value: "4096", Scope: db.SettingScopeDatabase},
+		},
+	}, 100, 40)
+}
+
+func typeRunes(m views.ServerInfoModel, s string) views.ServerInfoModel {
+	for _, r := range s {
+		m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return m
+}
+
+func TestServerInfoModel_FilterNarrowsLines(t *testing.T) {
+	m := serverInfoFilterFixture(t)
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	if !m.FilterInputActive() {
+		t.Fatal("expected filter input to open on /")
+	}
+	m = typeRunes(m, "max_conn")
+	v := style.Plain(m.View())
+	if got := lipgloss.Height(m.View()); got != 40 {
+		t.Errorf("View height = %d, want 40:\n%s", got, v)
+	}
+	for _, want := range []string{"max_connections", "Settings", "/max_conn"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("filtered view missing %q:\n%s", want, v)
+		}
+	}
+	for _, notWant := range []string{"Collation", "page_size", "pgcrypto", "Extensions"} {
+		if strings.Contains(v, notWant) {
+			t.Errorf("filtered view should not contain %q:\n%s", notWant, v)
+		}
+	}
+}
+
+func TestServerInfoModel_FilterCaseInsensitive(t *testing.T) {
+	m := serverInfoFilterFixture(t)
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m = typeRunes(m, "MAX_CONN")
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "max_connections") {
+		t.Errorf("case-insensitive filter should match max_connections:\n%s", v)
+	}
+	if strings.Contains(v, "Collation") {
+		t.Errorf("case-insensitive filter should drop Collation headline:\n%s", v)
+	}
+}
+
+func TestServerInfoModel_FilterEnterHoldsAndEscClears(t *testing.T) {
+	m := serverInfoFilterFixture(t)
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m = typeRunes(m, "max_conn")
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.FilterInputActive() {
+		t.Error("expected filter input to close on Enter")
+	}
+	if !m.FilterActive() {
+		t.Fatal("expected held filter after Enter")
+	}
+	v := style.Plain(m.View())
+	// 7 headline rows + 1 extension + 2 settings = 10 rows, 1 matches.
+	wantHeld := `/ "max_conn"  1/10  ·  / edit  ·  esc clear`
+	if !strings.Contains(v, wantHeld) {
+		t.Errorf("held bar missing %q:\n%s", wantHeld, v)
+	}
+	if !strings.Contains(v, "max_connections") || strings.Contains(v, "Collation") {
+		t.Errorf("held view should stay filtered:\n%s", v)
+	}
+
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.FilterActive() {
+		t.Error("expected filter to clear on Esc")
+	}
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "Collation") || !strings.Contains(v, "page_size") {
+		t.Errorf("Esc should restore all lines:\n%s", v)
+	}
+}
+
+func TestServerInfoModel_FilterNoMatches(t *testing.T) {
+	m := serverInfoFilterFixture(t)
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m = typeRunes(m, "zzzz_no_match")
+	v := style.Plain(m.View())
+	if !strings.Contains(v, `no matches for "zzzz_no_match"`) {
+		t.Errorf("expected no-matches line:\n%s", v)
+	}
+	for _, notWant := range []string{"max_connections", "Settings", "Collation"} {
+		if strings.Contains(v, notWant) {
+			t.Errorf("no-matches view should not contain %q:\n%s", notWant, v)
+		}
+	}
+	if got := lipgloss.Height(m.View()); got != 40 {
+		t.Errorf("View height = %d, want 40:\n%s", got, v)
+	}
+}
+
+func TestServerInfoModel_FilterArrowsScrollWithoutTyping(t *testing.T) {
+	var settings []db.ServerSetting
+	for i := 0; i < 40; i++ {
+		settings = append(settings, db.ServerSetting{
+			Name:  fmt.Sprintf("setting_%02d", i),
+			Value: "1",
+			Scope: db.SettingScopeServer,
+		})
+	}
+	m := loadedServerInfoModel(t, db.ServerInfo{
+		Variant:  "PostgreSQL",
+		Version:  "16.4",
+		Database: "app",
+		Settings: settings,
+	}, 80, 10)
+	m, _ = m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m = typeRunes(m, "setting_")
+	// Arrow-down codes scroll while the input is open; they must not type.
+	for i := 0; i < 40; i++ {
+		m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if !m.FilterInputActive() {
+		t.Fatal("expected filter input to stay open after arrow scrolling")
+	}
+	v := style.Plain(m.View())
+	if !strings.Contains(v, "/setting_") {
+		t.Errorf("arrows should not have typed into the filter:\n%s", v)
+	}
+	if !strings.Contains(v, "setting_39") {
+		t.Errorf("arrow scrolling should reach setting_39:\n%s", v)
+	}
+	if strings.Contains(v, "setting_00") {
+		t.Errorf("arrow scrolling should have scrolled past setting_00:\n%s", v)
+	}
+	// j types while the input is open.
+	m = typeRunes(m, "j")
+	v = style.Plain(m.View())
+	if !strings.Contains(v, "/setting_j") {
+		t.Errorf("j should type into the filter while open:\n%s", v)
+	}
+}
+
 func TestServerInfoModel_ScrollsWithDownAndUp(t *testing.T) {
 	var settings []db.ServerSetting
 	for i := 0; i < 40; i++ {

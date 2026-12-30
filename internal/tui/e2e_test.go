@@ -461,8 +461,18 @@ func TestE2E_ServerInfo(t *testing.T) {
 		return strings.Contains(s, "Server Info") && strings.Contains(s, "Database") && strings.Contains(s, "Settings") && !strings.Contains(s, "loading")
 	}, 20*time.Second)
 
-	app.send("I")
-	app.waitFor("sv02-server-info-closed", func(s string) bool {
+	app.send("/max_conn")
+	app.waitFor("sv02-server-info-filtered", func(s string) bool {
+		return strings.Contains(s, "max_connections") && strings.Contains(s, "/max_conn") && !strings.Contains(s, "Collation")
+	}, 20*time.Second)
+
+	app.send("\x1b")
+	app.waitFor("sv03-server-info-filter-cleared", func(s string) bool {
+		return strings.Contains(s, "Server Info") && strings.Contains(s, "Collation")
+	}, 10*time.Second)
+
+	app.send("\x1b")
+	app.waitFor("sv04-server-info-closed", func(s string) bool {
 		return strings.Contains(s, "filter tables") && !strings.Contains(s, "Server Info")
 	}, 10*time.Second)
 

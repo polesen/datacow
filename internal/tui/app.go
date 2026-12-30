@@ -767,7 +767,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.screen = screenServerInfo
 			return a, a.serverInfoModel.Load(a.activeClient)
 		}
-		if a.screen == screenServerInfo {
+		if a.screen == screenServerInfo && !a.serverInfoModel.FilterInputActive() &&
+			!(a.serverInfoModel.FilterActive() && key.Matches(msg, a.keys.Back)) {
 			if key.Matches(msg, a.keys.ServerInfo) || key.Matches(msg, a.keys.Back) {
 				a.screen = a.screenBeforeOverlay
 				return a, nil
@@ -1196,6 +1197,8 @@ func (a *App) screenCursor() *tea.Cursor {
 		}
 	case screenCellViewer:
 		return views.OffsetCursor(a.cellViewer.InputCursor(), 0, 1)
+	case screenServerInfo:
+		return views.OffsetCursor(a.serverInfoModel.InputCursor(), 0, 1)
 	case screenGoto:
 		return views.OffsetCursor(a.gotoModel.InputCursor(), 0, 1)
 	case screenDatabasePicker:
@@ -1559,6 +1562,9 @@ func truncateCells(s string, w int) string {
 func (a *App) textInputActive() bool {
 	switch a.screen {
 	case screenGoto, screenSQLEditor, screenPassword, screenVariables, screenDatabasePicker:
+		return true
+	}
+	if a.screen == screenServerInfo && a.serverInfoModel.FilterInputActive() {
 		return true
 	}
 	if a.screen != screenSplit {
