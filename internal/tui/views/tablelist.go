@@ -998,6 +998,58 @@ func (m TableListModel) groupCount(name string) int {
 	return 0
 }
 
+// groupSize sums the known catalog sizes over the datasets in the named
+// group. The second result is false when no member has a known size.
+func (m TableListModel) groupSize(name string) (int64, bool) {
+	var total int64
+	known := false
+	for _, ds := range m.datasets {
+		if m.qualifierOf(ds) != name {
+			continue
+		}
+		if size, ok := m.sizeFor(ds); ok {
+			total += size
+			known = true
+		}
+	}
+	return total, known
+}
+
+// orderedGroups returns the groups in display order: load order normally,
+// or summed size descending in size order (unknown-size groups last, ties
+// by name). The stored groups stay in load order; Groups() returns that
+// order unchanged for lookup callers.
+func (m TableListModel) orderedGroups() []TableGroup {
+	groups := append([]TableGroup(nil), m.groups...)
+	if m.sortMode != sortBySize || m.sizes == nil {
+		return groups
+	}
+	type sizedGroup struct {
+		group TableGroup
+		size  int64
+		known bool
+	}
+	sized := make([]sizedGroup, len(groups))
+	for i, g := range groups {
+		size, known := m.groupSize(g.Name)
+		sized[i] = sizedGroup{group: g, size: size, known: known}
+	}
+	sort.SliceStable(sized, func(i, j int) bool {
+		a, b := sized[i], sized[j]
+		if a.known != b.known {
+			return a.known
+		}
+		if a.known && b.known && a.size != b.size {
+			return a.size > b.size
+		}
+		return a.group.Name < b.group.Name
+	})
+	for i, s := range sized {
+		groups[i] = s.group
+	}
+	return groups
+}
+
 func (m TableListModel) expandGroup(name string) TableListModel {
 	if m.expandedGroups == nil {
 		m.expandedGroups = map[string]bool{}
@@ -1092,7 +1144,7 @@ func (m TableListModel) navigableRows() []rowRef {
 		}
 		var rows []rowRef
 		rows = append(rows, m.filteredRowsFor(matches, "")...)
-		for _, g := range m.groups {
+		for _, g := range m.orderedGroups() {
 			rows = append(rows, m.filteredRowsFor(matches, g.Name)...)
 		}
 		return rows
@@ -1140,7 +1192,7 @@ func (m TableListModel) navigableRows() []rowRef {
 			}
 		}
 	}
-	for _, g := range m.groups {
+	for _, g := range m.orderedGroups() {
 		rows = append(rows, rowRef{group: g.Name, idx: -1})
 		if !m.expandedGroups[g.Name] {
 			continue
@@ -1542,7 +1594,7 @@ func (m TableListModel) buildGroupedLines() []visibleLine {
 			out = append(out, visibleLine{datasetIdx: i, sub: ln})
 		}
 	}
-	for _, g := range m.groups {
+	for _, g := range m.orderedGroups() {
 		expanded := m.expandedGroups[g.Name]
 		out = append(out, visibleLine{datasetIdx: -1, isGroup: true, group: g.Name, expanded: expanded})
 		if !expanded {
@@ -1575,7 +1627,7 @@ func (m TableListModel) buildFilteredLines() []visibleLine {
 	if m.scope == "" && m.HasGroups() {
 		var out []visibleLine
 		out = append(out, m.filteredLinesFor(matches, "")...)
-		for _, g := range m.groups {
+		for _, g := range m.orderedGroups() {
 			lines := m.filteredLinesFor(matches, g.Name)
 			if len(lines) == 0 {
 				continue
@@ -1750,11 +1802,28 @@ func (m TableListModel) effectiveListHeight() int {
 	return h
 }
 
+// scopeBannerParts splits the scoped banner into its lead (db, count, and
+// the summed size in size order when known) and its hint tail. The wrap in
+// bannerLines and the rendering in banner both derive from this one split.
+func (m TableListModel) scopeBannerParts() (lead, tail string) {
+	lead = fmt.Sprintf("db %s · %d", m.scope, m.scopeTableCount())
+	if m.sortMode == sortBySize && m.sizes != nil {
+		if size, ok := m.groupSize(m.scope); ok {
+			lead += " · " + formatBytes(size)
+		}
+	}
+	return lead, "d change · esc all"
+}
+
+func (m TableListModel) scopeBannerText() string {
+	lead, tail := m.scopeBannerParts()
+	return lead + " · " + tail
+}
+
 func (m TableListModel) bannerLines() int {
 	lines := 0
 	if m.scope != "" {
-		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
-		if runewidth.StringWidth(text) <= m.width {
+		if runewidth.StringWidth(m.scopeBannerText()) <= m.width {
 			lines = 1
 		} else {
 			lines = 2
@@ -1771,11 +1840,12 @@ func (m TableListModel) bannerLines() int {
 func (m TableListModel) banner() string {
 	var lines []string
 	if m.scope != "" {
-		text := fmt.Sprintf("db %s · %d · d change · esc all", m.scope, m.scopeTableCount())
+		text := m.scopeBannerText()
 		if runewidth.StringWidth(text) <= m.width {
 			lines = append(lines, text)
 		} else {
-			lines = append(lines, fmt.Sprintf("db %s · %d", m.scope, m.scopeTableCount()), "d change · esc all")
+			lead, tail := m.scopeBannerParts()
+			lines = append(lines, lead, tail)
 		}
 	}
 	if m.sortMode == sortBySize {
@@ -2053,6 +2123,11 @@ func (m TableListModel) renderGroupRow(ln visibleLine) string {
 	}
 	name := runewidth.Truncate(ln.group, maxNameWidth, "…")
 	suffix := fmt.Sprintf("  (%d)", m.groupCount(ln.group))
+	if m.sortMode == sortBySize && m.sizes != nil {
+		if size, ok := m.groupSize(ln.group); ok {
+			suffix += "  " + formatBytes(size)
+		}
+	}
 	selected := m.groupCursor != "" && ln.group == m.groupCursor
 
 	if !selected && m.filterQuery != "" {
