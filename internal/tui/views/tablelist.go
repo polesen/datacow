@@ -2259,10 +2259,26 @@ func formatColumn(c db.Column) string {
 
 func formatIndex(ix db.Index) string {
 	cols := "(" + strings.Join(ix.Columns, ", ") + ")"
+	s := fmt.Sprintf("%-20s %s", runewidth.Truncate(ix.Name, 20, "…"), cols)
 	if ix.Unique {
-		return fmt.Sprintf("%-20s %s UNIQUE", runewidth.Truncate(ix.Name, 20, "…"), cols)
+		s += " UNIQUE"
 	}
-	return fmt.Sprintf("%-20s %s", runewidth.Truncate(ix.Name, 20, "…"), cols)
+	if ix.Type != "" {
+		s += " " + ix.Type
+	}
+	if ix.Visible != nil && !*ix.Visible {
+		s += " INVISIBLE"
+	}
+	if ix.Expression != "" {
+		s += " (" + ix.Expression + ")"
+	}
+	if ix.Partial != nil && *ix.Partial {
+		s += " PARTIAL"
+		if ix.Predicate != "" {
+			s += " (" + ix.Predicate + ")"
+		}
+	}
+	return s
 }
 
 func formatFK(fk db.ForeignKey) string {

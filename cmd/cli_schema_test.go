@@ -696,3 +696,49 @@ func TestAC_CLI16_ServerOnlyMySQL(t *testing.T) {
 		t.Errorf("query %s output:\n%s", qualified, stdout)
 	}
 }
+
+// AC: schema describe reports richer index detail where the driver has it
+// (a SQLite partial index), and omits detail fields the driver cannot answer.
+func TestAC_CLI17_SchemaDescribeRicherIndexDetail(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rich.db")
+	writeSQLiteDB(t, path, []string{
+		"CREATE TABLE rich (id INTEGER PRIMARY KEY, n INT, email TEXT)",
+		"CREATE INDEX rich_partial_idx ON rich(n) WHERE n > 0",
+		"CREATE INDEX rich_email_idx ON rich(email)",
+	})
+	configPath := filepath.Join(dir, "datacow.yaml")
+	writeConfig(t, configPath, "datasets: []\n")
+	dsn := "sqlite://" + path
+	base := []string{"--config", configPath, "--connection-string", dsn}
+	setTerminal(t, false)
+
+	stdout, stderr, err := runCLI(t, append([]string{"schema", "describe", "rich", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("schema describe: %v\n%s", err, stderr)
+	}
+	detail := decodeJSON[describeJSON](t, stdout)
+	byName := map[string]indexJSON{}
+	for _, idx := range detail.Indexes {
+		byName[idx.Name] = idx
+	}
+	partial, ok := byName["rich_partial_idx"]
+	if !ok {
+		t.Fatalf("rich_partial_idx missing from %+v", detail.Indexes)
+	}
+	if partial.Partial == nil || !*partial.Partial {
+		t.Errorf("rich_partial_idx Partial = %v, want true pointer", partial.Partial)
+	}
+	if full, ok := byName["rich_email_idx"]; ok && (full.Partial == nil || *full.Partial) {
+		t.Errorf("rich_email_idx Partial = %v, want false pointer", full.Partial)
+	}
+	if !strings.Contains(stdout, `"partial": true`) {
+		t.Errorf("raw JSON missing partial:true:\n%s", stdout)
+	}
+	if strings.Contains(stdout, `"engine"`) || strings.Contains(stdout, `"partitioning"`) {
+		t.Errorf("raw JSON carries detail SQLite cannot answer:\n%s", stdout)
+	}
+	if detail.Engine != "" || detail.Partitioning != nil {
+		t.Errorf("detail = %+v, want no engine/partitioning for SQLite", detail)
+	}
+}
