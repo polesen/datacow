@@ -120,7 +120,8 @@ func (c *mysqlClient) Ping(ctx context.Context) error {
 
 func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	query := `
-		SELECT TABLE_NAME, TABLE_TYPE
+		SELECT TABLE_NAME, TABLE_TYPE,
+		       CASE WHEN TABLE_TYPE = 'VIEW' THEN '' ELSE COALESCE(TABLE_COMMENT, '') END
 		FROM information_schema.TABLES
 		WHERE TABLE_SCHEMA = DATABASE()
 		  AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
@@ -128,7 +129,8 @@ func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	`
 	if c.serverOnly {
 		query = `
-			SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
+			SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE,
+			       CASE WHEN TABLE_TYPE = 'VIEW' THEN '' ELSE COALESCE(TABLE_COMMENT, '') END
 			FROM information_schema.TABLES
 			WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
 			  AND TABLE_TYPE IN ('BASE TABLE', 'VIEW')
@@ -144,19 +146,20 @@ func (c *mysqlClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	var entries []TableEntry
 	for rows.Next() {
 		var schema, name, tableType string
+		var description sql.NullString
 		if c.serverOnly {
-			if err := rows.Scan(&schema, &name, &tableType); err != nil {
+			if err := rows.Scan(&schema, &name, &tableType, &description); err != nil {
 				return nil, err
 			}
 			name = JoinQualifiedTable(schema, name)
-		} else if err := rows.Scan(&name, &tableType); err != nil {
+		} else if err := rows.Scan(&name, &tableType, &description); err != nil {
 			return nil, err
 		}
 		kind := KindTable
 		if tableType == "VIEW" {
 			kind = KindView
 		}
-		entries = append(entries, TableEntry{Name: name, Kind: kind})
+		entries = append(entries, TableEntry{Name: name, Kind: kind, Description: description.String})
 	}
 	return entries, rows.Err()
 }

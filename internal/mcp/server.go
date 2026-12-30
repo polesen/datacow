@@ -62,7 +62,7 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	schemaOnlyNote := ""
 	acceptsList := "describe_dataset and query_dataset"
 	describeIntro := "Describe one dataset by name before querying it. "
-	sqlDescribeNote := "For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes. "
+	sqlDescribeNote := "For a saved SQL dataset only column names are known and the catalog fields are null, because a query result has no key or indexes; its saved SQL is returned so its variables and filters are visible. "
 	if schemaOnly {
 		schemaOnlyNote = "Schema-only mode: row data is not available. "
 		acceptsList = "describe_dataset and table_stats"
@@ -89,12 +89,12 @@ func New(client db.Client, configDatasets []config.DatasetConfig, datasource, de
 	})
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_datasets",
-		Description: prefix + schemaOnlyNote + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names " + acceptsList + " accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table.",
+		Description: prefix + schemaOnlyNote + "List every dataset available on this connection: auto-discovered tables and views, configured datasets, and saved perspectives. Call this first to discover what names " + acceptsList + " accept. Each entry gives the name, the kind (table, view, dataset, or perspective), and the backing table, which is empty when the dataset is its own table. An entry may also carry a per-dataset description to choose by.",
 		Annotations: readOnlyAnnotations(),
 	}, t.listDatasets)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "describe_dataset",
-		Description: prefix + schemaOnlyNote + describeIntro + "Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it. " + sqlDescribeNote + "Use list_datasets to find a name.",
+		Description: prefix + schemaOnlyNote + describeIntro + "Returns its columns with types and nullability, its primary key, indexes, outbound foreign keys, and the tables that reference it, plus its per-dataset description when one is known. " + sqlDescribeNote + "Use list_datasets to find a name.",
 		Annotations: readOnlyAnnotations(),
 	}, t.describeDataset)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
@@ -150,9 +150,10 @@ func readOnlyAnnotations() *sdkmcp.ToolAnnotations {
 type listDatasetsInput struct{}
 
 type datasetEntry struct {
-	Name  string `json:"name" jsonschema:"dataset name"`
-	Kind  string `json:"kind" jsonschema:"table, view, dataset, or perspective"`
-	Table string `json:"table" jsonschema:"backing table, empty when the dataset is its own table"`
+	Name        string `json:"name" jsonschema:"dataset name"`
+	Kind        string `json:"kind" jsonschema:"table, view, dataset, or perspective"`
+	Table       string `json:"table" jsonschema:"backing table, empty when the dataset is its own table"`
+	Description string `json:"description,omitempty" jsonschema:"per-dataset description to choose by, omitted when none is known"`
 }
 
 type listDatasetsOutput struct {
@@ -186,7 +187,7 @@ func (t *tools) listDatasets(ctx context.Context, _ *sdkmcp.CallToolRequest, _ l
 		if table == entry.Name {
 			table = ""
 		}
-		out.Datasets = append(out.Datasets, datasetEntry{Name: entry.Name, Kind: string(entry.Kind), Table: table})
+		out.Datasets = append(out.Datasets, datasetEntry{Name: entry.Name, Kind: string(entry.Kind), Table: table, Description: entry.Description})
 	}
 	return nil, out, nil
 }
@@ -244,6 +245,8 @@ type describeDatasetOutput struct {
 	Name         string               `json:"name" jsonschema:"dataset name"`
 	Kind         string               `json:"kind" jsonschema:"table, view, dataset, or perspective"`
 	Table        string               `json:"table,omitempty" jsonschema:"backing or parent table, omitted when it equals the dataset name"`
+	Description  string               `json:"description,omitempty" jsonschema:"per-dataset description, omitted when none is known"`
+	SQL          string               `json:"sql,omitempty" jsonschema:"saved SQL for a SQL dataset, omitted otherwise"`
 	Engine       string               `json:"engine,omitempty" jsonschema:"storage engine, omitted when unknown"`
 	RowFormat    string               `json:"rowFormat,omitempty" jsonschema:"row format, omitted when unknown"`
 	Collation    string               `json:"collation,omitempty" jsonschema:"table collation, omitted when unknown"`
@@ -277,7 +280,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if err != nil {
 		return nil, describeDatasetOutput{}, err
 	}
-	out = describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind)}
+	out = describeDatasetOutput{Name: ds.Name, Kind: string(ds.Kind), Description: ds.Description}
 	if table := backingTable(ds); table != "" && table != ds.Name {
 		out.Table = table
 	}
@@ -290,6 +293,7 @@ func (t *tools) describeDataset(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 			return nil, describeDatasetOutput{}, err
 		}
 		out.Columns = columnsOutput(cols, false)
+		out.SQL = ds.SQL
 		return nil, out, nil
 	}
 

@@ -71,6 +71,7 @@ type TLSConfig struct {
 
 type DatasetConfig struct {
 	Name         string              `yaml:"name"`
+	Description  string              `yaml:"description,omitempty"`
 	Datasource   string              `yaml:"datasource,omitempty"`
 	Table        string              `yaml:"table,omitempty"`
 	SQL          string              `yaml:"sql,omitempty"`

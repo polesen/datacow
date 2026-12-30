@@ -54,7 +54,9 @@ func (e *AmbiguousError) Is(target error) bool { return target == ErrAmbiguous }
 
 // Lookup resolves name within the datasource's scope. Config datasets win, so a
 // saved SQL dataset shadows a table of the same name and resolves without a
-// catalog query. Physical tables and views come next, then perspectives.
+// catalog query. A table-backed config dataset or perspective with no authored
+// description is the exception: the catalog is queried once to fall back to the
+// table comment. Physical tables and views come next, then perspectives.
 //
 // Matching is exact. Two matches in the winning tier are an AmbiguousError;
 // no match is a NotFoundError carrying nearby names.
@@ -71,7 +73,11 @@ func Lookup(ctx context.Context, client db.Client, configDatasets []config.Datas
 		}
 	}
 	if len(configMatches) > 0 {
-		return only(name, configMatches)
+		match, err := only(name, configMatches)
+		if err != nil {
+			return Dataset{}, err
+		}
+		return withCatalogDescription(ctx, client, match)
 	}
 
 	entries, err := client.ListTables(ctx)
@@ -81,7 +87,7 @@ func Lookup(ctx context.Context, client db.Client, configDatasets []config.Datas
 	var tableMatches []Dataset
 	for _, e := range entries {
 		if e.Name == name {
-			tableMatches = append(tableMatches, Dataset{Name: e.Name, Table: e.Name, Kind: kindFromTableKind(e.Kind)})
+			tableMatches = append(tableMatches, Dataset{Name: e.Name, Description: e.Description, Table: e.Name, Kind: kindFromTableKind(e.Kind)})
 		}
 	}
 	if len(tableMatches) > 0 {
@@ -95,7 +101,14 @@ func Lookup(ctx context.Context, client db.Client, configDatasets []config.Datas
 		}
 	}
 	if len(perspectiveMatches) > 0 {
-		return only(name, perspectiveMatches)
+		match, err := only(name, perspectiveMatches)
+		if err != nil {
+			return Dataset{}, err
+		}
+		if match.Description == "" {
+			match.Description = descriptionFromEntries(entries, match.ParentTable)
+		}
+		return match, nil
 	}
 
 	names := make([]string, 0, len(configEntries)+len(entries)+len(perspectives))
@@ -111,6 +124,39 @@ func Lookup(ctx context.Context, client db.Client, configDatasets []config.Datas
 	return Dataset{}, &NotFoundError{Name: name, Suggestions: suggest(name, names)}
 }
 
+// withCatalogDescription fills ds.Description from the catalog comment of its
+// backing table when ds carries no authored or preamble description. SQL
+// datasets and datasets that already have a description skip the catalog query.
+func withCatalogDescription(ctx context.Context, client db.Client, ds Dataset) (Dataset, error) {
+	if ds.Description != "" || ds.SQL != "" {
+		return ds, nil
+	}
+	table := ds.Table
+	if ds.Kind == KindPerspective && ds.ParentTable != "" {
+		table = ds.ParentTable
+	}
+	if table == "" {
+		return ds, nil
+	}
+	entries, err := client.ListTables(ctx)
+	if err != nil {
+		return Dataset{}, fmt.Errorf("list tables: %w", err)
+	}
+	ds.Description = descriptionFromEntries(entries, table)
+	return ds, nil
+}
+
+// descriptionFromEntries returns the catalog description recorded for the
+// entry named table, or "" when no such entry carries one.
+func descriptionFromEntries(entries []db.TableEntry, table string) string {
+	for _, e := range entries {
+		if e.Name == table {
+			return e.Description
+		}
+	}
+	return ""
+}
+
 // scopedEntries flattens config datasets and their perspectives for datasource.
 func scopedEntries(configDatasets []config.DatasetConfig, datasource string) ([]Dataset, []Dataset) {
 	var entries, perspectives []Dataset
@@ -122,7 +168,7 @@ func scopedEntries(configDatasets []config.DatasetConfig, datasource string) ([]
 		if cd.SQL != "" {
 			kind = KindDataset
 		}
-		entries = append(entries, Dataset{Name: cd.Name, Table: cd.Table, SQL: cd.SQL, Kind: kind, Variables: variablesFromConfig(cd.Variables)})
+		entries = append(entries, Dataset{Name: cd.Name, Description: effectiveDescription(cd), Table: cd.Table, SQL: cd.SQL, Kind: kind, Variables: variablesFromConfig(cd.Variables)})
 		for _, p := range cd.Perspectives {
 			perspectives = append(perspectives, perspectiveFromConfig(cd, p))
 		}

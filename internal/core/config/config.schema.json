@@ -163,6 +163,10 @@
           "minLength": 1,
           "description": "Dataset name used to address it in queries."
         },
+        "description": {
+          "type": "string",
+          "description": "Authored description of this dataset. Wins over a description in the SQL preamble or the catalog comment."
+        },
         "datasource": {
           "type": "string",
           "description": "Datasource this dataset belongs to. Omit to make it available on every datasource."

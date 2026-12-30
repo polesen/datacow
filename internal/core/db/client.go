@@ -66,6 +66,9 @@ const (
 type TableEntry struct {
 	Name string
 	Kind TableKind
+	// Description is the catalog comment for the table or view.
+	// An empty string means the catalog carries none.
+	Description string
 }
 
 // Column describes a single column in a table.

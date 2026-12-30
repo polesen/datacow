@@ -110,6 +110,7 @@ queries_dir: queries            # optional: one dataset per .sql file below
 datasets:
   - name: recent_orders
     datasource: production
+    description: Orders placed in the last 30 days, newest first.
     table: orders
   - name: shipped_last_week
     datasource: production
@@ -151,6 +152,42 @@ Saving the config never writes a discovered dataset to YAML and never inlines
 file SQL into YAML; the `query_file:` reference is all that lands in the file.
 Pressing `E` to edit a file-backed dataset in the TUI writes the `.sql` file
 itself, for explicit and discovered datasets alike.
+
+### Telling the model what a dataset holds
+
+Any dataset may set `description:`. One or two sentences on what the dataset
+contains and when to use it is enough. The MCP server returns it in
+`list_datasets` and `describe_dataset`. See
+[Tell the model what each dataset holds](MCP.md#tell-the-model-what-each-dataset-holds).
+
+A SQL dataset may instead, or as well, start with a description comment:
+
+```sql
+-- description: Orders shipped in the last week, by region.
+SELECT * FROM orders WHERE shipped_at > now() - interval '7 days'
+```
+
+The comment may run over several `-- description:` lines. They join with one
+space. Other leading comments and blank lines are allowed before and between
+them. The scan stops at the first line of SQL, so a description after the query
+is ignored. The comment stays in the SQL. Every supported dialect ignores it,
+and a `:variable` named only inside it is not a query variable.
+
+`description:` in YAML wins over the comment. The comment wins over a catalog
+comment on the backing table. A table with a catalog comment and no authored
+text uses that comment, on Postgres and MySQL. SQLite tables have no catalog
+comments. A perspective carries its parent dataset's description.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `name` | yes | Dataset name used to address it in queries. |
+| `description` | no | One or two sentences on what this dataset holds. See above. |
+| `datasource` | no | Datasource this dataset belongs to. Omit for every datasource. |
+| `table` | one of `table`, `sql`, `query_file` | Physical table, optionally schema-qualified. |
+| `sql` | one of `table`, `sql`, `query_file` | Inline SQL. Use `:name` placeholders for variables. |
+| `query_file` | one of `table`, `sql`, `query_file` | Path to a file holding the SQL. |
+| `variables` | no | Named variables. `sql:` and `query_file:` datasets only. |
+| `perspectives` | no | Saved column, filter, and sort presets. Table datasets only. |
 
 ## Datasource keys
 
