@@ -670,8 +670,6 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 			!strings.Contains(s, "▼ e2e_dgshop")
 	}, 10*time.Second)
 
-	// Size order puts the larger summed database first and shows the sum
-	// on each group root; the populated shop schema beats empty blog.
 	app.send("s")
 	app.waitFor("dg09-groups-sorted-by-size", func(s string) bool {
 		shop := strings.Index(s, "▶ e2e_dgshop  (2)")

@@ -309,7 +309,7 @@ func groupedSizeDatasets() []dataset.Dataset {
 
 // groupedSizeStub sizes shop singly at 3.0 MB and blog as 2.0 MB + 1.0 MB +
 // 512 KB = 3.5 MB summed, so blog wins on the sum despite having no single
-// table larger than shop's. vault.notes is absent: views have no size.
+// table larger than shop's. vault.notes is absent from the map: no known size.
 func groupedSizeStub() *tableSizesStub {
 	const mb = 1024 * 1024
 	return &tableSizesStub{sizes: map[string]int64{
@@ -320,7 +320,6 @@ func groupedSizeStub() *tableSizesStub {
 	}}
 }
 
-// groupRowLine returns the rendered group-root line for name.
 func groupRowLine(t *testing.T, view, name string) string {
 	t.Helper()
 	for _, line := range strings.Split(view, "\n") {
@@ -368,7 +367,6 @@ func TestAC_TableListSortBySize_GroupsSortBySummedSize(t *testing.T) {
 		t.Errorf("sizeless group row should have no size suffix, got %q", line)
 	}
 
-	// Groups() stays the load-order lookup list the database picker uses.
 	groups := m.Groups()
 	want := []string{"shop", "blog", "vault"}
 	if len(groups) != len(want) {
@@ -389,7 +387,6 @@ func TestAC_TableListSortBySize_GroupsSortBySummedSize(t *testing.T) {
 	}
 	assertViewOrder(t, v, "posts", "media", "comments")
 
-	// Toggling back restores the load group order and drops every suffix.
 	m, cmd = pressSortKey(m)
 	if cmd != nil {
 		t.Error("toggling back to name order should not fire a load")
@@ -438,7 +435,6 @@ func TestTableListSortBySize_ScopedBannerShowsSummedSize(t *testing.T) {
 		t.Errorf("narrow banner should keep lead and tail on separate lines, got:\n%s", v)
 	}
 
-	// A scoped group with no known size shows no size in the banner.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	m = m.SetScope("vault")
 	v = style.Plain(m.View())
