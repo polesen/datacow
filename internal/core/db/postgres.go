@@ -129,12 +129,15 @@ func applyTLS(cfg *pgx.ConnConfig, t *TLSConfig) error {
 
 func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 	rows, err := queryContext(ctx, c.db, `
-		SELECT table_schema, table_name, table_type
-		FROM information_schema.tables
-		WHERE table_schema <> 'information_schema'
-		  AND table_schema NOT LIKE 'pg_%'
-		  AND table_type IN ('BASE TABLE', 'VIEW')
-		ORDER BY table_schema, table_name
+		SELECT t.table_schema, t.table_name, t.table_type,
+		       coalesce(obj_description(c.oid, 'pg_class'), '')
+		FROM information_schema.tables t
+		JOIN pg_namespace n ON n.nspname = t.table_schema
+		JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
+		WHERE t.table_schema <> 'information_schema'
+		  AND t.table_schema NOT LIKE 'pg_%'
+		  AND t.table_type IN ('BASE TABLE', 'VIEW')
+		ORDER BY t.table_schema, t.table_name
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)
@@ -143,15 +146,15 @@ func (c *postgresClient) ListTables(ctx context.Context) ([]TableEntry, error) {
 
 	var entries []TableEntry
 	for rows.Next() {
-		var schema, name, tableType string
-		if err := rows.Scan(&schema, &name, &tableType); err != nil {
+		var schema, name, tableType, description string
+		if err := rows.Scan(&schema, &name, &tableType, &description); err != nil {
 			return nil, err
 		}
 		kind := KindTable
 		if tableType == "VIEW" {
 			kind = KindView
 		}
-		entries = append(entries, TableEntry{Name: pgTableKey(schema, name), Kind: kind})
+		entries = append(entries, TableEntry{Name: pgTableKey(schema, name), Kind: kind, Description: description})
 	}
 	return entries, rows.Err()
 }
