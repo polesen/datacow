@@ -59,6 +59,8 @@ still not on screen.
 - The scoped banner shows the summed size in size order, wraps after it on
   a narrow pane, and omits it for a sizeless group
   (`TestTableListSortBySize_ScopedBannerShowsSummedSize`).
+- The real binary sorts Postgres schema groups by summed size and back
+  (`TestE2E_DatabaseGroups`, steps dg09/dg10).
 
 ## Definition of Done
 
