@@ -164,12 +164,7 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 		if m.filterInputOpen {
 			switch {
 			case key.Matches(msg, m.keys.Back):
-				m.filterQuery = ""
-				m.filterInput.SetValue("")
-				m.filterInput.Blur()
-				m.filterInputOpen = false
-				m.offset = 0
-				m.recomputeBody()
+				m.clearFilter()
 				return m, nil
 			case msg.Code == tea.KeyEnter:
 				m.filterQuery = m.filterInput.Value()
@@ -208,11 +203,7 @@ func (m ServerInfoModel) Update(msg tea.Msg) (ServerInfoModel, tea.Cmd) {
 			}
 		case key.Matches(msg, m.keys.Back):
 			if m.filterQuery != "" {
-				m.filterQuery = ""
-				m.filterInput.SetValue("")
-				m.filterInput.Blur()
-				m.offset = 0
-				m.recomputeBody()
+				m.clearFilter()
 				return m, nil
 			}
 		case key.Matches(msg, m.keys.Up):
@@ -344,6 +335,15 @@ func (m ServerInfoModel) visibleLines() []serverInfoLine {
 		offset = end
 	}
 	return m.body[offset:end]
+}
+
+func (m *ServerInfoModel) clearFilter() {
+	m.filterQuery = ""
+	m.filterInput.SetValue("")
+	m.filterInput.Blur()
+	m.filterInputOpen = false
+	m.offset = 0
+	m.recomputeBody()
 }
 
 // FilterActive reports whether a filter query is currently set.
