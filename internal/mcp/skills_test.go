@@ -111,7 +111,7 @@ func newSkillsClient(t *testing.T, audit datacowmcp.AuditSink) *sdkmcp.ClientSes
 	t.Helper()
 	ctx := context.Background()
 
-	server, err := datacowmcp.New(nil, nil, "", "", "test", false, audit)
+	server, err := datacowmcp.New(nil, nil, "", "", "test", false, audit, nil)
 	if err != nil {
 		t.Fatalf("new mcp server: %v", err)
 	}

@@ -25,15 +25,20 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 
 func newMCPClientWithIdentity(t *testing.T, datasource, description string, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
-	return newMCPClientFull(t, datasource, description, false, nil, audit...)
+	return newMCPClientFull(t, datasource, description, false, nil, nil, audit...)
+}
+
+func newMCPClientWithServerInfo(t *testing.T, datasource, description string, info *db.ServerInfo) *sdkmcp.ClientSession {
+	t.Helper()
+	return newMCPClientFull(t, datasource, description, false, nil, info)
 }
 
 func newMCPClientSchemaOnly(t *testing.T, configDatasets []config.DatasetConfig) *sdkmcp.ClientSession {
 	t.Helper()
-	return newMCPClientFull(t, "", "", true, configDatasets)
+	return newMCPClientFull(t, "", "", true, configDatasets, nil)
 }
 
-func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly bool, configDatasets []config.DatasetConfig, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
+func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly bool, configDatasets []config.DatasetConfig, serverInfo *db.ServerInfo, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 
@@ -73,7 +78,7 @@ func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly b
 	if len(audit) > 0 {
 		sink = audit[0]
 	}
-	server, err := datacowmcp.New(client, configDatasets, datasource, description, "test", schemaOnly, sink)
+	server, err := datacowmcp.New(client, configDatasets, datasource, description, "test", schemaOnly, sink, serverInfo)
 	if err != nil {
 		t.Fatalf("new mcp server: %v", err)
 	}
@@ -627,5 +632,72 @@ func TestAuditLogErrorsRecordedWithoutValues(t *testing.T) {
 	}
 	if failed.Rows != nil {
 		t.Errorf("failed query rows = %v, want nil", *failed.Rows)
+	}
+}
+
+func testServerInfo() *db.ServerInfo {
+	return &db.ServerInfo{
+		Variant:     "PostgreSQL",
+		Version:     "16.4",
+		Database:    "app",
+		CurrentUser: "alice@db.internal",
+		TimeZone:    "UTC",
+		Encoding:    "UTF8",
+		Extensions:  []db.ServerExtension{{Name: "pgcrypto"}},
+		Settings:    []db.ServerSetting{{Name: "data_directory", Value: "/var/lib/postgresql/data", Scope: db.SettingScopeServer}},
+	}
+}
+
+const testServerSummary = "PostgreSQL 16.4, database app, timezone UTC, encoding UTF8; extensions: pgcrypto"
+
+func TestMCPToolsStateServerInfoSummary(t *testing.T) {
+	session := newMCPClientWithServerInfo(t, "sample", "Sample shop orders", testServerInfo())
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range result.Tools {
+		want := `Serves the "sample" datasource (` + testServerSummary + `).`
+		if !strings.Contains(tool.Description, want) {
+			t.Errorf("tool %s description lacks the server summary sentence %q: %q", tool.Name, want, tool.Description)
+		}
+		if !strings.Contains(tool.Description, "Sample shop orders.") {
+			t.Errorf("tool %s description lacks the datasource description: %q", tool.Name, tool.Description)
+		}
+		for _, leaked := range []string{"alice", "db.internal", "/var/lib/postgresql/data", "data_directory"} {
+			if strings.Contains(tool.Description, leaked) {
+				t.Errorf("tool %s description leaks %q: %q", tool.Name, leaked, tool.Description)
+			}
+		}
+		if tool.Name == "server_info" {
+			t.Error("tools/list includes a server_info tool, want none")
+		}
+	}
+}
+
+func TestMCPToolsSummaryOnlyIdentity(t *testing.T) {
+	session := newMCPClientWithServerInfo(t, "", "", testServerInfo())
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range result.Tools {
+		want := "Serves " + testServerSummary + "."
+		if !strings.Contains(tool.Description, want) {
+			t.Errorf("tool %s description lacks %q: %q", tool.Name, want, tool.Description)
+		}
+	}
+}
+
+func TestMCPToolsNoServerInfoUnchanged(t *testing.T) {
+	session := newMCPClient(t)
+	result, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range result.Tools {
+		if strings.Contains(tool.Description, "Serves ") {
+			t.Errorf("tool %s description states a server identity without server info: %q", tool.Name, tool.Description)
+		}
 	}
 }

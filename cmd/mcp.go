@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/polesen/datacow/internal/core/db"
 	datacowmcp "github.com/polesen/datacow/internal/mcp"
 )
 
@@ -65,7 +67,8 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink)
+	serverInfo := fetchServerInfo(cmd.Context(), conn.client)
+	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink, serverInfo)
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
@@ -80,4 +83,23 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 // command context, as opposed to a server or transport failure.
 func hostStopped(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && ctx.Err() != nil
+}
+
+// fetchServerInfo reads the one-line server summary source once at startup.
+// A failure or an unsupported client warns on stderr (stdout is the MCP
+// transport) and returns nil, so startup never fails for this.
+func fetchServerInfo(ctx context.Context, client db.Client) *db.ServerInfo {
+	provider, ok := client.(db.ServerInfoProvider)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "datacow: server info unavailable: not supported by this database")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	info, err := provider.ServerInfo(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "datacow: server info unavailable: %v\n", err)
+		return nil
+	}
+	return &info
 }
