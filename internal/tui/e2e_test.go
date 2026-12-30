@@ -603,6 +603,9 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 		"CREATE SCHEMA e2e_dgblog",
 		"CREATE TABLE e2e_dgblog.orders (id int)",
 		"CREATE TABLE e2e_dgblog.posts (id int)",
+		// Shop's summed size must beat blog's in the size-sort step below:
+		// a heavily populated table against two empty ones.
+		"INSERT INTO e2e_dgshop.orders SELECT g FROM generate_series(1, 100000) g",
 	} {
 		if _, err := client.Query(ctx, stmt); err != nil {
 			t.Fatalf("setup %q: %v", stmt, err)
@@ -665,6 +668,22 @@ func TestE2E_DatabaseGroups(t *testing.T) {
 	app.waitFor("dg08-left-collapses-group", func(s string) bool {
 		return strings.Contains(s, "▶ e2e_dgshop  (2)") &&
 			!strings.Contains(s, "▼ e2e_dgshop")
+	}, 10*time.Second)
+
+	// Size order puts the larger summed database first and shows the sum
+	// on each group root; the populated shop schema beats empty blog.
+	app.send("s")
+	app.waitFor("dg09-groups-sorted-by-size", func(s string) bool {
+		shop := strings.Index(s, "▶ e2e_dgshop  (2)")
+		blog := strings.Index(s, "▶ e2e_dgblog  (2)")
+		return strings.Contains(s, "sort: size") &&
+			shop >= 0 && blog >= 0 && shop < blog &&
+			strings.Contains(s, "e2e_dgshop  (2)  ")
+	}, 20*time.Second)
+
+	app.send("s")
+	app.waitFor("dg10-name-order-restored", func(s string) bool {
+		return !strings.Contains(s, "sort: size")
 	}, 10*time.Second)
 
 	app.send("Q")
