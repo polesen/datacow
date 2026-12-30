@@ -60,8 +60,14 @@ nothing is invented for drivers that do not have the concept.
     `pg_total_relation_size` bytes. SQLite does not implement the provider.
   - Postgres `TableStats` also accepts partitioned parents (`relkind 'p'`).
 - `schema.LoadTable` populates the new `TableDetail.Detail` field for
-  non-views when the client implements the provider, propagating errors
-  like its other calls. Bulk `Load` and the cache are untouched.
+  non-views when the client implements the provider. Errors propagate like
+  its other calls, except `ErrTableDetailUnsupported`, which wrappers
+  return for drivers without detail and means absent, not failure. Bulk
+  `Load` and the cache are untouched.
+- MySQL index reads fall back to the original four-column `STATISTICS`
+  select when a server lacks `INDEX_TYPE`/`IS_VISIBLE`/`EXPRESSION`
+  (MariaDB, MySQL before 8.0.13), so indexes keep working there with the
+  richer fields unknown.
 - Surfaces: CLI `describeJSON` and MCP `describeDatasetOutput` gain the
   detail fields and partitioning object (omitempty), per-index fields are
   additive, the TUI table-info overlay shows detail rows when present, and

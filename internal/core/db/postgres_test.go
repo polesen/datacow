@@ -240,8 +240,14 @@ func TestPostgres_TableDetailAndIndexes(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_part CASCADE") //nolint:errcheck
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_pg CASCADE")   //nolint:errcheck
+		for _, stmt := range []string{
+			"DROP TABLE IF EXISTS dc_detail_part CASCADE",
+			"DROP TABLE IF EXISTS dc_detail_pg CASCADE",
+		} {
+			if _, err := queryExec(ctx, writer, stmt); err != nil {
+				t.Errorf("cleanup %q: %v", stmt, err)
+			}
+		}
 	})
 
 	client := postgresClient(t)
@@ -337,7 +343,6 @@ func TestPostgres_TableDetailAndIndexes(t *testing.T) {
 		}
 	}
 
-	// Bulk parity.
 	introspector, ok := client.(db.Introspector)
 	if !ok {
 		t.Fatal("postgresClient does not implement Introspector")

@@ -469,9 +469,6 @@ func TestE2E_ServerInfo(t *testing.T) {
 	app.send("Q")
 }
 
-// TestE2E_TableInfoDetail drives the real binary's `i` overlay against the
-// sample database. On Postgres the overlay shows the table access method from
-// TableDetail; on the SQLite fallback it reports statistics unavailable.
 func TestE2E_TableInfoDetail(t *testing.T) {
 	dsn := os.Getenv("DATACOW_VERIFY_DSN")
 	if dsn == "" {

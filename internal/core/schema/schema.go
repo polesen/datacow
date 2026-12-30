@@ -2,7 +2,6 @@ package schema
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/polesen/datacow/internal/core/db"
@@ -73,17 +72,9 @@ func LoadTable(ctx context.Context, client db.Client, name string) (TableDetail,
 		}
 		var detail db.TableDetailInfo
 		if e.Kind != db.KindView {
-			if provider, ok := client.(db.TableDetailProvider); ok {
-				detail, err = provider.TableDetail(ctx, name)
-				if errors.Is(err, db.ErrTableDetailUnsupported) {
-					// A wrapper claims the provider even when the driver it
-					// wraps has no table detail; that means absent, not failure.
-					detail = db.TableDetailInfo{}
-					err = nil
-				}
-				if err != nil {
-					return TableDetail{}, err
-				}
+			detail, err = db.TableDetailFor(ctx, client, name)
+			if err != nil {
+				return TableDetail{}, err
 			}
 		}
 		return TableDetail{

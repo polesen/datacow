@@ -160,9 +160,23 @@ type StatsProvider interface {
 
 // TableDetailProvider is an optional interface drivers can implement to
 // return static per-table schema facts (storage engine, partitioning, ...).
-// Callers must type-assert the Client to TableDetailProvider before calling.
 type TableDetailProvider interface {
 	TableDetail(ctx context.Context, table string) (TableDetailInfo, error)
+}
+
+// TableDetailFor returns the table detail for client, or the zero
+// TableDetailInfo when the client (or the driver a wrapper wraps) does not
+// implement TableDetailProvider. Other errors propagate.
+func TableDetailFor(ctx context.Context, client Client, table string) (TableDetailInfo, error) {
+	provider, ok := client.(TableDetailProvider)
+	if !ok {
+		return TableDetailInfo{}, nil
+	}
+	info, err := provider.TableDetail(ctx, table)
+	if errors.Is(err, ErrTableDetailUnsupported) {
+		return TableDetailInfo{}, nil
+	}
+	return info, err
 }
 
 // TableDetailInfo holds static schema facts for a single table.

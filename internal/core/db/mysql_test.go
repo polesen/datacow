@@ -234,9 +234,15 @@ func TestMySQL_TableDetailAndIndexes(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_part")   //nolint:errcheck
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_expr")   //nolint:errcheck
-		queryExec(ctx, writer, "DROP TABLE IF EXISTS dc_detail_myisam") //nolint:errcheck
+		for _, stmt := range []string{
+			"DROP TABLE IF EXISTS dc_detail_part",
+			"DROP TABLE IF EXISTS dc_detail_expr",
+			"DROP TABLE IF EXISTS dc_detail_myisam",
+		} {
+			if _, err := queryExec(ctx, writer, stmt); err != nil {
+				t.Errorf("cleanup %q: %v", stmt, err)
+			}
+		}
 	})
 
 	client := mysqlClient(t)
@@ -332,7 +338,6 @@ func TestMySQL_TableDetailAndIndexes(t *testing.T) {
 		}
 	}
 
-	// Bulk parity: IntrospectSchema must carry the same index detail.
 	introspector, ok := client.(db.Introspector)
 	if !ok {
 		t.Fatal("mysqlClient does not implement Introspector")

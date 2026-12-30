@@ -67,16 +67,20 @@ func (m TableInfoModel) Load(client db.Client, table string) tea.Cmd {
 			return TableStatsLoadedMsg{tableName: table, stats: stats, err: err}
 		}
 		msg := TableStatsLoadedMsg{tableName: table, stats: stats}
-		if provider, ok := client.(db.TableDetailProvider); ok {
-			// Detail is auxiliary to the stats this overlay already showed, so a
-			// failure degrades to no detail rows instead of hiding the stats.
-			if detail, detailErr := provider.TableDetail(ctx, table); detailErr == nil {
-				msg.detail = detail
-				msg.hasDetail = true
-			}
+		if detail, ok := fetchTableDetail(ctx, client, table); ok {
+			msg.detail = detail
+			msg.hasDetail = true
 		}
 		return msg
 	}
+}
+
+func fetchTableDetail(ctx context.Context, client db.Client, table string) (db.TableDetailInfo, bool) {
+	info, err := db.TableDetailFor(ctx, client, table)
+	if err != nil {
+		return db.TableDetailInfo{}, false
+	}
+	return info, true
 }
 
 // Update handles incoming messages.
