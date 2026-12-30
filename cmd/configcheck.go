@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/polesen/datacow/internal/core/config"
 	"github.com/polesen/datacow/internal/core/db"
 )
 
@@ -21,8 +23,10 @@ func newConfigCommand() *cobra.Command {
 		Use:   "check",
 		Short: "Report how each datasource would connect",
 		Long: "Report the driver, address, user, credential source, and TLS mode for every\n" +
-			"datasource. No password is ever printed. With --connect, also attempt a\n" +
-			"connection and report whether it succeeds.",
+			"datasource. The first line names the config file it loaded\n" +
+			"(`config: <path>`), or `config: none` when none was loaded. No password\n" +
+			"is ever printed. With --connect, also attempt a connection and report\n" +
+			"whether it succeeds.",
 		RunE: runConfigCheck,
 	}
 	check.Flags().Bool("connect", false, "attempt a connection and report the result")
@@ -55,15 +59,25 @@ type checkOptions struct {
 }
 
 func checkConfig(out io.Writer, opts checkOptions) error {
+	r := &reportWriter{w: out}
 	var targets []connectionTarget
 	if opts.connStr != "" {
+		r.printf("config: none (--connection-string)\n")
 		targets = append(targets, connectionTarget{name: "connection-string", label: connectionLabel("", opts.connStr), dsn: opts.connStr})
 	} else {
-		cfg, _, err := loadConfig(opts.configPath)
+		cfg, loadedPath, err := loadConfig(opts.configPath)
 		if err != nil {
 			return err
 		}
+		if loadedPath != "" {
+			r.printf("config: %s\n", loadedPath)
+		} else {
+			r.printf("config: none (searched: %s)\n", strings.Join(config.DefaultPaths(), ", "))
+		}
 		if len(cfg.Datasources) == 0 {
+			if r.err != nil {
+				return fmt.Errorf("write report: %w", r.err)
+			}
 			return fmt.Errorf("no datasources configured")
 		}
 		for _, ds := range cfg.Datasources {
@@ -72,7 +86,6 @@ func checkConfig(out io.Writer, opts checkOptions) error {
 	}
 
 	failures := 0
-	r := &reportWriter{w: out}
 	for i, t := range targets {
 		if i > 0 {
 			r.printf("\n")

@@ -31,6 +31,11 @@ func newConfigInitCommand() *cobra.Command {
 		Use:   "init",
 		Short: "Write a starter config file",
 		Long: "Write a starter datacow.yaml at --config (default ./datacow.yaml).\n\n" +
+			"After writing, it prints where it wrote the file and the config\n" +
+			"search order: --config <path>, then ./datacow.yaml, then the\n" +
+			"per-user config path for your OS (see the --config flag help).\n" +
+			"On a dry run the template goes to stdout and the would-write\n" +
+			"path plus the same search order go to stderr.\n\n" +
 			"On a terminal it can ask for a first datasource. A password typed\n" +
 			"for probing is stored only where you choose (an env var by\n" +
 			"default) and is never printed. With --connection-string it\n" +
@@ -232,6 +237,12 @@ func initConfig(out, errOut io.Writer, opts configInitOptions, prompter configPr
 		if _, err := io.WriteString(out, rendered); err != nil {
 			return fmt.Errorf("write config template: %w", err)
 		}
+		if _, err := fmt.Fprintf(errOut, "dry-run: would write %s\n", path); err != nil {
+			return fmt.Errorf("write dry-run note: %w", err)
+		}
+		if _, err := io.WriteString(errOut, configSearchOrderText()); err != nil {
+			return fmt.Errorf("write config search order: %w", err)
+		}
 		return nil
 	}
 	if err := writeInitConfigFile(path, rendered); err != nil {
@@ -243,6 +254,7 @@ func initConfig(out, errOut io.Writer, opts configInitOptions, prompter configPr
 
 	r := &reportWriter{w: out}
 	r.printf("wrote %s\n", path)
+	r.printf("%s", configSearchOrderText())
 	if ds != nil && ds.passwordEnv != "" {
 		if value, ok := os.LookupEnv(ds.passwordEnv); !ok || value == "" {
 			r.printf("password_env %s is not set in this shell; run: export %s=...\n", ds.passwordEnv, ds.passwordEnv)
