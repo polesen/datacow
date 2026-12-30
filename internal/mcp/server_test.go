@@ -25,20 +25,20 @@ func newMCPClient(t *testing.T, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSes
 
 func newMCPClientWithIdentity(t *testing.T, datasource, description string, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
-	return newMCPClientFull(t, datasource, description, false, nil, nil, audit...)
+	return newMCPClientFull(t, datasource, description, false, nil, "", audit...)
 }
 
-func newMCPClientWithServerInfo(t *testing.T, datasource, description string, info *db.ServerInfo) *sdkmcp.ClientSession {
+func newMCPClientWithServerSummary(t *testing.T, datasource, description, summary string) *sdkmcp.ClientSession {
 	t.Helper()
-	return newMCPClientFull(t, datasource, description, false, nil, info)
+	return newMCPClientFull(t, datasource, description, false, nil, summary)
 }
 
 func newMCPClientSchemaOnly(t *testing.T, configDatasets []config.DatasetConfig) *sdkmcp.ClientSession {
 	t.Helper()
-	return newMCPClientFull(t, "", "", true, configDatasets, nil)
+	return newMCPClientFull(t, "", "", true, configDatasets, "")
 }
 
-func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly bool, configDatasets []config.DatasetConfig, serverInfo *db.ServerInfo, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
+func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly bool, configDatasets []config.DatasetConfig, serverSummary string, audit ...datacowmcp.AuditSink) *sdkmcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 
@@ -78,7 +78,7 @@ func newMCPClientFull(t *testing.T, datasource, description string, schemaOnly b
 	if len(audit) > 0 {
 		sink = audit[0]
 	}
-	server, err := datacowmcp.New(client, configDatasets, datasource, description, "test", schemaOnly, sink, serverInfo)
+	server, err := datacowmcp.New(client, configDatasets, datasource, description, "test", schemaOnly, sink, serverSummary)
 	if err != nil {
 		t.Fatalf("new mcp server: %v", err)
 	}
@@ -635,23 +635,10 @@ func TestAuditLogErrorsRecordedWithoutValues(t *testing.T) {
 	}
 }
 
-func testServerInfo() *db.ServerInfo {
-	return &db.ServerInfo{
-		Variant:     "PostgreSQL",
-		Version:     "16.4",
-		Database:    "app",
-		CurrentUser: "alice@db.internal",
-		TimeZone:    "UTC",
-		Encoding:    "UTF8",
-		Extensions:  []db.ServerExtension{{Name: "pgcrypto"}},
-		Settings:    []db.ServerSetting{{Name: "data_directory", Value: "/var/lib/postgresql/data", Scope: db.SettingScopeServer}},
-	}
-}
-
 const testServerSummary = "PostgreSQL 16.4, database app, timezone UTC, encoding UTF8; extensions: pgcrypto"
 
 func TestMCPToolsStateServerInfoSummary(t *testing.T) {
-	session := newMCPClientWithServerInfo(t, "sample", "Sample shop orders", testServerInfo())
+	session := newMCPClientWithServerSummary(t, "sample", "Sample shop orders", testServerSummary)
 	result, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
@@ -676,7 +663,7 @@ func TestMCPToolsStateServerInfoSummary(t *testing.T) {
 }
 
 func TestMCPToolsSummaryOnlyIdentity(t *testing.T) {
-	session := newMCPClientWithServerInfo(t, "", "", testServerInfo())
+	session := newMCPClientWithServerSummary(t, "", "", testServerSummary)
 	result, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("list tools: %v", err)

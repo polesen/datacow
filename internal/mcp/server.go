@@ -45,20 +45,16 @@ func (t *tools) record(e Event) {
 // it states that row data is not available. version is
 // reported as the server version and stamped into the skill. datasource and
 // description state which datasource the tools serve and what it holds, and
-// either may be empty. serverInfo, when non-nil, contributes only its
-// one-line Summary to the tool descriptions; its settings are never
-// included. audit may be nil, which disables audit recording. An
+// either may be empty. serverSummary is stated in the tool descriptions when
+// non-empty; the caller passes only ServerInfo.Summary() output, so settings
+// are never included. audit may be nil, which disables audit recording. An
 // error is returned when the embedded skill fails to load or register.
-func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, schemaOnly bool, audit AuditSink, serverInfo *db.ServerInfo) (*sdkmcp.Server, error) {
+func New(client db.Client, configDatasets []config.DatasetConfig, datasource, description, version string, schemaOnly bool, audit AuditSink, serverSummary string) (*sdkmcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
 	t := &tools{client: client, configDatasets: configDatasets, datasource: datasource, description: description, schemaOnly: schemaOnly, audit: audit}
-	summary := ""
-	if serverInfo != nil {
-		summary = serverInfo.Summary()
-	}
-	identity := identitySentence(datasource, description, summary)
+	identity := identitySentence(datasource, description, serverSummary)
 	prefix := ""
 	if identity != "" {
 		prefix = identity + " "

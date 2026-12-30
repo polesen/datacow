@@ -207,18 +207,7 @@ func pingTarget(target connectionTarget, trace func(string), warn io.Writer) (st
 	if err := client.Ping(ctx); err != nil {
 		return "", err
 	}
-	provider, ok := client.(db.ServerInfoProvider)
-	if !ok {
-		return "", nil
-	}
-	info, err := provider.ServerInfo(ctx)
-	if err != nil {
-		if warn != nil {
-			_, _ = fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
-		}
-		return "", nil
-	}
-	return info.Summary(), nil
+	return serverSummary(ctx, client, warn), nil
 }
 
 type reportField struct {

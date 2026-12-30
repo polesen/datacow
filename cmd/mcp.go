@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -67,8 +68,10 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	serverInfo := fetchServerInfo(cmd.Context(), conn.client)
-	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink, serverInfo)
+	summaryCtx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
+	summary := serverSummary(summaryCtx, conn.client, os.Stderr)
+	cancel()
+	server, err := datacowmcp.New(conn.client, conn.cfg.Datasets, conn.datasource, conn.description, version, conn.schemaOnly, auditSink, summary)
 	if err != nil {
 		return fmt.Errorf("load skill: %w", err)
 	}
@@ -85,21 +88,24 @@ func hostStopped(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
 
-// fetchServerInfo reads the one-line server summary source once at startup.
-// A failure or an unsupported client warns on stderr (stdout is the MCP
-// transport) and returns nil, so startup never fails for this.
-func fetchServerInfo(ctx context.Context, client db.Client) *db.ServerInfo {
+// serverSummary reads the one-line server summary for ctx. The caller bounds
+// ctx. A failure or an unsupported client warns on warn and returns "", so
+// startup and describe never fail for this. Only Summary leaves here, never
+// the full ServerInfo.
+func serverSummary(ctx context.Context, client db.Client, warn io.Writer) string {
 	provider, ok := client.(db.ServerInfoProvider)
 	if !ok {
-		fmt.Fprintln(os.Stderr, "datacow: server info unavailable: not supported by this database")
-		return nil
+		if warn != nil {
+			fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", db.ErrServerInfoUnsupported)
+		}
+		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	info, err := provider.ServerInfo(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "datacow: server info unavailable: %v\n", err)
-		return nil
+		if warn != nil {
+			fmt.Fprintf(warn, "datacow: server info unavailable: %v\n", err)
+		}
+		return ""
 	}
-	return &info
+	return info.Summary()
 }
