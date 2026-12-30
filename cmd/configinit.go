@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -39,9 +40,15 @@ func newConfigInitCommand() *cobra.Command {
 			"path plus the same search order go to stderr.\n\n" +
 			"On a terminal it can ask for a first datasource. A password typed\n" +
 			"for probing is stored only where you choose (an env var by\n" +
-			"default) and is never printed. With --connection-string it\n" +
-			"writes that datasource instead and probes it read-only unless\n" +
-			"--no-probe is set: the first three tables become active datasets.\n" +
+			"default) and is never printed.\n\n" +
+			"Datacow only reads a keychain item (`password_keyring:\n" +
+			"service/account` in config). You create it with your OS tool:\n\n" +
+			keyringCreateCommand(runtime.GOOS, "datacow", "prod") + "\n\n" +
+			"The command prompts for the password, so the password is never\n" +
+			"an argument.\n\n" +
+			"With --connection-string it writes that datasource instead and\n" +
+			"probes it read-only unless --no-probe is set: the first three\n" +
+			"tables become active datasets.\n" +
 			"A failed probe still writes the datasource, adds a redacted\n" +
 			"note, and exits 0. Decline the questions, pass --no-ask, or run\n" +
 			"without a terminal and init writes a commented template with a\n" +
@@ -714,6 +721,9 @@ func renderConfigTemplate(opts templateOptions) string {
 		b.WriteString("# Example datasources. Uncomment `datasources:` and one entry,\n")
 		b.WriteString("# fill in your values, and remove the examples you do not use.\n")
 		b.WriteString(commentLines(templateDatasourcesBlock()))
+		b.WriteString("# Passwords can also come from `password_keyring: service/account`\n")
+		b.WriteString("# instead of `password_env` (set only one per datasource).\n")
+		b.WriteString("# Create the item yourself, datacow only reads it: " + keyringCreateCommand(runtime.GOOS, "service", "account") + "\n")
 	}
 	b.WriteString("\n")
 
@@ -749,6 +759,20 @@ func renderConfigTemplate(opts templateOptions) string {
 	return b.String()
 }
 
+// keyringCreateCommand returns the prompt form of the OS tool command that
+// creates the keychain item for service/account. The password never appears
+// as an argument, so nothing lands in shell history or the process list.
+func keyringCreateCommand(goos, service, account string) string {
+	switch goos {
+	case "darwin":
+		return "security add-generic-password -U -s " + service + " -a " + account + " -w"
+	case "windows":
+		return "cmdkey /generic:" + service + ":" + account + " /user:" + account
+	default:
+		return "secret-tool store --label='" + service + " " + account + "' service " + service + " username " + account
+	}
+}
+
 func writeActiveDatasource(b *strings.Builder, ds *templateDatasource) {
 	b.WriteString("# A first datasource added by `datacow config init`.\n")
 	b.WriteString("datasources:\n")
@@ -767,6 +791,7 @@ func writeActiveDatasource(b *strings.Builder, ds *templateDatasource) {
 	b.WriteString("# password_env (set only one per datasource):\n")
 	b.WriteString("#   password_file: /path/to/password-file\n")
 	b.WriteString("#   password_keyring: service/account\n")
+	b.WriteString("# Create the item yourself, datacow only reads it: " + keyringCreateCommand(runtime.GOOS, "service", "account") + "\n")
 	b.WriteString("#   credential_helper: [\"/usr/local/bin/print-password\"]\n")
 }
 

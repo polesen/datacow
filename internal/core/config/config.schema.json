@@ -70,7 +70,7 @@
         "password_keyring": {
           "type": "string",
           "pattern": "^[^/]+/.+",
-          "description": "service/account of an OS keychain item holding the password, for example datacow/prod. datacow only reads the item."
+          "description": "service/account of an OS keychain item holding the password, for example datacow/prod. datacow only reads the item. Create the item yourself with macOS `security`, Linux `secret-tool`, or a Windows Credential Manager generic credential named `service:account`; datacow only reads it."
         },
         "credential_helper": {
           "type": "array",

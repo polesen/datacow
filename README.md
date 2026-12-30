@@ -112,7 +112,7 @@ A `sql:` dataset can reference `:name` variables. The CLI takes `--param name=va
 
 A large query can live in a `.sql` file instead of YAML. Point a dataset's `query_file:` at a file, or set `queries_dir:` at the top level or on a datasource and every `.sql` file in that directory becomes a dataset named after the file (top-level datasets are unscoped, per-datasource ones only appear on that datasource). Relative paths resolve against the config file's directory, a leading `~` expands to your home directory, and editing a file-backed dataset in the TUI saves back to the `.sql` file.
 
-Passwords can come from an environment variable, a `0600` file, the OS keychain, or a credential helper instead of the connection string. TLS is configured in a `tls:` block per datasource. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the reference for every key, the precedence rules, and troubleshooting. Run `datacow config check` to see which config file it loaded (the first line of the report) and which credential source and TLS mode each datasource resolves. Neither that command nor `--connect` prints a password.
+Passwords can come from an environment variable, a `0600` file, the OS keychain, or a credential helper instead of the connection string. TLS is configured in a `tls:` block per datasource. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the reference for every key, the precedence rules, troubleshooting, and how to create the keychain item on each platform. Run `datacow config check` to see which config file it loaded (the first line of the report) and which credential source and TLS mode each datasource resolves. Neither that command nor `--connect` prints a password.
 
 ### Headless and scripting
 
