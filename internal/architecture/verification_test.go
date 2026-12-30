@@ -230,6 +230,7 @@ var screenVerifications = map[string]screenVerification{
 	"screenGoto":             {unit: "TestApp_GotoOverlay_OpensWithCtrlP"},
 	"screenHelp":             {e2e: "TestE2E_SmokeFlow"},
 	"screenTableInfo":        {unit: "TestApp_HelpReachableFromOverlayScreens"},
+	"screenServerInfo":       {unit: "TestApp_ServerInfo_OpensWithShiftI"},
 	"screenSQLEditor":        {unit: "TestAC_AC02_OpenFromRowBrowser"},
 	"screenPassword":         {unit: "TestAC_PasswordPrompt_NoCredential"},
 	"screenVariables":        {e2e: "TestE2E_VariablesPrompt"},

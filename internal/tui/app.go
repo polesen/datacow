@@ -34,6 +34,7 @@ const (
 	screenGoto                           // fuzzy goto dialog overlay
 	screenHelp                           // full-screen keybinding reference overlay
 	screenTableInfo                      // table info overlay
+	screenServerInfo                     // server info overlay
 	screenSQLEditor                      // SQL editor overlay for KindDataset
 	screenPassword                       // password prompt for a datasource with no credential
 	screenVariables                      // query-variable prompt for a SQL dataset with unbound variables
@@ -154,6 +155,7 @@ type App struct {
 	gotoModel           views.GotoModel
 	databasePicker      views.DatabasePickerModel
 	tableInfoModel      views.TableInfoModel
+	serverInfoModel     views.ServerInfoModel
 	sqlEditor           views.SQLEditorModel
 	statusMsg           string
 	cacheLoading        bool
@@ -589,6 +591,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.screen == screenTableInfo {
 			a.tableInfoModel.SetSpinChar(a.appSpinner.View())
 		}
+		if a.screen == screenServerInfo {
+			a.serverInfoModel.SetSpinChar(a.appSpinner.View())
+		}
 		return a, cmd
 	}
 
@@ -741,6 +746,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if ds := a.tableList.SelectedDataset(); ds != nil && ds.Kind == dataset.KindTable {
 				a.tableInfoModel = views.NewTableInfoModel(a.theme)
 				a.tableInfoModel.SetSize(a.width, a.contentHeight())
+				a.serverInfoModel.SetSize(a.width, a.contentHeight())
 				a.screenBeforeOverlay = a.screen
 				a.screen = screenTableInfo
 				return a, a.tableInfoModel.Load(a.activeClient, ds.Table)
@@ -749,6 +755,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if a.screen == screenTableInfo {
 			if key.Matches(msg, a.keys.TableInfo) || key.Matches(msg, a.keys.Back) {
+				a.screen = a.screenBeforeOverlay
+				return a, nil
+			}
+		}
+
+		// Server info overlay — connection-level, from split view.
+		if a.screen == screenSplit && !inModalInput && key.Matches(msg, a.keys.ServerInfo) && a.activeClient != nil {
+			a.serverInfoModel = views.NewServerInfoModel(a.theme, a.keys)
+			a.serverInfoModel.SetSize(a.width, a.contentHeight())
+			a.serverInfoModel.SetSpinChar(a.appSpinner.View())
+			a.screenBeforeOverlay = a.screen
+			a.screen = screenServerInfo
+			return a, a.serverInfoModel.Load(a.activeClient)
+		}
+		if a.screen == screenServerInfo {
+			if key.Matches(msg, a.keys.ServerInfo) || key.Matches(msg, a.keys.Back) {
 				a.screen = a.screenBeforeOverlay
 				return a, nil
 			}
@@ -1115,6 +1137,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// static overlay — no message routing needed
 	case screenTableInfo:
 		a.tableInfoModel, cmd = a.tableInfoModel.Update(msg)
+	case screenServerInfo:
+		a.serverInfoModel, cmd = a.serverInfoModel.Update(msg)
 	case screenSQLEditor:
 		a.sqlEditor, cmd = a.sqlEditor.Update(msg)
 		if a.sqlEditor.IsCancelled() {
@@ -1223,6 +1247,8 @@ func (a *App) renderContent() string {
 		return a.helpView.View()
 	case screenTableInfo:
 		return a.tableInfoModel.View()
+	case screenServerInfo:
+		return a.serverInfoModel.View()
 	case screenSQLEditor:
 		return a.sqlEditor.View()
 	case screenPassword:
@@ -1377,6 +1403,8 @@ func (a *App) footerScope() keys.Scope {
 	switch a.screen {
 	case screenTableInfo:
 		return keys.ScopeTableInfo
+	case screenServerInfo:
+		return keys.ScopeServerInfo
 	case screenQueryLog:
 		return keys.ScopeQueryLog
 	case screenCellViewer:
