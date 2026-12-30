@@ -721,6 +721,9 @@ func renderConfigTemplate(opts templateOptions) string {
 		b.WriteString("# Example datasources. Uncomment `datasources:` and one entry,\n")
 		b.WriteString("# fill in your values, and remove the examples you do not use.\n")
 		b.WriteString(commentLines(templateDatasourcesBlock()))
+		b.WriteString("# Passwords can also come from `password_keyring: service/account`\n")
+		b.WriteString("# instead of `password_env` (set only one per datasource).\n")
+		b.WriteString("# Create the item yourself, datacow only reads it: " + keyringCreateCommand(runtime.GOOS, "service", "account") + "\n")
 	}
 	b.WriteString("\n")
 

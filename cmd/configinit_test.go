@@ -513,6 +513,9 @@ func TestConfigInit_TemplateIncludesKeyringCreateCommand(t *testing.T) {
 	if !strings.Contains(string(text), want) {
 		t.Fatalf("template missing %q:\n%s", want, text)
 	}
+	if got := renderConfigTemplate(templateOptions{}); !strings.Contains(got, want) {
+		t.Fatalf("example template missing %q:\n%s", want, got)
+	}
 }
 
 func TestBuildDSN(t *testing.T) {
